@@ -1,0 +1,464 @@
+﻿@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="layout">
+    <div class="panel">
+        <h1>Metaxa · 3D tetrahedral mesher</h1>
+        <p class="hint">Domain given by inequalities in x, y, z inside a box. Each inequality is a surface;
+            <code>and</code> / <code>or</code> combine them.</p>
+
+        <section class="box">
+            <h2>Box and divisions</h2>
+            <div class="axis-head"><span></span><span>min</span><span>max</span><span>divisions</span></div>
+            @foreach (var axis in Axes)
+            {
+                var a = axis;
+                <div class="axis-row">
+                    <span class="axis">@a</span>
+                    <input type="number" step="any" value="@Min(a)" @onchange="e => SetMin(a, e.Value)" class="@Invalid(SettingsField.Box)" />
+                    <input type="number" step="any" value="@Max(a)" @onchange="e => SetMax(a, e.Value)" class="@Invalid(SettingsField.Box)" />
+                    <input type="number" min="1" step="1" value="@Div(a)" @onchange="e => SetDiv(a, e.Value)" class="@Invalid(SettingsField.Divisions)" />
+                </div>
+            }
+            @if (_fieldError is { Field: SettingsField.Box or SettingsField.Divisions })
+            {
+                <div class="field-error">@_fieldError.Message</div>
+            }
+            <button @onclick="MakeCellsCubic" title="Set y and z divisions so that the cells are (nearly) cubes, like x">Cubic cells (from x)</button>
+            <p class="hint">Cells close to cubes give the best tetrahedra. @CellInfo</p>
+        </section>
+
+        <section class="box">
+            <h2>Inequalities</h2>
+            <label>
+                Example
+                <select value="@_exampleName" @onchange="OnExampleChanged">
+                    <option value="">(custom)</option>
+                    @foreach (var ex in Examples)
+                    {
+                        <option value="@ex.Name">@ex.Name</option>
+                    }
+                </select>
+            </label>
+            <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" @bind="_constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
+                      placeholder="(empty: the whole box is meshed)"></textarea>
+            @if (_fieldError is { Field: SettingsField.Constraints })
+            {
+                <div class="field-error">@_fieldError.Message</div>
+            }
+            <p class="hint">E.g. <code>x*x + y*y &lt; 0.5 and abs(z) &lt; 0.7</code>. Powers: <code>pow(x, 2)</code> or <code>x ** 2</code>
+                (<code>^</code> is not a power). Functions: sin, cos, tan, exp, ln, log, sqrt, abs, min, max, pow, sinh, cosh, tanh, if(c, a, b)…
+                Empty = the whole box. Sharp edges inside one inequality (abs, min, max) get rounded.</p>
+        </section>
+
+        @if (_building)
+        {
+            <button class="primary" @onclick="Cancel">Cancel</button>
+            <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
+            <div class="phase">@_phase</div>
+        }
+        else
+        {
+            <button class="primary" @onclick="BuildAsync">Build mesh</button>
+        }
+        @if (_error is not null)
+        {
+            <div class="msg error">@_error</div>
+        }
+
+        @if (_mesh is not null)
+        {
+            var st = _mesh.Statistics;
+            <section class="box">
+                <h2>View</h2>
+                <div class="row2">
+                    <label>
+                        Clip along
+                        <select value="@_clipAxis" @onchange="e => { _clipAxis = Enum.Parse<ClipAxis>((string)e.Value!); _clipFlip = _clipAxis == ClipAxis.Y; RedrawAsync(); }">
+                            <option value="None">none</option>
+                            <option value="X">x</option>
+                            <option value="Y">y</option>
+                            <option value="Z">z</option>
+                        </select>
+                    </label>
+                    <label>
+                        Colour
+                        <select value="@_colorMode" @onchange="e => { _colorMode = Enum.Parse<ColorMode>((string)e.Value!); RedrawAsync(); }">
+                            <option value="Surface">by surface</option>
+                            <option value="Quality">by quality</option>
+                        </select>
+                    </label>
+                </div>
+                @if (_clipAxis != ClipAxis.None)
+                {
+                    <label>
+                        Clip position
+                        <input type="range" min="0" max="1" step="0.005" value="@_clip.ToString(CultureInfo.InvariantCulture)"
+                               @oninput="e => { _clip = double.Parse((string)e.Value!, CultureInfo.InvariantCulture); RedrawAsync(); }" />
+                    </label>
+                    <label class="check"><input type="checkbox" checked="@_clipFlip" @onchange="e => { _clipFlip = (bool)e.Value!; RedrawAsync(); }" /> keep the other side</label>
+                }
+                <label class="check"><input type="checkbox" checked="@_wireframe" @onchange="ToggleWireframe" /> wireframe</label>
+
+                @if (_colorMode == ColorMode.Quality)
+                {
+                    <div class="quality-bar"></div>
+                    <div class="quality-scale"><span>0 (flat)</span><span>mean ratio</span><span>1 (regular)</span></div>
+                }
+                else
+                {
+                    <div class="legend">
+                        @for (int s = 0; s < 64; s++)
+                        {
+                            var label = _mesh.SurfaceLabels[s];
+                            if (label is null) continue;
+                            <div>
+                                <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
+                                <span class="label" title="@label">@label</span>
+                                <span class="count">@_faceCounts[s]</span>
+                            </div>
+                        }
+                        @if (_clipAxis != ClipAxis.None)
+                        {
+                            <div><span class="swatch" style="background:rgb(201, 204, 208)"></span><span class="label">cut through the mesh</span></div>
+                        }
+                    </div>
+                }
+                <p class="hint">Drawn: @_drawnTriangles.ToString("N0") triangles.</p>
+            </section>
+
+            <section class="box">
+                <h2>Mesh</h2>
+                <table class="stats">
+                    <tr><td>Vertices</td><td>@st.Vertices.ToString("N0")</td></tr>
+                    <tr><td>Tetrahedra</td><td>@st.Tetrahedra.ToString("N0")</td></tr>
+                    <tr><td>Boundary faces</td><td>@st.BoundaryFaces.ToString("N0")</td></tr>
+                    <tr><td>Vertices on edges / corners</td><td>@st.EdgeVertices / @st.CornerVertices</td></tr>
+                    <tr><td>Quality (mean ratio) min / mean</td><td>@st.MinQuality.ToString("F3") / @st.MeanQuality.ToString("F3")</td></tr>
+                    <tr><td>Tetrahedra below 0.1 / 0.3</td><td>@st.BelowQuality01 / @st.BelowQuality03</td></tr>
+                    <tr><td>Dihedral angles</td><td>@st.MinDihedralDegrees.ToString("F1")° … @st.MaxDihedralDegrees.ToString("F1")°</td></tr>
+                    @if (st.Inverted > 0)
+                    {
+                        <tr><td>Inverted</td><td>@st.Inverted</td></tr>
+                    }
+                    <tr><td>Snapped / cut points / repairs</td><td>@st.Snapped / @st.CutPoints / @st.RepairSplits</td></tr>
+                    <tr><td>Flips 2-3 / 3-2 / edge removals / boundary / collapses</td><td>@st.Flips23 / @st.Flips32 / @st.EdgeRemovals / @st.BoundaryFlips / @st.Collapses</td></tr>
+                    <tr><td>Time</td><td>@((st.Milliseconds / 1000).ToString("F2")) s</td></tr>
+                </table>
+            </section>
+        }
+    </div>
+
+    <div class="view-area">
+        <div class="view" @ref="_host"></div>
+    </div>
+</div>
+
+@code {
+    private enum SettingsField { Box, Divisions, Constraints }
+
+    private sealed record FieldError(SettingsField Field, string Message);
+
+    private sealed record Example(string Name, string Constraints, int Divisions, double Half = 1);
+
+    private static readonly Example[] Examples =
+    [
+        new("Sphere", "x*x + y*y + z*z < 0.8", 16),
+        new("Cylinder with flat ends", "x*x + y*y < 0.6 and abs(z) < 0.7", 20),
+        new("Cube with a spherical hole", "x*x + y*y + z*z > 0.45", 16),
+        new("Torus", "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.06", 24),
+        new("Two spheres (union)", "(x - 0.35)**2 + y*y + z*z < 0.36 or (x + 0.35)**2 + y*y + z*z < 0.36", 20),
+        new("Sphere cut by two planes", "x*x + y*y + z*z < 0.8 and z < 0.3 and x < 0.4", 20),
+        new("Cone", "sqrt(x*x + y*y) < 0.7*(0.8 - z) and z > -0.6", 24),
+        new("Hollow sphere", "x*x + y*y + z*z < 0.81 and x*x + y*y + z*z > 0.49", 24),
+        new("Pipe tee", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24),
+        new("Bracket with a hole", "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7", 24),
+        new("Gyroid (heavy)", "abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4", 32),
+        new("Whole box", "", 8),
+    ];
+
+    private static readonly char[] Axes = ['x', 'y', 'z'];
+
+    // inputs
+    private double _x0 = -1, _x1 = 1, _y0 = -1, _y1 = 1, _z0 = -1, _z1 = 1;
+    private int _nx = 16, _ny = 16, _nz = 16;
+    private string _constraints = Examples[0].Constraints;
+    private string _exampleName = Examples[0].Name;
+
+    // state
+    private ElementReference _host;
+    private IJSObjectReference? _scene;
+    private bool _building;
+    private string _phase = "";
+    private double _fraction;
+    private CancellationTokenSource? _cts;
+    private string? _error;
+    private FieldError? _fieldError;
+
+    private TetMesh? _mesh;
+    private MeshView? _view;
+    private MeshSettings? _built;
+    private int[] _faceCounts = new int[64];
+    private int _drawnTriangles;
+
+    // view
+    private ClipAxis _clipAxis = ClipAxis.None;
+    private double _clip = 0.5;
+    private bool _clipFlip;
+    private ColorMode _colorMode = ColorMode.Surface;
+    private bool _wireframe = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        try
+        {
+            _scene = await JS.InvokeAsync<IJSObjectReference>("import", "./js/scene.js");
+            await _scene.InvokeVoidAsync("init", _host);
+        }
+        catch (JSException ex)
+        {
+            _error = $"The 3D view could not start: {ex.Message}";
+            StateHasChanged();
+            return;
+        }
+        await BuildAsync();
+        StateHasChanged();     // not an event handler: Blazor does not re-render by itself
+    }
+
+    // ------------------------------------------------------------------ inputs
+
+    private double Min(char a) => a switch { 'x' => _x0, 'y' => _y0, _ => _z0 };
+    private double Max(char a) => a switch { 'x' => _x1, 'y' => _y1, _ => _z1 };
+    private int Div(char a) => a switch { 'x' => _nx, 'y' => _ny, _ => _nz };
+
+    private static double? ParseDouble(object? value)
+        => double.TryParse(value as string, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) && double.IsFinite(d) ? d : null;
+
+    private void SetMin(char a, object? value)
+    {
+        ClearFieldError(SettingsField.Box);
+        if (ParseDouble(value) is not double d) return;
+        switch (a) { case 'x': _x0 = d; break; case 'y': _y0 = d; break; default: _z0 = d; break; }
+    }
+
+    private void SetMax(char a, object? value)
+    {
+        ClearFieldError(SettingsField.Box);
+        if (ParseDouble(value) is not double d) return;
+        switch (a) { case 'x': _x1 = d; break; case 'y': _y1 = d; break; default: _z1 = d; break; }
+    }
+
+    private void SetDiv(char a, object? value)
+    {
+        ClearFieldError(SettingsField.Divisions);
+        if (!int.TryParse(value as string, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n)) return;
+        switch (a) { case 'x': _nx = n; break; case 'y': _ny = n; break; default: _nz = n; break; }
+    }
+
+    private void MakeCellsCubic()
+    {
+        if (!(_x1 > _x0) || _nx < 1) return;
+        double h = (_x1 - _x0) / _nx;
+        _ny = Math.Max(1, (int)Math.Round((_y1 - _y0) / h));
+        _nz = Math.Max(1, (int)Math.Round((_z1 - _z0) / h));
+        ClearFieldError(SettingsField.Divisions);
+    }
+
+    private string CellInfo
+    {
+        get
+        {
+            if (!(_x1 > _x0 && _y1 > _y0 && _z1 > _z0) || _nx < 1 || _ny < 1 || _nz < 1) return "";
+            double hx = (_x1 - _x0) / _nx, hy = (_y1 - _y0) / _ny, hz = (_z1 - _z0) / _nz;
+            var inv = CultureInfo.InvariantCulture;
+            return $"Cell {hx.ToString("G3", inv)} × {hy.ToString("G3", inv)} × {hz.ToString("G3", inv)}, about {((long)_nx * _ny * _nz * 12).ToString("N0")} background tetrahedra.";
+        }
+    }
+
+    private void OnExampleChanged(ChangeEventArgs e)
+    {
+        _exampleName = (string)e.Value!;
+        var ex = Examples.FirstOrDefault(x => x.Name == _exampleName);
+        if (ex is null) return;
+        _constraints = ex.Constraints;
+        _x0 = _y0 = _z0 = -ex.Half;
+        _x1 = _y1 = _z1 = ex.Half;
+        _nx = _ny = _nz = ex.Divisions;
+        _fieldError = null;
+        _error = null;
+    }
+
+    private void OnConstraintsEdited()
+    {
+        ClearFieldError(SettingsField.Constraints);
+        var ex = Examples.FirstOrDefault(x => x.Constraints == _constraints);
+        _exampleName = ex?.Name ?? "";
+    }
+
+    private void ClearFieldError(SettingsField field)
+    {
+        if (_fieldError?.Field == field) _fieldError = null;
+    }
+
+    private string Invalid(SettingsField field) => _fieldError?.Field == field ? "invalid" : "";
+
+    // ------------------------------------------------------------------ meshing
+
+    private async Task BuildAsync()
+    {
+        if (_building || _scene is null) return;
+        _error = null;
+        _fieldError = null;
+
+        var settings = new MeshSettings
+        {
+            XMin = _x0, XMax = _x1, YMin = _y0, YMax = _y1, ZMin = _z0, ZMax = _z1,
+            DivisionsX = _nx, DivisionsY = _ny, DivisionsZ = _nz,
+            Constraints = _constraints ?? "",
+        };
+        if (!(settings.XMin < settings.XMax && settings.YMin < settings.YMax && settings.ZMin < settings.ZMax))
+        {
+            _fieldError = new(SettingsField.Box, "Every interval must have min < max.");
+            return;
+        }
+        if (settings.DivisionsX < 1 || settings.DivisionsY < 1 || settings.DivisionsZ < 1 || (long)settings.DivisionsX * settings.DivisionsY * settings.DivisionsZ > 2_000_000)
+        {
+            _fieldError = new(SettingsField.Divisions, "Divisions must be at least 1, and at most 2 000 000 cells in total.");
+            return;
+        }
+
+        _building = true;
+        _phase = "Starting";
+        _fraction = 0;
+        _cts = new CancellationTokenSource();
+        var ct = _cts.Token;
+        var slicer = new TimeSlicer();
+        await Task.Delay(1);
+
+        MeshProgress progress = async (phase, fraction) =>
+        {
+            _phase = phase;
+            _fraction = fraction;
+            if (slicer.Due)
+            {
+                StateHasChanged();
+                await slicer.YieldIfNeededAsync(ct);
+            }
+        };
+
+        try
+        {
+            var mesh = await TetMesher.BuildAsync(settings, progress, ct);
+            _phase = "Preparing the view";
+            StateHasChanged();
+            await Task.Delay(1);
+
+            bool newBox = _built is null || _built.XMin != settings.XMin || _built.XMax != settings.XMax || _built.YMin != settings.YMin
+                          || _built.YMax != settings.YMax || _built.ZMin != settings.ZMin || _built.ZMax != settings.ZMax;
+            _mesh = mesh;
+            _view = new MeshView(mesh);
+            _built = settings;
+            _faceCounts = new int[64];
+            foreach (int s in mesh.FaceSurface) if (s >= 0) _faceCounts[s]++;
+
+            await _scene.InvokeVoidAsync("setBox", new[] { settings.XMin, settings.XMax, settings.YMin, settings.YMax, settings.ZMin, settings.ZMax }, newBox);
+            await DrawAsync();
+        }
+        catch (FormatException ex)
+        {
+            _fieldError = new(SettingsField.Constraints, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (InvalidOperationException ex)
+        {
+            _error = ex.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            _error = "Cancelled.";
+        }
+        catch (JSException ex)
+        {
+            _error = $"Drawing failed: {ex.Message}";
+        }
+        finally
+        {
+            _building = false;
+            _cts.Dispose();
+            _cts = null;
+        }
+    }
+
+    private void Cancel() => _cts?.Cancel();
+
+    // ------------------------------------------------------------------ view
+
+    private bool _drawing, _drawAgain;
+
+    /// <summary>Redraws with the current view settings; slider events that arrive while drawing are merged.</summary>
+    private async void RedrawAsync()
+    {
+        if (_drawing) { _drawAgain = true; return; }
+        _drawing = true;
+        try
+        {
+            do
+            {
+                _drawAgain = false;
+                await DrawAsync();
+            } while (_drawAgain);
+        }
+        finally
+        {
+            _drawing = false;
+        }
+        StateHasChanged();
+    }
+
+    private async Task DrawAsync()
+    {
+        if (_view is null || _scene is null || _built is null) return;
+        var (positions, colors, count) = _view.Build(_clipAxis, _clip, _clipFlip, _colorMode, _built);
+        _drawnTriangles = count;
+        try
+        {
+            await _scene.InvokeVoidAsync("setTriangles", positions, colors);
+        }
+        catch (JSException ex)
+        {
+            _error = $"Drawing failed: {ex.Message}";
+        }
+    }
+
+    private async Task ToggleWireframe(ChangeEventArgs e)
+    {
+        _wireframe = (bool)e.Value!;
+        if (_scene is null) return;
+        try
+        {
+            await _scene.InvokeVoidAsync("setWireframe", _wireframe);
+        }
+        catch (JSException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts?.Cancel();
+        if (_scene is null) return;
+        try
+        {
+            await _scene.InvokeVoidAsync("dispose");
+            await _scene.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}

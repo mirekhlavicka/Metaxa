@@ -1,0 +1,74 @@
+namespace Metaxa.Meshing;
+
+/// <summary>
+/// The result of <see cref="TetMesher"/>: a conforming tetrahedral mesh of the domain.
+///  - tetrahedra are positively oriented (<see cref="Geometry.Volume6"/> &gt; 0 unless degenerate);
+///  - boundary faces are oriented with the normal pointing out of the domain;
+///  - surfaces are numbered 0..63: 0..57 the leaves of the expression (g_k = 0), 58..63 the faces of the box
+///    (<see cref="BoxXMin"/> ...). <see cref="VertexFlags"/> has bit s set when the vertex lies on the boundary
+///    part of surface s: one bit = on a face of the domain, two bits = on an edge (where two surfaces meet),
+///    three or more = a corner.
+/// </summary>
+public sealed class TetMesh
+{
+    public const int BoxXMin = 58, BoxXMax = 59, BoxYMin = 60, BoxYMax = 61, BoxZMin = 62, BoxZMax = 63;
+    public const int NoSurface = -1;
+
+    public required double[] X { get; init; }
+    public required double[] Y { get; init; }
+    public required double[] Z { get; init; }
+    public required ulong[] VertexFlags { get; init; }
+
+    /// <summary>4 vertex ids per tetrahedron.</summary>
+    public required int[] Tetrahedra { get; init; }
+
+    /// <summary>3 vertex ids per boundary face (outward normal).</summary>
+    public required int[] BoundaryFaces { get; init; }
+
+    /// <summary>Surface id of each boundary face, or <see cref="NoSurface"/>.</summary>
+    public required int[] FaceSurface { get; init; }
+
+    /// <summary>Text of each surface id (64 entries, null where unused), e.g. "x*x + y*y + z*z = 1" or "x = -1".</summary>
+    public required string?[] SurfaceLabels { get; init; }
+
+    public required MeshStatistics Statistics { get; init; }
+
+    public int VertexCount => X.Length;
+    public int TetrahedronCount => Tetrahedra.Length / 4;
+    public int BoundaryFaceCount => FaceSurface.Length;
+
+    /// <summary>Mean ratio quality of tetrahedron t (1 = regular, -1 = inverted).</summary>
+    public double Quality(int t)
+    {
+        int a = Tetrahedra[t * 4], b = Tetrahedra[t * 4 + 1], c = Tetrahedra[t * 4 + 2], d = Tetrahedra[t * 4 + 3];
+        return Geometry.MeanRatio(X[a], Y[a], Z[a], X[b], Y[b], Z[b], X[c], Y[c], Z[c], X[d], Y[d], Z[d]);
+    }
+}
+
+/// <summary>Numbers about the mesh and how it was made.</summary>
+public sealed record MeshStatistics
+{
+    public int Vertices { get; init; }
+    public int Tetrahedra { get; init; }
+    public int BoundaryFaces { get; init; }
+    public int EdgeVertices { get; init; }
+    public int CornerVertices { get; init; }
+
+    public double MinQuality { get; init; }
+    public double MeanQuality { get; init; }
+    public int BelowQuality01 { get; init; }
+    public int BelowQuality03 { get; init; }
+    public int Inverted { get; init; }
+    public double MinDihedralDegrees { get; init; }
+    public double MaxDihedralDegrees { get; init; }
+
+    public int Snapped { get; init; }
+    public int CutPoints { get; init; }
+    public int RepairSplits { get; init; }
+    public int Flips23 { get; init; }
+    public int Flips32 { get; init; }
+    public int EdgeRemovals { get; init; }
+    public int BoundaryFlips { get; init; }
+    public int Collapses { get; init; }
+    public double Milliseconds { get; init; }
+}

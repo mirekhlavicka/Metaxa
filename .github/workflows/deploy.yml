@@ -1,0 +1,53 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [ master, main ]
+  workflow_dispatch:         # allows a manual run from the Actions tab
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      # Release builds use AOT + SIMD (see Metaxa.Web.csproj), which needs this workload.
+      - name: Install WASM tools workload
+        run: dotnet workload install wasm-tools
+
+      - name: Publish
+        run: dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o release
+
+      # A project site lives under /<repository name>/, so the base href must match.
+      - name: Set base href
+        run: sed -i 's|<base href="/" />|<base href="/${{ github.event.repository.name }}/" />|' release/wwwroot/index.html
+
+      # Keep GitHub from processing the site with Jekyll (it would hide _framework).
+      - name: Add .nojekyll
+        run: touch release/wwwroot/.nojekyll
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: release/wwwroot
+
+      # Without this pause deploy-pages often fails (the uploaded artifact is not yet available).
+      - run: sleep 10
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
