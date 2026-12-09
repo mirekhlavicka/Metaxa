@@ -26,6 +26,13 @@ public sealed record MeshSettings
     /// <summary>Gauss-Seidel smoothing passes at the end (0 = none).</summary>
     public int SmoothingPasses { get; init; } = 6;
 
+    /// <summary>
+    /// Quality mesh: smoothing also improves the boundary triangles (their worst and mean quality; a surface vertex may
+    /// also move to the area-weighted centroid of its triangles). Better boundary for FEM, but meshing takes about
+    /// 1.3-1.5× longer. Off = the fast mesh, for quickly seeing the domain.
+    /// </summary>
+    public bool QualityMesh { get; init; }
+
     /// <summary>Rounds of flips (edge removal, 2-3 flips) around bad tetrahedra, each followed by smoothing (0 = none).</summary>
     public int FlipRounds { get; init; } = 3;
 

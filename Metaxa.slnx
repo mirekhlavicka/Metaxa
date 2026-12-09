@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="Metaxa.Meshing/Metaxa.Meshing.csproj" />
+  <Project Path="Metaxa.Meshing.Tests/Metaxa.Meshing.Tests.csproj" />
   <Project Path="Metaxa.Web/Metaxa.Web.csproj" />
 </Solution>

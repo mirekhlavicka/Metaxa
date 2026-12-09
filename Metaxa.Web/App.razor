@@ -60,6 +60,7 @@
         else
         {
             <button class="primary" @onclick="BuildAsync">Build mesh</button>
+            <label class="check" title="Also improves the boundary triangles (better for FEM, about 1.3-1.5× slower)"><input type="checkbox" @bind="_qualityMesh" disabled="@_building" /> quality mesh</label>
         }
         @if (_error is not null)
         {
@@ -137,6 +138,9 @@
                     <tr><td>Quality (mean ratio) min / mean</td><td>@st.MinQuality.ToString("F3") / @st.MeanQuality.ToString("F3")</td></tr>
                     <tr><td>Tetrahedra below 0.1 / 0.3</td><td>@st.BelowQuality01 / @st.BelowQuality03</td></tr>
                     <tr><td>Dihedral angles</td><td>@st.MinDihedralDegrees.ToString("F1")° … @st.MaxDihedralDegrees.ToString("F1")°</td></tr>
+                    <tr><td>Dihedral &lt; 10° / &gt; 165° (tetrahedra)</td><td>@st.DihedralBelow10 / @st.DihedralAbove165</td></tr>
+                    <tr><td>Boundary triangles quality min / mean</td><td>@st.MinBoundaryTriangleQuality.ToString("F3") / @st.MeanBoundaryTriangleQuality.ToString("F3")</td></tr>
+                    <tr><td>Boundary triangles min angle, &lt; 20° / &lt; 30°</td><td>@st.MinBoundaryAngleDegrees.ToString("F1")°, @st.BoundaryAngleBelow20 / @st.BoundaryAngleBelow30</td></tr>
                     @if (st.Inverted > 0)
                     {
                         <tr><td>Inverted</td><td>@st.Inverted</td></tr>
@@ -189,6 +193,7 @@
     private ElementReference _host;
     private IJSObjectReference? _scene;
     private bool _building;
+    private bool _qualityMesh;
     private string _phase = "";
     private double _fraction;
     private CancellationTokenSource? _cts;
@@ -316,6 +321,7 @@
             XMin = _x0, XMax = _x1, YMin = _y0, YMax = _y1, ZMin = _z0, ZMax = _z1,
             DivisionsX = _nx, DivisionsY = _ny, DivisionsZ = _nz,
             Constraints = _constraints ?? "",
+            QualityMesh = _qualityMesh,
         };
         if (!(settings.XMin < settings.XMax && settings.YMin < settings.YMax && settings.ZMin < settings.ZMax))
         {

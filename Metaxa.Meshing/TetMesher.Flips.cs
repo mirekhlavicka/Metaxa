@@ -47,10 +47,13 @@ public static partial class TetMesher
                 for (int t = 0; t < nt; t++)
                 {
                     AddFlipTet(_tets[t * 4], _tets[t * 4 + 1], _tets[t * 4 + 2], _tets[t * 4 + 3], orient: false);
-                    if (_q.Items[t] < FlipBelow) queue.Add(t);
                 }
+                for (int t = 0; t < nt; t++)
+                    if (Badness(t) < 1) queue.Add(t);
                 if (queue.Count == 0) return null;
-                queue.Sort((p, r) => _q.Items[p].CompareTo(_q.Items[r]));
+                var badness = new Dictionary<int, double>(queue.Count);
+                foreach (int t in queue) badness[t] = Badness(t);
+                queue.Sort((p, r) => badness[p].CompareTo(badness[r]));
 
                 var touched = new bool[nv];
                 int done = 0;
@@ -61,7 +64,7 @@ public static partial class TetMesher
                 {
                     int t = queue[i];
                     if ((i & 1023) == 0) await b.ReportAsync(phase, Math.Min(1, (double)i / queue.Count));
-                    if (!_alive.Items[t] || _q.Items[t] >= FlipBelow) continue;
+                    if (!_alive.Items[t] || Badness(t) >= 1) continue;
 
                     int first = _alive.Count;
                     if (!ImproveAround(t)) continue;
@@ -70,7 +73,7 @@ public static partial class TetMesher
                     for (int n = first; n < _alive.Count; n++)
                     {
                         for (int c = 0; c < 4; c++) touched[_ft.Items[n * 4 + c]] = true;
-                        if (_q.Items[n] < FlipBelow) queue.Add(n);
+                        if (_alive.Items[n] && Badness(n) < 1) queue.Add(n);
                     }
                 }
                 if (done == 0) return null;
@@ -101,6 +104,39 @@ public static partial class TetMesher
             {
                 _alive.Items[t] = false;
                 for (int c = 0; c < 4; c++) _around[_ft.Items[t * 4 + c]].Remove(t);
+            }
+
+            private double TQ(int a, int bb, int c)
+                => Geometry.TriangleQuality(x[a], y[a], z[a], x[bb], y[bb], z[bb], x[c], y[c], z[c]);
+
+            /// <summary>The two vertices of tetrahedron t other than u and w.</summary>
+            private (int, int) OtherTwo(int t, int u, int w)
+            {
+                int a = -1, bb = -1;
+                for (int i = 0; i < 4; i++)
+                {
+                    int s = _ft.Items[t * 4 + i];
+                    if (s == u || s == w) continue;
+                    if (a < 0) a = s; else bb = s;
+                }
+                return (a, bb);
+            }
+
+            /// <summary>
+            /// How bad tetrahedron t is for the flips, below 1 = to be improved: its quality relative to ImproveBelow and,
+            /// with QualityMesh, the quality of its boundary triangles relative to TriangleGood.
+            /// </summary>
+            private double Badness(int t)
+            {
+                double q = _q.Items[t] / FlipBelow;
+                if (!b._s.QualityMesh) return q;
+                for (int f = 0; f < 4; f++)
+                {
+                    int a = _ft.Items[t * 4 + (f + 1) % 4], bb = _ft.Items[t * 4 + (f + 2) % 4], c = _ft.Items[t * 4 + (f + 3) % 4];
+                    if (flags[a] == 0 || flags[bb] == 0 || flags[c] == 0) continue;
+                    if (IsBoundaryFace(a, bb, c)) q = Math.Min(q, TQ(a, bb, c) / TriangleGood);
+                }
+                return q;
             }
 
             private double Vol6(int a, int bb, int c, int d)
@@ -221,6 +257,20 @@ public static partial class TetMesher
                     worst = Math.Min(worst, q);
                 }
 
+                bool quality = b._s.QualityMesh;
+                if (quality && flags[v] != 0)
+                {
+                    // old boundary triangles of v, including those that disappear (they contain w)
+                    foreach (int t in _around[v])
+                        for (int f = 0; f < 4; f++)
+                        {
+                            int opposite = _ft.Items[t * 4 + f];
+                            if (opposite == v) continue;
+                            var (a, bb) = OtherTwo(t, v, opposite);
+                            if (IsBoundaryFace(v, a, bb)) old = Math.Min(old, TQ(v, a, bb));
+                        }
+                }
+
                 // boundary triangles of v that survive: (v, a, b) becomes (w, a, b)
                 if (flags[v] != 0)
                 {
@@ -240,6 +290,7 @@ public static partial class TetMesher
                                 if (a < 0) a = u; else bb = u;
                             }
                             if (!IsBoundaryFace(v, a, bb)) continue;
+                            if (quality) worst = Math.Min(worst, TQ(w, a, bb));
                             var before = OutwardNormal(v, a, bb, opposite);
                             var after = OutwardNormal(w, a, bb, opposite);
                             double nb = Math.Sqrt(Dot(before, before)), na = Math.Sqrt(Dot(after, after));
@@ -402,6 +453,11 @@ public static partial class TetMesher
                 double old = 1;
                 for (int i = 0; i < m - 1; i++) old = Math.Min(old, _q.Items[ringTets[i]]);
                 double worst = m >= 3 ? BestTriangulation(p, q, ring[..m], sigma, null) : 1;
+                if (b._s.QualityMesh)
+                {
+                    old = Math.Min(old, Math.Min(TQ(p, q, v0), TQ(p, q, vk)));
+                    worst = Math.Min(worst, Math.Min(TQ(p, v0, vk), TQ(q, vk, v0)));
+                }
                 if (!(worst > 0)) return -1;
                 if (!apply) return worst - old;
 

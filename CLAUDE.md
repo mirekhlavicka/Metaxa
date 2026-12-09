@@ -15,14 +15,16 @@ A 3D tetrahedral mesher for domains given by inequalities in x, y, z, plus a cli
 dotnet build Metaxa.slnx
 dotnet run --project Metaxa.Web --launch-profile http        # http://localhost:5151 (interpreted, meshing is slow)
 dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish   # AOT + SIMD, about 2 min, needs wasm-tools
+dotnet test Metaxa.Meshing.Tests -c Release                          # about 10 s; Release, Debug is much slower
 ```
 
 - The SDK is pinned in `global.json` (.NET 11, `net11.0`).
-- There is no test project yet. Numerics were checked with a throwaway console app in the session scratchpad that references `Metaxa.Meshing`. It checks:
-  - volume against exact values;
-  - each face is shared by at most 2 tetrahedra;
-  - the boundary surface is closed;
-  - boundary vertices lie on their surfaces (about 1e-16).
+- **Run the tests after every change to the mesher.** `Metaxa.Meshing.Tests` (xUnit v2):
+  - `MeshTests`: 13 domains (`Cases`), each in fast mode and with `QualityMesh`. Checks: no inverted tetrahedra; each face in at most 2 tetrahedra; boundary faces = faces of one tetrahedron; closed, consistently oriented boundary; outward orientation (divergence-theorem volume = tetrahedron volume); no unused vertices; face surfaces flagged on their vertices; vertices on their surfaces (< 1e-9); volume against exact values; quality floors (min > 0.4, no dihedral < 10° or > 165°; quality mode: no boundary angle < 20°). Plus determinism, cancellation, bad settings, empty domain.
+  - `ExpressionTests`: compiled closures against NCalc, functions and constants, rejected formulas, the domain tree.
+  - The floors sit a little below today's results: if a change trips them, look at the numbers before loosening them.
+- `MeshChecks` holds the validity checks; a throwaway console app in the scratchpad is still handy for tables of numbers (quality, angles, times) across all cases.
+- `MeshStatistics` also reports FEM-oriented numbers: tetrahedra with a dihedral angle below 10° or above 165°, and boundary-triangle quality and smallest angle (counts below 20° and 30°).
 - The UI was checked with `playwright-core` driving the installed Edge (`channel: 'msedge'`).
 - Shell: Git Bash on Windows. There is no Python. Perl is available.
 
@@ -32,7 +34,7 @@ dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish   # AOT + SIMD
   - `^` is rejected: NCalc reads it as xor. Use `pow` or `**`.
   - Comparisons are allowed only inside `if(...)` or `?:`.
   - Built-in functions are listed in the class comment, including sinh, cosh, tanh and cbrt, which NCalc lacks.
-- **`DomainExpression`.** The same parser as in 2D. A leaf is g = L − R, and the domain is where g < 0. Identical leaves are shared. At most 58 leaves: bits 58..63 of the vertex flags are the box faces (`TetMesh.BoxXMin`…).
+- **`DomainExpression`.** The same parser as in 2D. A leaf is g = L − R; inside means g < 0 for `<` and g > 0 for `>` (the leaf keeps its sign, the tree node remembers the direction). There is no `not`. Identical leaves are shared. At most 58 leaves: bits 58..63 of the vertex flags are the box faces (`TetMesh.BoxXMin`…).
 - **`TetMesher`** (partial: `.Cut`, `.Finish`, `.Quality`). The pipeline is described in the class comment:
   1. BCC background mesh. Box faces are exact grid planes, and half octahedra at the box give 2 tetrahedra each.
   2. Per leaf:
@@ -44,8 +46,8 @@ dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish   # AOT + SIMD
   4. Boundary faces get the surface their 3 vertices share. Vertex flags are rebuilt from the boundary faces: 1 bit = face, 2 bits = edge, 3 or more = corner.
   5. Placement and smoothing:
      - exact placement with a min-norm Newton method (`Project`: 1 surface, a 2-surface curve, or a 3-surface corner);
-     - Gauss-Seidel smoothing over an active set, where a move is kept only if the worst mean ratio around the vertex improves;
-     - flips (`TetMesher.Flips.cs`, `FlipRounds` rounds, each followed by smoothing of the touched vertices) around tetrahedra below `ImproveBelow` (default 0.6): edge removal of interior edges with 3..7 tetrahedra (best ring triangulation by dynamic programming; n = 3 is the 3-2 flip), 2-3 flips of interior faces, and boundary flips (the 2-2 flip of two boundary triangles on one surface bending < 20°, which re-triangulates the fan around the edge; a fan of one tetrahedron is a flat cap and is removed), and edge collapse v → w (only if the surfaces of v are a subset of those of w; link condition Lk(v) ∩ Lk(w) = Lk(vw) with a virtual vertex for the boundary; changed boundary triangles tilt < 25°; unused vertices are compacted afterwards). An operation is done only if the worst quality of the replaced tetrahedra rises. Boundary faces are recomputed when boundary flips or collapses happened.
+     - Gauss-Seidel smoothing over an active set, where a move is kept only if the worst mean ratio around the vertex improves; with `QualityMesh` (off by default, a checkbox in the UI, about 1.3× slower) the boundary triangles count too (4√3·area / Σl²): a boundary vertex also tries the area-weighted centroid of its triangles, and when everything around it is above `ImproveBelow` but a triangle is below 0.8 it maximises the mean of its triangles instead;
+     - flips (`TetMesher.Flips.cs`, `FlipRounds` rounds, each followed by smoothing of the touched vertices) around tetrahedra below `ImproveBelow` (default 0.6): edge removal of interior edges with 3..7 tetrahedra (best ring triangulation by dynamic programming; n = 3 is the 3-2 flip), 2-3 flips of interior faces, and boundary flips (the 2-2 flip of two boundary triangles on one surface bending < 20°, which re-triangulates the fan around the edge; a fan of one tetrahedron is a flat cap and is removed), and edge collapse v → w (only if the surfaces of v are a subset of those of w; link condition Lk(v) ∩ Lk(w) = Lk(vw) with a virtual vertex for the boundary; changed boundary triangles tilt < 25°; unused vertices are compacted afterwards). An operation is done only if the worst quality of the replaced tetrahedra rises. Boundary faces are recomputed when boundary flips or collapses happened. With `QualityMesh` the flips also work on tetrahedra lying on a boundary triangle below 0.8 (`Badness`: min of tet quality / `ImproveBelow` and triangle quality / 0.8, below 1 = to improve), and boundary flips and collapses count the old and new boundary triangles in their gain.
 - Everything is single-threaded (WebAssembly), with structure-of-arrays and int ids. Edge keys use `PairKey.Comparer`, because the default long hash collides badly. Progress goes through the `MeshProgress` callback, which is where the UI yields.
 - `TetMesh` is the result:
   - tetrahedra are positively oriented;

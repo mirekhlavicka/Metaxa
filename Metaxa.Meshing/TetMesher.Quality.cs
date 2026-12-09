@@ -25,6 +25,12 @@ public static partial class TetMesher
             /// <summary>A smoothing move must improve the worst quality around the vertex at least this much.</summary>
             private const double MinGain = 1e-4;
 
+            /// <summary>Boundary vertex whose elements are all good: a move must raise the mean of its triangles this much.</summary>
+            private const double MeanGain = 2e-3;
+
+            /// <summary>Boundary vertices whose worst element (triangles included) is above this are not moved for the mean.</summary>
+            private const double TriangleGood = 0.8;
+
             /// <summary>Exact placement is kept if the worst tetrahedron stays above this, or keeps half its quality.</summary>
             private const double PlacementMinQuality = 0.05;
 
@@ -58,6 +64,7 @@ public static partial class TetMesher
             {
                 _tetsOf = Adjacency.VertexTets(_tets, x.Length);
                 _neighbours = Adjacency.VertexNeighbours(_tets, _tetsOf, x.Length);
+                if (b._s.QualityMesh) BuildBoundaryTriangles();
             }
 
             // ------------------------------------------------------------------ a) exact placement
@@ -137,33 +144,162 @@ public static partial class TetMesher
                         ax /= m; ay /= m; az /= m;
                         if (Math.Abs(ax - x[v]) + Math.Abs(ay - y[v]) + Math.Abs(az - z[v]) < negligible) continue;
 
-                        double before = Worst(v, x[v], y[v], z[v], -2);
+                        bool quality = b._s.QualityMesh;
+                        double before = quality ? WorstWithBoundary(v, x[v], y[v], z[v], -2) : Worst(v, x[v], y[v], z[v], -2);
                         int count = SurfacesOf(f, surfaces);
 
-                        // full step, then half step
-                        for (int attempt = 0; attempt < 2; attempt++)
+                        // targets: the average of the neighbours; for a surface vertex also the area-weighted centroid
+                        // of its boundary triangles (evens out the triangles). Each with a full and a half step.
+                        int targets = 1;
+                        double cx = 0, cy = 0, cz = 0;
+                        if (quality && n == 1 && BoundaryCentroid(v, out cx, out cy, out cz)) targets = 2;
+
+                        // Two modes. Something bad around v (below ImproveBelow): maximise the worst element. All good and v on
+                        // the boundary: maximise the mean quality of its triangles, keeping every element above ImproveBelow.
+                        double good = b._s.ImproveBelow;
+                        bool meanMode = quality && n >= 1 && before >= good;
+                        if (meanMode && before >= TriangleGood) continue;          // its triangles are fine already
+                        double bestQ = meanMode ? TriangleMean(v, x[v], y[v], z[v]) + MeanGain : before + MinGain;
+                        double bx = 0, by = 0, bz = 0;
+                        bool found = false;
+                        // candidates in order: the centroid (if any), the average, half a step to the average;
+                        // the first that improves is taken (each costs a projection)
+                        for (int k = 2 - targets; k < 3 && !found; k++)
                         {
-                            double t = attempt == 0 ? 1 : 0.5;
-                            double px = x[v] + t * (ax - x[v]), py = y[v] + t * (ay - y[v]), pz = z[v] + t * (az - z[v]);
-                            if (count > 0)
+                            bool centroid = k == 0;
+                            double tx = centroid ? cx : ax, ty = centroid ? cy : ay, tz = centroid ? cz : az;
+                            double t = k < 2 ? 1 : 0.5;
                             {
-                                if (!b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz)) continue;
-                                if (Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) > maxMove) continue;
+                                double px = x[v] + t * (tx - x[v]), py = y[v] + t * (ty - y[v]), pz = z[v] + t * (tz - z[v]);
+                                if (count > 0)
+                                {
+                                    if (!b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz)) continue;
+                                    if (Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) > maxMove) continue;
+                                }
+                                double after;
+                                if (meanMode)
+                                {
+                                    if (WorstWithBoundary(v, px, py, pz, good) <= good) continue;
+                                    after = TriangleMean(v, px, py, pz);
+                                }
+                                else after = quality ? WorstWithBoundary(v, px, py, pz, bestQ) : Worst(v, px, py, pz, bestQ);
+                                if (after > bestQ) { bestQ = after; bx = px; by = py; bz = pz; found = true; }
                             }
-                            double after = Worst(v, px, py, pz, before + MinGain);
-                            if (after > before + MinGain)
-                            {
-                                x[v] = px; y[v] = py; z[v] = pz;
-                                next[v] = true;
-                                foreach (int w in _neighbours.Of(v)) next[w] = true;
-                                moved++;
-                                break;
-                            }
+                        }
+                        if (found)
+                        {
+                            x[v] = bx; y[v] = by; z[v] = bz;
+                            next[v] = true;
+                            foreach (int w in _neighbours.Of(v)) next[w] = true;
+                            moved++;
                         }
                     }
                     if (moved == 0) break;
                     (active, next) = (next, active == initial ? new bool[nv] : active);
                 }
+            }
+
+            // ------------------------------------------------------------------ boundary triangles
+
+            private int[] _btri = [];            // 3 vertex ids per boundary triangle
+            private int[] _btriStart = [];       // triangles of vertex v: _btriList[_btriStart[v] .. _btriStart[v + 1]]
+            private int[] _btriList = [];
+
+            /// <summary>Boundary triangles of the current tetrahedra (faces of one tetrahedron only) and the triangles of each vertex.</summary>
+            private void BuildBoundaryTriangles()
+            {
+                int nv = x.Length, nt = _tets.Length / 4;
+                var tri = new GrowList<int>(1024);
+                for (int t = 0; t < nt; t++)
+                {
+                    for (int f = 0; f < 4; f++)
+                    {
+                        int a = _tets[t * 4 + (f + 1) % 4], c = _tets[t * 4 + (f + 2) % 4], d = _tets[t * 4 + (f + 3) % 4];
+                        if (flags[a] == 0 || flags[c] == 0 || flags[d] == 0) continue;    // not all on the boundary
+                        bool shared = false;
+                        foreach (int s in _tetsOf.Of(a))
+                        {
+                            if (s == t) continue;
+                            if (HasVertexT(s, c) && HasVertexT(s, d)) { shared = true; break; }
+                        }
+                        if (shared) continue;
+                        tri.Add(a); tri.Add(c); tri.Add(d);
+                    }
+                }
+                _btri = tri.ToArray();
+
+                _btriStart = new int[nv + 1];
+                foreach (int v in _btri) _btriStart[v + 1]++;
+                for (int v = 0; v < nv; v++) _btriStart[v + 1] += _btriStart[v];
+                _btriList = new int[_btri.Length];
+                var fill = (int[])_btriStart.Clone();
+                for (int i = 0; i < _btri.Length; i++) _btriList[fill[_btri[i]]++] = i / 3;
+            }
+
+            private bool HasVertexT(int t, int v)
+                => _tets[t * 4] == v || _tets[t * 4 + 1] == v || _tets[t * 4 + 2] == v || _tets[t * 4 + 3] == v;
+
+            /// <summary>
+            /// Worst of the tetrahedra around v (mean ratio) and of the boundary triangles around v (4√3·area / Σ l²),
+            /// with v at (px, py, pz); -1 if a tetrahedron inverts. Same early exit as <see cref="Worst"/>.
+            /// </summary>
+            private double WorstWithBoundary(int v, double px, double py, double pz, double stopAtOrBelow)
+            {
+                double worst = Worst(v, px, py, pz, stopAtOrBelow);
+                if (worst <= stopAtOrBelow || flags[v] == 0) return worst;
+                for (int i = _btriStart[v]; i < _btriStart[v + 1]; i++)
+                {
+                    int f = _btriList[i];
+                    int a = _btri[f * 3], c = _btri[f * 3 + 1], d = _btri[f * 3 + 2];
+                    double q = Geometry.TriangleQuality(
+                        a == v ? px : x[a], a == v ? py : y[a], a == v ? pz : z[a],
+                        c == v ? px : x[c], c == v ? py : y[c], c == v ? pz : z[c],
+                        d == v ? px : x[d], d == v ? py : y[d], d == v ? pz : z[d]);
+                    if (q < worst) worst = q;
+                    if (worst <= stopAtOrBelow) return worst;
+                }
+                return worst;
+            }
+
+            /// <summary>Mean quality of the boundary triangles around v with v at (px, py, pz).</summary>
+            private double TriangleMean(int v, double px, double py, double pz)
+            {
+                double sum = 0;
+                int count = 0;
+                for (int i = _btriStart[v]; i < _btriStart[v + 1]; i++)
+                {
+                    int f = _btriList[i];
+                    int a = _btri[f * 3], c = _btri[f * 3 + 1], d = _btri[f * 3 + 2];
+                    sum += Geometry.TriangleQuality(
+                        a == v ? px : x[a], a == v ? py : y[a], a == v ? pz : z[a],
+                        c == v ? px : x[c], c == v ? py : y[c], c == v ? pz : z[c],
+                        d == v ? px : x[d], d == v ? py : y[d], d == v ? pz : z[d]);
+                    count++;
+                }
+                return count > 0 ? sum / count : 1;
+            }
+
+            /// <summary>Area-weighted centroid of the boundary triangles around v; false if v has none.</summary>
+            private bool BoundaryCentroid(int v, out double cx, out double cy, out double cz)
+            {
+                cx = cy = cz = 0;
+                double total = 0;
+                for (int i = _btriStart[v]; i < _btriStart[v + 1]; i++)
+                {
+                    int f = _btriList[i];
+                    int a = _btri[f * 3], c = _btri[f * 3 + 1], d = _btri[f * 3 + 2];
+                    double ux = x[c] - x[a], uy = y[c] - y[a], uz = z[c] - z[a];
+                    double wx = x[d] - x[a], wy = y[d] - y[a], wz = z[d] - z[a];
+                    double nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+                    double area = Math.Sqrt(nx * nx + ny * ny + nz * nz);
+                    cx += area * (x[a] + x[c] + x[d]) / 3;
+                    cy += area * (y[a] + y[c] + y[d]) / 3;
+                    cz += area * (z[a] + z[c] + z[d]) / 3;
+                    total += area;
+                }
+                if (!(total > 0)) return false;
+                cx /= total; cy /= total; cz /= total;
+                return true;
             }
 
             /// <summary>

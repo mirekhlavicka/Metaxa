@@ -51,5 +51,31 @@ public static class Geometry
         return Math.Acos(Math.Clamp((ux * wx + uy * wy + uz * wz) / (nu * nw), -1, 1));
     }
 
+    /// <summary>Triangle quality 4·√3·area / Σ l²: 1 for the equilateral triangle, 0 for a degenerate one.</summary>
+    public static double TriangleQuality(
+        double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz)
+    {
+        double ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+        double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        double area2 = Math.Sqrt(nx * nx + ny * ny + nz * nz);          // 2 × area
+        double sum = ux * ux + uy * uy + uz * uz + vx * vx + vy * vy + vz * vz + Sq(cx - bx) + Sq(cy - by) + Sq(cz - bz);
+        return sum > 0 ? 2 * Math.Sqrt(3) * area2 / sum : 0;
+    }
+
+    /// <summary>Smallest angle of a triangle (radians).</summary>
+    public static double TriangleMinAngle(
+        double ax, double ay, double az, double bx, double by, double bz, double cx, double cy, double cz)
+    {
+        return Math.Min(Angle(ax, ay, az, bx, by, bz, cx, cy, cz),
+               Math.Min(Angle(bx, by, bz, cx, cy, cz, ax, ay, az), Angle(cx, cy, cz, ax, ay, az, bx, by, bz)));
+
+        static double Angle(double px, double py, double pz, double qx, double qy, double qz, double rx, double ry, double rz)
+        {
+            double ux = qx - px, uy = qy - py, uz = qz - pz, vx = rx - px, vy = ry - py, vz = rz - pz;
+            double n = Math.Sqrt((ux * ux + uy * uy + uz * uz) * (vx * vx + vy * vy + vz * vz));
+            return n > 0 ? Math.Acos(Math.Clamp((ux * vx + uy * vy + uz * vz) / n, -1, 1)) : 0;
+        }
+    }
+
     private static double Sq(double v) => v * v;
 }

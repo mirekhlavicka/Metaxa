@@ -62,6 +62,19 @@ public sealed record MeshStatistics
     public double MinDihedralDegrees { get; init; }
     public double MaxDihedralDegrees { get; init; }
 
+    /// <summary>Tetrahedra with a dihedral angle below 10° (bad conditioning of the stiffness matrix).</summary>
+    public int DihedralBelow10 { get; init; }
+
+    /// <summary>Tetrahedra with a dihedral angle above 165° (bad accuracy of the gradient).</summary>
+    public int DihedralAbove165 { get; init; }
+
+    /// <summary>Boundary triangles: worst / mean quality (4√3·area / Σ l²), smallest angle, counts below 20° and 30°.</summary>
+    public double MinBoundaryTriangleQuality { get; init; }
+    public double MeanBoundaryTriangleQuality { get; init; }
+    public double MinBoundaryAngleDegrees { get; init; }
+    public int BoundaryAngleBelow20 { get; init; }
+    public int BoundaryAngleBelow30 { get; init; }
+
     public int Snapped { get; init; }
     public int CutPoints { get; init; }
     public int RepairSplits { get; init; }

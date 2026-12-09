@@ -124,7 +124,7 @@ public static partial class TetMesher
                 if (s >= 0) labels[s] ??= SurfaceLabel(s);
             }
 
-            var stats = Statistics(x, y, z, flags, finalTets, faceSurface.Length);
+            var stats = Statistics(x, y, z, flags, finalTets, faces);
             return new TetMesh
             {
                 X = x, Y = y, Z = z,
@@ -202,11 +202,12 @@ public static partial class TetMesher
             return (faces, surface);
         }
 
-        private MeshStatistics Statistics(double[] x, double[] y, double[] z, ulong[] flags, int[] tets, int faceCount)
+        private MeshStatistics Statistics(double[] x, double[] y, double[] z, ulong[] flags, int[] tets, int[] faces)
         {
             int nt = tets.Length / 4;
             double minQ = double.PositiveInfinity, sumQ = 0, minD = double.PositiveInfinity, maxD = 0;
-            int below01 = 0, below03 = 0, inverted = 0;
+            int below01 = 0, below03 = 0, inverted = 0, dihedralBelow10 = 0, dihedralAbove165 = 0;
+            double small = 10 * Math.PI / 180, large = 165 * Math.PI / 180;
             for (int t = 0; t < nt; t++)
             {
                 int a = tets[t * 4], b = tets[t * 4 + 1], c = tets[t * 4 + 2], d = tets[t * 4 + 3];
@@ -216,15 +217,35 @@ public static partial class TetMesher
                 sumQ += q;
                 if (q < 0.1) below01++;
                 if (q < 0.3) below03++;
+                double tMin = double.PositiveInfinity, tMax = 0;
 
                 for (int e = 0; e < 6; e++)
                 {
                     int p = tets[t * 4 + EdgeA[e]], r = tets[t * 4 + EdgeB[e]];
                     int o1 = tets[t * 4 + EdgeA[5 - e]], o2 = tets[t * 4 + EdgeB[5 - e]];   // the opposite edge
                     double angle = Geometry.Dihedral(x[p], y[p], z[p], x[r], y[r], z[r], x[o1], y[o1], z[o1], x[o2], y[o2], z[o2]);
-                    minD = Math.Min(minD, angle);
-                    maxD = Math.Max(maxD, angle);
+                    tMin = Math.Min(tMin, angle);
+                    tMax = Math.Max(tMax, angle);
                 }
+                minD = Math.Min(minD, tMin);
+                maxD = Math.Max(maxD, tMax);
+                if (tMin < small) dihedralBelow10++;
+                if (tMax > large) dihedralAbove165++;
+            }
+
+            int nf = faces.Length / 3;
+            double minTq = 1, sumTq = 0, minAngle = 180;
+            int angleBelow20 = 0, angleBelow30 = 0;
+            for (int f = 0; f < nf; f++)
+            {
+                int a = faces[f * 3], b = faces[f * 3 + 1], c = faces[f * 3 + 2];
+                double tq = Geometry.TriangleQuality(x[a], y[a], z[a], x[b], y[b], z[b], x[c], y[c], z[c]);
+                double angle = Geometry.TriangleMinAngle(x[a], y[a], z[a], x[b], y[b], z[b], x[c], y[c], z[c]) * 180 / Math.PI;
+                minTq = Math.Min(minTq, tq);
+                sumTq += tq;
+                minAngle = Math.Min(minAngle, angle);
+                if (angle < 20) angleBelow20++;
+                if (angle < 30) angleBelow30++;
             }
 
             int edgeVertices = 0, corners = 0;
@@ -239,7 +260,7 @@ public static partial class TetMesher
             {
                 Vertices = x.Length,
                 Tetrahedra = nt,
-                BoundaryFaces = faceCount,
+                BoundaryFaces = nf,
                 EdgeVertices = edgeVertices,
                 CornerVertices = corners,
                 MinQuality = minQ,
@@ -249,6 +270,13 @@ public static partial class TetMesher
                 Inverted = inverted,
                 MinDihedralDegrees = minD * 180 / Math.PI,
                 MaxDihedralDegrees = maxD * 180 / Math.PI,
+                DihedralBelow10 = dihedralBelow10,
+                DihedralAbove165 = dihedralAbove165,
+                MinBoundaryTriangleQuality = minTq,
+                MeanBoundaryTriangleQuality = nf > 0 ? sumTq / nf : 1,
+                MinBoundaryAngleDegrees = nf > 0 ? minAngle : 0,
+                BoundaryAngleBelow20 = angleBelow20,
+                BoundaryAngleBelow30 = angleBelow30,
                 Snapped = _snapped,
                 CutPoints = _cutPoints,
                 RepairSplits = _repairSplits,

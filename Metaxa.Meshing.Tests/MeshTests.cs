@@ -1,0 +1,152 @@
+namespace Metaxa.Meshing.Tests;
+
+/// <summary>
+/// Meshes of test domains, in fast mode and with <see cref="MeshSettings.QualityMesh"/>: validity (conforming, closed and
+/// outward boundary, nothing inverted, vertices on their surfaces), volume against exact values, and quality floors.
+/// The quality floors are a little below what the mesher reaches today, so a regression shows up but noise does not.
+/// </summary>
+public class MeshTests
+{
+    /// <summary>A test domain. Exact = exact volume (NaN if unknown), VolumeTolerance = allowed relative error.</summary>
+    public sealed record Case(string Name, string Constraints, int Divisions, double Exact = double.NaN, double VolumeTolerance = 0,
+        double XMin = -1, double XMax = 1, bool HasNaNRegion = false);
+
+    public static readonly Case[] Cases =
+    [
+        new("sphere", "x*x+y*y+z*z < 0.81", 16, 4.0 / 3 * Math.PI * 0.729, 0.01),
+        new("cylinder", "x*x+y*y < 0.64 and abs(z) < 0.7", 20, Math.PI * 0.64 * 1.4, 0.005),
+        new("cube minus sphere", "x*x+y*y+z*z > 0.49", 16, 8 - 4.0 / 3 * Math.PI * 0.343, 0.005),
+        new("torus", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0625", 24, 2 * Math.PI * Math.PI * 0.6 * 0.0625, 0.015),
+        new("sphere cut by two planes", "x*x+y*y+z*z < 0.81 and z < 0.3 and x < 0.4", 20),
+        new("plane through nodes", "z < 0", 16, 4, 1e-12),
+        new("sphere clipped by box", "x*x+y*y+z*z < 1.44", 16),
+        new("undefined region", "sqrt(x+0.5) < 1 and x*x+y*y+z*z < 0.9", 16, HasNaNRegion: true),
+        new("thin shell", "x*x+y*y+z*z < 0.81 and x*x+y*y+z*z > 0.64", 24, 4.0 / 3 * Math.PI * (0.729 - 0.512), 0.003),
+        new("cone", "sqrt(x*x+y*y) < 0.8*(0.8-z) and z > -0.6", 24),
+        new("anisotropic cells", "x*x/4+y*y+z*z < 0.81", 16, XMin: -2, XMax: 2),
+        new("whole box", "", 6, 8, 1e-12),
+        new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 32),
+    ];
+
+    public static TheoryData<string, bool> CasesAndModes()
+    {
+        var data = new TheoryData<string, bool>();
+        foreach (var c in Cases)
+        {
+            data.Add(c.Name, false);
+            data.Add(c.Name, true);
+        }
+        return data;
+    }
+
+    private static MeshSettings Settings(Case c, bool quality) => new()
+    {
+        XMin = c.XMin, XMax = c.XMax,
+        DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
+        Constraints = c.Constraints,
+        QualityMesh = quality,
+    };
+
+    [Theory]
+    [MemberData(nameof(CasesAndModes))]
+    public async Task Mesh_is_valid_accurate_and_good(string name, bool quality)
+    {
+        var c = Cases.Single(k => k.Name == name);
+        var s = Settings(c, quality);
+        var m = await TetMesher.BuildAsync(s, null, CancellationToken.None);
+        var st = m.Statistics;
+
+        // validity
+        Assert.True(m.TetrahedronCount > 0);
+        Assert.Equal(0, st.Inverted);
+        Assert.Equal(0, MeshChecks.NonConformingFaces(m));
+        Assert.Equal(0, MeshChecks.BoundaryMismatches(m));
+        Assert.Equal(0, MeshChecks.OpenBoundaryEdges(m));
+        Assert.Equal(0, MeshChecks.UnusedVertices(m));
+        Assert.Equal(0, MeshChecks.FacesWithWrongSurface(m));
+        if (!c.HasNaNRegion) Assert.DoesNotContain(TetMesh.NoSurface, m.FaceSurface);
+
+        // boundary faces point outwards: the divergence theorem gives the same volume
+        double volume = MeshChecks.Volume(m);
+        Assert.Equal(volume, MeshChecks.VolumeFromBoundary(m), volume * 1e-9);
+
+        // boundary vertices lie exactly on their surfaces
+        Assert.True(MeshChecks.MaxSurfaceDistance(m, s) < 1e-9, $"max surface distance {MeshChecks.MaxSurfaceDistance(m, s):E1}");
+
+        // volume
+        if (!double.IsNaN(c.Exact))
+            Assert.True(Math.Abs(volume - c.Exact) <= c.VolumeTolerance * c.Exact + 1e-12,
+                $"volume {volume:F6}, exact {c.Exact:F6}, relative error {(volume - c.Exact) / c.Exact:E2}");
+
+        // quality of the tetrahedra (FEM: no very small or very large dihedral angles)
+        Assert.True(st.MinQuality > 0.4, $"min quality {st.MinQuality:F3}");
+        Assert.True(st.MeanQuality > 0.75, $"mean quality {st.MeanQuality:F3}");
+        Assert.Equal(0, st.DihedralBelow10);
+        Assert.Equal(0, st.DihedralAbove165);
+
+        // quality of the boundary triangles: the quality mesh has no triangle with an angle below 20°
+        if (quality && !c.HasNaNRegion)
+        {
+            Assert.Equal(0, st.BoundaryAngleBelow20);
+            Assert.True(st.MeanBoundaryTriangleQuality > 0.86, $"mean triangle quality {st.MeanBoundaryTriangleQuality:F3}");
+        }
+    }
+
+    [Fact]
+    public async Task Quality_mesh_has_better_boundary_triangles()
+    {
+        var c = Cases.Single(k => k.Name == "sphere");
+        var fast = await TetMesher.BuildAsync(Settings(c, false), null, CancellationToken.None);
+        var good = await TetMesher.BuildAsync(Settings(c, true), null, CancellationToken.None);
+        Assert.True(good.Statistics.BoundaryAngleBelow30 < fast.Statistics.BoundaryAngleBelow30);
+        Assert.True(good.Statistics.MeanBoundaryTriangleQuality > fast.Statistics.MeanBoundaryTriangleQuality);
+    }
+
+    [Fact]
+    public async Task Surfaces_have_labels_and_box_faces_their_ids()
+    {
+        var m = await TetMesher.BuildAsync(new MeshSettings { Constraints = "x*x+y*y+z*z < 1.44", DivisionsX = 8, DivisionsY = 8, DivisionsZ = 8 },
+            null, CancellationToken.None);
+        var used = m.FaceSurface.Distinct().ToArray();
+        Assert.Contains(0, used);                         // the sphere
+        Assert.Contains(TetMesh.BoxZMax, used);           // it sticks out of the box
+        foreach (int s in used) Assert.False(string.IsNullOrEmpty(m.SurfaceLabels[s]));
+    }
+
+    [Fact]
+    public async Task Same_input_gives_the_same_mesh()
+    {
+        var s = Settings(Cases.Single(k => k.Name == "cylinder"), true);
+        var a = await TetMesher.BuildAsync(s, null, CancellationToken.None);
+        var b = await TetMesher.BuildAsync(s, null, CancellationToken.None);
+        Assert.Equal(a.Tetrahedra, b.Tetrahedra);
+        Assert.Equal(a.X, b.X);
+    }
+
+    [Fact]
+    public async Task Cancellation_stops_the_build()
+    {
+        using var cts = new CancellationTokenSource();
+        int calls = 0;
+        MeshProgress progress = (_, _) => { if (++calls == 3) cts.Cancel(); return ValueTask.CompletedTask; };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            TetMesher.BuildAsync(new MeshSettings { Constraints = "x*x+y*y+z*z < 0.81", DivisionsX = 24, DivisionsY = 24, DivisionsZ = 24 }, progress, cts.Token));
+    }
+
+    [Theory]
+    [InlineData(0, 8, 8)]
+    [InlineData(8, -1, 8)]
+    public async Task Bad_divisions_are_rejected(int nx, int ny, int nz)
+    {
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            TetMesher.BuildAsync(new MeshSettings { DivisionsX = nx, DivisionsY = ny, DivisionsZ = nz }, null, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Empty_domain_is_reported()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => TetMesher.BuildAsync(
+            new MeshSettings { Constraints = "x*x+y*y+z*z < -1", DivisionsX = 6, DivisionsY = 6, DivisionsZ = 6 }, null, CancellationToken.None));
+        Assert.Contains("No part of the box", ex.Message);
+    }
+}

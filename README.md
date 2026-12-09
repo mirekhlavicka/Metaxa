@@ -19,6 +19,7 @@ It is the 3D step towards FEM (heat and wave equations) on tetrahedral meshes; n
 ```bash
 dotnet run --project Metaxa.Web --launch-profile http                 # http://localhost:5151
 dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish    # AOT, needs: dotnet workload install wasm-tools
+dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 10 s
 ```
 
 Debug runs interpreted and meshing is many times slower; use the published (Release, AOT) app for big meshes.
@@ -41,8 +42,8 @@ Debug runs interpreted and meshing is many times slower; use the published (Rele
 
 ## Domain expressions
 
-* Inequalities `<`, `>`, `<=`, `>=` between expressions of x, y, z, combined with `and`, `or`, `not` and brackets
-  (`&&`, `||`, `!` also work). Each inequality `L < R` is one **surface** of the domain (a leaf), at most 58.
+* Inequalities `<`, `>`, `<=`, `>=` between expressions of x, y, z, combined with `and`, `or` and brackets
+  (`&&`, `||` also work). There is no `not`: write the opposite inequality instead. Each inequality `L < R` is one **surface** of the domain (a leaf), at most 58.
 * Operators `+ - * / %`, power `pow(a, b)` or `a ** b`. `^` is not power (NCalc reads it as xor) and is rejected.
 * Functions (case-insensitive): `abs sign sqrt cbrt exp ln log log10 pow sin cos tan asin acos atan atan2
   sinh cosh tanh floor ceiling round truncate min max ieeeremainder if(cond, a, b)`, `cond ? a : b`, constants `pi`, `e`.
