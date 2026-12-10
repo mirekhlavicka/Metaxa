@@ -1,161 +1,253 @@
-﻿@implements IAsyncDisposable
+@implements IAsyncDisposable
 @inject IJSRuntime JS
 
-<div class="layout">
-    <div class="panel">
-        <h1>Metaxa · 3D tetrahedral mesher</h1>
-        <p class="hint">Domain given by inequalities in x, y, z inside a box. Each inequality is a surface;
-            <code>and</code> / <code>or</code> combine them.</p>
-
-        <section class="box">
-            <h2>Box and divisions</h2>
-            <div class="axis-head"><span></span><span>min</span><span>max</span><span>divisions</span></div>
-            @foreach (var axis in Axes)
+@* Layout: a tool rail (left; a bottom bar on phones) chooses the panel; the panel can be closed so the view fills
+   the screen. Each panel is a stack of collapsible sections. New tools (refinement, FEM) get a rail button and a panel. *@
+<div class="app @(_panelOpen ? "panel-open" : "panel-closed")">
+    <nav class="rail" aria-label="Tools">
+        <div class="brand" title="Metaxa · 3D tetrahedral mesher">M</div>
+        <button class="rail-btn @RailActive(Tool.Domain)" @onclick="() => SelectTool(Tool.Domain)" aria-pressed="@(_panelOpen && _tool == Tool.Domain)" title="Domain and meshing">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z M12 2v20 M3 7l9 5 9-5" /></svg>
+            <span>Domain</span>
+        </button>
+        <button class="rail-btn @RailActive(Tool.View)" @onclick="() => SelectTool(Tool.View)" aria-pressed="@(_panelOpen && _tool == Tool.View)" title="View and mesh statistics">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
+            <span>View</span>
+        </button>
+        <button class="rail-btn rail-build" @onclick="BuildOrCancel" title="@(_building ? "Cancel" : "Build mesh")">
+            @if (_building)
             {
-                var a = axis;
-                <div class="axis-row">
-                    <span class="axis">@a</span>
-                    <input type="number" step="any" value="@Min(a)" @onchange="e => SetMin(a, e.Value)" class="@Invalid(SettingsField.Box)" />
-                    <input type="number" step="any" value="@Max(a)" @onchange="e => SetMax(a, e.Value)" class="@Invalid(SettingsField.Box)" />
-                    <input type="number" min="1" step="1" value="@Div(a)" @onchange="e => SetDiv(a, e.Value)" class="@Invalid(SettingsField.Divisions)" />
-                </div>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+                <span>Cancel</span>
             }
-            @if (_fieldError is { Field: SettingsField.Box or SettingsField.Divisions })
+            else
             {
-                <div class="field-error">@_fieldError.Message</div>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
+                <span>Build</span>
             }
-            <button @onclick="MakeCellsCubic" title="Set y and z divisions so that the cells are (nearly) cubes, like x">Cubic cells (from x)</button>
-            <p class="hint">Cells close to cubes give the best tetrahedra. @CellInfo</p>
-        </section>
+        </button>
+    </nav>
 
-        <section class="box">
-            <h2>Inequalities</h2>
-            <label>
-                Example
-                <select value="@_exampleName" @onchange="OnExampleChanged">
-                    <option value="">(custom)</option>
-                    @foreach (var ex in Examples)
+    <aside class="panel" aria-label="@ToolTitle" hidden="@(!_panelOpen)">
+        <header class="panel-head">
+            <h1>@ToolTitle</h1>
+            <button class="icon-btn" @onclick="ClosePanel" title="Close the panel" aria-label="Close the panel">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+        </header>
+
+        @* Both panels stay rendered (only hidden), so open / closed sections and scroll positions are kept. *@
+        <div class="panel-body" hidden="@(_tool != Tool.Domain)">
+            <p class="hint">Domain given by inequalities in x, y, z inside a box. Each inequality is a surface;
+                <code>and</code> / <code>or</code> combine them.</p>
+
+            <details class="sec" open>
+                <summary>Inequalities</summary>
+                <div class="sec-body">
+                    <label>
+                        Example
+                        <select value="@_exampleName" @onchange="OnExampleChanged">
+                            <option value="">(custom)</option>
+                            @foreach (var ex in Examples)
+                            {
+                                <option value="@ex.Name">@ex.Name</option>
+                            }
+                        </select>
+                    </label>
+                    <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" autocapitalize="off" autocomplete="off"
+                              @bind="_constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
+                              placeholder="(empty: the whole box is meshed)" aria-label="Inequalities"></textarea>
+                    @if (_fieldError is { Field: SettingsField.Constraints })
                     {
-                        <option value="@ex.Name">@ex.Name</option>
+                        <div class="field-error">@_fieldError.Message</div>
                     }
-                </select>
-            </label>
-            <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" @bind="_constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
-                      placeholder="(empty: the whole box is meshed)"></textarea>
-            @if (_fieldError is { Field: SettingsField.Constraints })
-            {
-                <div class="field-error">@_fieldError.Message</div>
-            }
-            <p class="hint">E.g. <code>x*x + y*y &lt; 0.5 and abs(z) &lt; 0.7</code>. Powers: <code>pow(x, 2)</code> or <code>x ** 2</code>
-                (<code>^</code> is not a power). Functions: sin, cos, tan, exp, ln, log, sqrt, abs, min, max, pow, sinh, cosh, tanh, if(c, a, b)…
-                Empty = the whole box. Sharp edges inside one inequality (abs, min, max) get rounded.</p>
-        </section>
-
-        @if (_building)
-        {
-            <button class="primary" @onclick="Cancel">Cancel</button>
-            <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
-            <div class="phase">@_phase</div>
-        }
-        else
-        {
-            <button class="primary" @onclick="BuildAsync">Build mesh</button>
-            <label class="check" title="Also improves the boundary triangles (better for FEM, about 1.3-1.5× slower)"><input type="checkbox" @bind="_qualityMesh" disabled="@_building" /> quality mesh</label>
-        }
-        @if (_error is not null)
-        {
-            <div class="msg error">@_error</div>
-        }
-
-        @if (_mesh is not null)
-        {
-            var st = _mesh.Statistics;
-            <section class="box">
-                <h2>View</h2>
-                <div class="row2">
-                    <label>
-                        Clip along
-                        <select value="@_clipAxis" @onchange="e => { _clipAxis = Enum.Parse<ClipAxis>((string)e.Value!); _clipFlip = _clipAxis == ClipAxis.Y; RedrawAsync(); }">
-                            <option value="None">none</option>
-                            <option value="X">x</option>
-                            <option value="Y">y</option>
-                            <option value="Z">z</option>
-                        </select>
-                    </label>
-                    <label>
-                        Colour
-                        <select value="@_colorMode" @onchange="e => { _colorMode = Enum.Parse<ColorMode>((string)e.Value!); RedrawAsync(); }">
-                            <option value="Surface">by surface</option>
-                            <option value="Quality">by quality</option>
-                        </select>
-                    </label>
+                    <details class="help">
+                        <summary>Syntax</summary>
+                        <p class="hint">E.g. <code>x*x + y*y &lt; 0.5 and abs(z) &lt; 0.7</code>. Powers: <code>pow(x, 2)</code> or <code>x ** 2</code>
+                            (<code>^</code> is not a power). Functions: sin, cos, tan, exp, ln, log, sqrt, abs, min, max, pow, sinh, cosh, tanh, if(c, a, b)…
+                            Empty = the whole box. <code>min</code>, <code>max</code> and <code>abs</code> forming a whole side keep sharp edges;
+                            elsewhere (<code>abs(x) + y &lt; 1</code>) their edges get rounded.</p>
+                    </details>
                 </div>
-                @if (_clipAxis != ClipAxis.None)
-                {
-                    <label>
-                        Clip position
-                        <input type="range" min="0" max="1" step="0.005" value="@_clip.ToString(CultureInfo.InvariantCulture)"
-                               @oninput="e => { _clip = double.Parse((string)e.Value!, CultureInfo.InvariantCulture); RedrawAsync(); }" />
-                    </label>
-                    <label class="check"><input type="checkbox" checked="@_clipFlip" @onchange="e => { _clipFlip = (bool)e.Value!; RedrawAsync(); }" /> keep the other side</label>
-                }
-                <label class="check"><input type="checkbox" checked="@_wireframe" @onchange="ToggleWireframe" /> wireframe</label>
+            </details>
 
-                @if (_colorMode == ColorMode.Quality)
+            <details class="sec" open>
+                <summary>Box and divisions <span class="sec-note">@BoxNote</span></summary>
+                <div class="sec-body">
+                    <div class="axis-head"><span></span><span>min</span><span>max</span><span>divisions</span></div>
+                    @foreach (var axis in Axes)
+                    {
+                        var a = axis;
+                        <div class="axis-row">
+                            <span class="axis">@a</span>
+                            <input type="number" inputmode="decimal" step="any" value="@Min(a)" @onchange="e => SetMin(a, e.Value)" class="@Invalid(SettingsField.Box)" aria-label="@($"{a} min")" />
+                            <input type="number" inputmode="decimal" step="any" value="@Max(a)" @onchange="e => SetMax(a, e.Value)" class="@Invalid(SettingsField.Box)" aria-label="@($"{a} max")" />
+                            <input type="number" inputmode="numeric" min="1" step="1" value="@Div(a)" @onchange="e => SetDiv(a, e.Value)" class="@Invalid(SettingsField.Divisions)" aria-label="@($"{a} divisions")" />
+                        </div>
+                    }
+                    @if (_fieldError is { Field: SettingsField.Box or SettingsField.Divisions })
+                    {
+                        <div class="field-error">@_fieldError.Message</div>
+                    }
+                    <button @onclick="MakeCellsCubic" title="Set y and z divisions so that the cells are (nearly) cubes, like x">Cubic cells (from x)</button>
+                    <p class="hint">Cells close to cubes give the best tetrahedra. @CellInfo</p>
+                </div>
+            </details>
+
+            <details class="sec" open>
+                <summary>Options</summary>
+                <div class="sec-body">
+                    <label class="check" title="Also improves the boundary triangles (better for FEM, about 1.3-1.5× slower)">
+                        <input type="checkbox" @bind="_qualityMesh" disabled="@_building" /> quality mesh
+                    </label>
+                    <p class="hint">Off: a fast first look at the domain. On: better boundary triangles, slower.</p>
+                </div>
+            </details>
+
+            <div class="panel-foot">
+                @if (_building)
                 {
-                    <div class="quality-bar"></div>
-                    <div class="quality-scale"><span>0 (flat)</span><span>mean ratio</span><span>1 (regular)</span></div>
+                    <button class="primary" @onclick="Cancel">Cancel</button>
                 }
                 else
                 {
-                    <div class="legend">
-                        @for (int s = 0; s < 64; s++)
-                        {
-                            var label = _mesh.SurfaceLabels[s];
-                            if (label is null) continue;
-                            <div>
-                                <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
-                                <span class="label" title="@label">@label</span>
-                                <span class="count">@_faceCounts[s]</span>
-                            </div>
-                        }
+                    <button class="primary" @onclick="BuildFromPanelAsync">Build mesh</button>
+                }
+                @if (_error is not null)
+                {
+                    <div class="msg error">@_error</div>
+                }
+            </div>
+        </div>
+
+        <div class="panel-body" hidden="@(_tool != Tool.View)">
+            @if (_mesh is null)
+            {
+                <p class="hint">Build a mesh first.</p>
+            }
+            else
+            {
+                var st = _mesh.Statistics;
+                <details class="sec" open>
+                    <summary>Display</summary>
+                    <div class="sec-body">
+                        <div class="row2">
+                            <label>
+                                Clip along
+                                <select value="@_clipAxis" @onchange="e => { _clipAxis = Enum.Parse<ClipAxis>((string)e.Value!); _clipFlip = _clipAxis == ClipAxis.Y; RedrawAsync(); }">
+                                    <option value="None">none</option>
+                                    <option value="X">x</option>
+                                    <option value="Y">y</option>
+                                    <option value="Z">z</option>
+                                </select>
+                            </label>
+                            <label>
+                                Colour
+                                <select value="@_colorMode" @onchange="e => { _colorMode = Enum.Parse<ColorMode>((string)e.Value!); RedrawAsync(); }">
+                                    <option value="Surface">by surface</option>
+                                    <option value="Quality">by quality</option>
+                                </select>
+                            </label>
+                        </div>
                         @if (_clipAxis != ClipAxis.None)
                         {
-                            <div><span class="swatch" style="background:rgb(201, 204, 208)"></span><span class="label">cut through the mesh</span></div>
+                            <label>
+                                Clip position
+                                <input type="range" min="0" max="1" step="0.005" value="@_clip.ToString(CultureInfo.InvariantCulture)"
+                                       @oninput="e => { _clip = double.Parse((string)e.Value!, CultureInfo.InvariantCulture); RedrawAsync(); }" />
+                            </label>
+                            <label class="check"><input type="checkbox" checked="@_clipFlip" @onchange="e => { _clipFlip = (bool)e.Value!; RedrawAsync(); }" /> keep the other side</label>
                         }
+                        <label class="check"><input type="checkbox" checked="@_wireframe" @onchange="ToggleWireframe" /> wireframe</label>
+                        <button @onclick="ResetViewAsync">Reset the camera</button>
                     </div>
-                }
-                <p class="hint">Drawn: @_drawnTriangles.ToString("N0") triangles.</p>
-            </section>
+                </details>
 
-            <section class="box">
-                <h2>Mesh</h2>
-                <table class="stats">
-                    <tr><td>Vertices</td><td>@st.Vertices.ToString("N0")</td></tr>
-                    <tr><td>Tetrahedra</td><td>@st.Tetrahedra.ToString("N0")</td></tr>
-                    <tr><td>Boundary faces</td><td>@st.BoundaryFaces.ToString("N0")</td></tr>
-                    <tr><td>Vertices on edges / corners</td><td>@st.EdgeVertices / @st.CornerVertices</td></tr>
-                    <tr><td>Quality (mean ratio) min / mean</td><td>@st.MinQuality.ToString("F3") / @st.MeanQuality.ToString("F3")</td></tr>
-                    <tr><td>Tetrahedra below 0.1 / 0.3</td><td>@st.BelowQuality01 / @st.BelowQuality03</td></tr>
-                    <tr><td>Dihedral angles</td><td>@st.MinDihedralDegrees.ToString("F1")° … @st.MaxDihedralDegrees.ToString("F1")°</td></tr>
-                    <tr><td>Dihedral &lt; 10° / &gt; 165° (tetrahedra)</td><td>@st.DihedralBelow10 / @st.DihedralAbove165</td></tr>
-                    <tr><td>Boundary triangles quality min / mean</td><td>@st.MinBoundaryTriangleQuality.ToString("F3") / @st.MeanBoundaryTriangleQuality.ToString("F3")</td></tr>
-                    <tr><td>Boundary triangles min angle, &lt; 20° / &lt; 30°</td><td>@st.MinBoundaryAngleDegrees.ToString("F1")°, @st.BoundaryAngleBelow20 / @st.BoundaryAngleBelow30</td></tr>
-                    @if (st.Inverted > 0)
-                    {
-                        <tr><td>Inverted</td><td>@st.Inverted</td></tr>
-                    }
-                    <tr><td>Snapped / cut points / repairs</td><td>@st.Snapped / @st.CutPoints / @st.RepairSplits</td></tr>
-                    <tr><td>Flips 2-3 / 3-2 / edge removals / boundary / collapses</td><td>@st.Flips23 / @st.Flips32 / @st.EdgeRemovals / @st.BoundaryFlips / @st.Collapses</td></tr>
-                    <tr><td>Time</td><td>@((st.Milliseconds / 1000).ToString("F2")) s</td></tr>
-                </table>
-            </section>
-        }
-    </div>
+                <details class="sec" open>
+                    <summary>@(_colorMode == ColorMode.Quality ? "Quality scale" : "Surfaces")</summary>
+                    <div class="sec-body">
+                        @if (_colorMode == ColorMode.Quality)
+                        {
+                            <div class="quality-bar"></div>
+                            <div class="quality-scale"><span>0 (flat)</span><span>mean ratio</span><span>1 (regular)</span></div>
+                        }
+                        else
+                        {
+                            <div class="legend">
+                                @for (int s = 0; s < 64; s++)
+                                {
+                                    var label = _mesh.SurfaceLabels[s];
+                                    if (label is null) continue;
+                                    <div>
+                                        <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
+                                        <span class="label" title="@label">@label</span>
+                                        <span class="count">@_faceCounts[s]</span>
+                                    </div>
+                                }
+                                @if (_clipAxis != ClipAxis.None)
+                                {
+                                    <div><span class="swatch" style="background:rgb(201, 204, 208)"></span><span class="label">cut through the mesh</span></div>
+                                }
+                            </div>
+                        }
+                        <p class="hint">Drawn: @_drawnTriangles.ToString("N0") triangles.</p>
+                    </div>
+                </details>
 
-    <div class="view-area">
+                <details class="sec">
+                    <summary>Mesh statistics <span class="sec-note">@st.Tetrahedra.ToString("N0") tets · min q @st.MinQuality.ToString("F2")</span></summary>
+                    <div class="sec-body">
+                        <table class="stats">
+                            <tr><td>Vertices</td><td>@st.Vertices.ToString("N0")</td></tr>
+                            <tr><td>Tetrahedra</td><td>@st.Tetrahedra.ToString("N0")</td></tr>
+                            <tr><td>Boundary faces</td><td>@st.BoundaryFaces.ToString("N0")</td></tr>
+                            <tr><td>Vertices on edges / corners</td><td>@st.EdgeVertices / @st.CornerVertices</td></tr>
+                            <tr><td>Quality (mean ratio) min / mean</td><td>@st.MinQuality.ToString("F3") / @st.MeanQuality.ToString("F3")</td></tr>
+                            <tr><td>Tetrahedra below 0.1 / 0.3</td><td>@st.BelowQuality01 / @st.BelowQuality03</td></tr>
+                            <tr><td>Dihedral angles</td><td>@st.MinDihedralDegrees.ToString("F1")° … @st.MaxDihedralDegrees.ToString("F1")°</td></tr>
+                            <tr><td>Dihedral &lt; 10° / &gt; 165° (tetrahedra)</td><td>@st.DihedralBelow10 / @st.DihedralAbove165</td></tr>
+                            <tr><td>Boundary triangles quality min / mean</td><td>@st.MinBoundaryTriangleQuality.ToString("F3") / @st.MeanBoundaryTriangleQuality.ToString("F3")</td></tr>
+                            <tr><td>Boundary triangles min angle, &lt; 20° / &lt; 30°</td><td>@st.MinBoundaryAngleDegrees.ToString("F1")°, @st.BoundaryAngleBelow20 / @st.BoundaryAngleBelow30</td></tr>
+                            @if (st.Inverted > 0)
+                            {
+                                <tr><td>Inverted</td><td>@st.Inverted</td></tr>
+                            }
+                            <tr><td>Pruned / snapped / cut points / repairs</td><td>@st.PrunedTetrahedra / @st.Snapped / @st.CutPoints / @st.RepairSplits</td></tr>
+                            <tr><td>Flips 2-3 / 3-2 / edge removals / boundary / collapses</td><td>@st.Flips23 / @st.Flips32 / @st.EdgeRemovals / @st.BoundaryFlips / @st.Collapses</td></tr>
+                            <tr><td>Time</td><td>@((st.Milliseconds / 1000).ToString("F2")) s</td></tr>
+                        </table>
+                    </div>
+                </details>
+            }
+        </div>
+    </aside>
+
+    <main class="view-area">
         <div class="view" @ref="_host"></div>
-    </div>
+
+        @* Over the view, so it is seen with the panel closed too *@
+        <div class="status" aria-live="polite">
+            @if (_building)
+            {
+                <div class="status-card">
+                    <div class="status-line"><span>@_phase</span><button class="link" @onclick="Cancel">Cancel</button></div>
+                    <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
+                </div>
+            }
+            else if (_error is not null && !(_panelOpen && _tool == Tool.Domain))
+            {
+                <div class="status-card error">@_error</div>
+            }
+            else if (_mesh is not null)
+            {
+                var st = _mesh.Statistics;
+                <div class="status-chip">@st.Vertices.ToString("N0") vertices · @st.Tetrahedra.ToString("N0") tetrahedra · @((st.Milliseconds / 1000).ToString("F2")) s</div>
+            }
+        </div>
+        <button class="icon-btn view-reset" @onclick="ResetViewAsync" title="Reset the camera" aria-label="Reset the camera">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" /></svg>
+        </button>
+    </main>
 </div>
 
 @code {
@@ -178,6 +270,8 @@
         new("Pipe tee", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24),
         new("Bracket with a hole", "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7", 24),
         new("Gyroid (heavy)", "abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4", 32),
+        new("Cube with sharp edges (max, abs)", "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5", 20),
+        new("Sphere cut by a curved surface, with a rod", "(\n    x**2 + y**2 + z**2 < 1 &&\n    x + y < z**2\n) ||\n(\n    x**2 + z**2 < 0.25\n)", 24),
         new("Whole box", "", 8),
     ];
 
@@ -220,6 +314,8 @@
         {
             _scene = await JS.InvokeAsync<IJSObjectReference>("import", "./js/scene.js");
             await _scene.InvokeVoidAsync("init", _host);
+            _narrow = await _scene.InvokeAsync<bool>("isNarrow");
+            if (_narrow) _panelOpen = false;     // phones: start with the view
         }
         catch (JSException ex)
         {
@@ -229,6 +325,59 @@
         }
         await BuildAsync();
         StateHasChanged();     // not an event handler: Blazor does not re-render by itself
+    }
+
+    // ------------------------------------------------------------------ panel and tools
+
+    /// <summary>The tools on the rail; each has a panel. Refinement and FEM will be added here.</summary>
+    private enum Tool { Domain, View }
+
+    private Tool _tool = Tool.Domain;
+    private bool _panelOpen = true;
+    private bool _narrow;              // phone-sized screen: the panel is a bottom sheet over the view
+
+    private string ToolTitle => _tool switch { Tool.Domain => "Domain", _ => "View" };
+
+    private string RailActive(Tool tool) => _panelOpen && _tool == tool ? "active" : "";
+
+    /// <summary>Opens the tool's panel; the tool already shown closes it (like a tab bar that toggles).</summary>
+    private void SelectTool(Tool tool)
+    {
+        if (_panelOpen && _tool == tool) { _panelOpen = false; return; }
+        _tool = tool;
+        _panelOpen = true;
+    }
+
+    private void ClosePanel() => _panelOpen = false;
+
+    private string BoxNote => $"{_nx}×{_ny}×{_nz}";
+
+    private async Task BuildOrCancel()
+    {
+        if (_building) Cancel();
+        else await BuildFromPanelAsync();
+    }
+
+    /// <summary>On a phone the panel covers the view: close it, so the new mesh is seen.</summary>
+    private async Task BuildFromPanelAsync()
+    {
+        if (_narrow) _panelOpen = false;
+        await BuildAsync();
+        if (_narrow && _error is not null) { _tool = Tool.Domain; _panelOpen = true; }      // show what is wrong
+        if (_narrow && _fieldError is not null) { _tool = Tool.Domain; _panelOpen = true; }
+    }
+
+    private async Task ResetViewAsync()
+    {
+        if (_scene is null) return;
+        try
+        {
+            await _scene.InvokeVoidAsync("resetView");
+        }
+        catch (JSException ex)
+        {
+            _error = ex.Message;
+        }
     }
 
     // ------------------------------------------------------------------ inputs

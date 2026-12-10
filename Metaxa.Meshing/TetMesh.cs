@@ -83,5 +83,8 @@ public sealed record MeshStatistics
     public int EdgeRemovals { get; init; }
     public int BoundaryFlips { get; init; }
     public int Collapses { get; init; }
+
+    /// <summary>Background tetrahedra deleted before cutting (outside, no surface near them).</summary>
+    public int PrunedTetrahedra { get; init; }
     public double Milliseconds { get; init; }
 }

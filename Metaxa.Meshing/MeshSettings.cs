@@ -21,7 +21,7 @@ public sealed record MeshSettings
     // ---- tuning (defaults are fine for normal use) ----
 
     /// <summary>A root closer than this fraction of the edge to an end vertex moves (snaps) that vertex instead of cutting.</summary>
-    public double SnapFraction { get; init; } = 0.25;
+    public double SnapFraction { get; init; } = 0.35;
 
     /// <summary>Gauss-Seidel smoothing passes at the end (0 = none).</summary>
     public int SmoothingPasses { get; init; } = 6;

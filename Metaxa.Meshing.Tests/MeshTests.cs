@@ -11,6 +11,10 @@ public class MeshTests
     public sealed record Case(string Name, string Constraints, int Divisions, double Exact = double.NaN, double VolumeTolerance = 0,
         double XMin = -1, double XMax = 1, bool HasNaNRegion = false);
 
+    // two spheres of radius 0.6 with centres 0.7 apart: each sphere, and the lens where they overlap
+    private const double SphereVolume = 4.0 / 3 * Math.PI * 0.216;
+    private const double Lens = Math.PI * (4 * 0.6 + 0.7) * (2 * 0.6 - 0.7) * (2 * 0.6 - 0.7) / 12;
+
     public static readonly Case[] Cases =
     [
         new("sphere", "x*x+y*y+z*z < 0.81", 16, 4.0 / 3 * Math.PI * 0.729, 0.01),
@@ -26,6 +30,10 @@ public class MeshTests
         new("anisotropic cells", "x*x/4+y*y+z*z < 0.81", 16, XMin: -2, XMax: 2),
         new("whole box", "", 6, 8, 1e-12),
         new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 32),
+        new("cube from max and abs", "max(abs(x), abs(y), abs(z)) < 0.55", 16, 1.1 * 1.1 * 1.1, 1e-9),
+        new("union of two spheres", "(x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36", 20, 2 * SphereVolume - Lens, 0.01),
+        new("intersection of two spheres", "(x-0.35)**2+y*y+z*z < 0.36 and (x+0.35)**2+y*y+z*z < 0.36", 24, Lens, 0.02),
+        new("union cut by a plane", "((x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36) and z < 0.2", 20),
     ];
 
     public static TheoryData<string, bool> CasesAndModes()
@@ -140,6 +148,44 @@ public class MeshTests
     {
         await Assert.ThrowsAsync<ArgumentException>(() =>
             TetMesher.BuildAsync(new MeshSettings { DivisionsX = nx, DivisionsY = ny, DivisionsZ = nz }, null, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Union_is_not_cut_where_the_spheres_overlap(bool quality)
+    {
+        // a cut point of one sphere would lie exactly on it; inside the other sphere there must be none
+        var m = await TetMesher.BuildAsync(Settings(Cases.Single(k => k.Name == "union of two spheres"), quality), null, CancellationToken.None);
+        double h = 2.0 / 20;
+        int inside = 0;
+        for (int v = 0; v < m.VertexCount; v++)
+        {
+            double x = m.X[v], y = m.Y[v], z = m.Z[v];
+            double a = Math.Sqrt((x - 0.35) * (x - 0.35) + y * y + z * z) - 0.6;   // distance to sphere A
+            double b = Math.Sqrt((x + 0.35) * (x + 0.35) + y * y + z * z) - 0.6;
+            if ((Math.Abs(a) < 1e-9 && b < -h) || (Math.Abs(b) < 1e-9 && a < -h)) inside++;
+        }
+        Assert.Equal(0, inside);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Max_of_abs_gives_a_cube_with_sharp_edges_and_corners(bool quality)
+    {
+        var m = await TetMesher.BuildAsync(Settings(Cases.Single(k => k.Name == "cube from max and abs"), quality), null, CancellationToken.None);
+        Assert.Equal(8, m.Statistics.CornerVertices);
+        Assert.True(m.Statistics.EdgeVertices > 0);
+        Assert.Equal(6, m.FaceSurface.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Outside_is_pruned_before_cutting()
+    {
+        var m = await TetMesher.BuildAsync(new MeshSettings { Constraints = "x*x+y*y+z*z < 0.09", DivisionsX = 16, DivisionsY = 16, DivisionsZ = 16 },
+            null, CancellationToken.None);
+        Assert.True(m.Statistics.PrunedTetrahedra > 0);
     }
 
     [Fact]

@@ -106,6 +106,8 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
 
 ## Known limits
 
-* Sharp edges inside one inequality (from `abs`, `min`, `max`) are rounded; write them as separate inequalities.
+* `min`, `max` and `abs` that form a whole side of an inequality are split into separate inequalities automatically
+  (`max(abs(x), abs(y), abs(z)) < 0.5` is a cube with sharp edges and corners). Elsewhere, such as `abs(x) + y < 1`,
+  the edge they make is rounded; write it as separate inequalities.
 * An edge whose function changes sign twice along it is not detected (use more divisions).
 * Faces at the border of an undefined (NaN) region have no surface and their vertices are not moved.

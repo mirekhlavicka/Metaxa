@@ -16,26 +16,19 @@ public static partial class TetMesher
             return c == 2 ? 0 : c;
         }
 
-        /// <summary>g_k at every vertex (every vertex existing now; vertices created later get it when they are made).</summary>
-        private async Task EvaluateLeafAsync(int k)
-        {
-            string phase = LeafPhase(k);
-            var gk = _g[k];
-            var leaf = _domain!.Leaf(k);
-            for (int v = 0; v < _nv; v++)
-            {
-                double val = leaf(_x[v], _y[v], _z[v]);
-                gk[v] = val;
-                if (val == 0) _flags[v] |= Bit(k);
-                if ((v & 4095) == 0) await ReportAsync(phase, 0.3 * v / _nv);
-            }
-        }
-
-        /// <summary>Values of the leaves 0..last at a new vertex (0 for the surfaces it lies on).</summary>
+        /// <summary>
+        /// Values of all leaves at a new vertex (0 for the surfaces it lies on). A leaf after <paramref name="last"/> (not cut
+        /// yet) that is exactly 0 there marks the vertex as lying on that surface, as for the background vertices.
+        /// </summary>
         private void EvaluateNewVertex(int v, int last)
         {
-            for (int j = 0; j <= last; j++)
-                _g[j][v] = OnSurface(v, j) ? 0 : _domain!.EvaluateLeaf(j, _x[v], _y[v], _z[v]);
+            for (int j = 0; j < _leafCount; j++)
+            {
+                if (OnSurface(v, j)) { _g[j][v] = 0; continue; }
+                double val = _domain!.EvaluateLeaf(j, _x[v], _y[v], _z[v]);
+                _g[j][v] = val;
+                if (val == 0 && j > last) _flags[v] |= Bit(j);
+            }
         }
 
         // ------------------------------------------------------------------ 2) cutting
@@ -46,13 +39,15 @@ public static partial class TetMesher
         private async Task CutAsync(int k)
         {
             string phase = LeafPhase(k);
+            var active = CoreTets(k);
             int nt = TetCount;
             var tets = _tets.Items;
 
-            // Roots on all edges with opposite signs (parameter measured from the lower vertex id)
+            // Roots on the edges with opposite signs of the tetrahedra where leaf k matters (parameter from the lower id)
             var roots = new Dictionary<long, double>(PairKey.Comparer);
             for (int t = 0; t < nt; t++)
             {
+                if (!active[t]) continue;
                 for (int e = 0; e < 6; e++)
                 {
                     int a = tets[t * 4 + EdgeA[e]], b = tets[t * 4 + EdgeB[e]];
@@ -83,6 +78,22 @@ public static partial class TetMesher
                 if (TrySnap(k, c.V, c.W, c.Px, c.Py, c.Pz, around, earlier)) _snapped++;
             await ReportAsync(phase, 0.7);
 
+            // Snapping moved vertices: classify again; tetrahedra where leaf k matters now get their missing roots too
+            active = CoreTets(k);
+            tets = _tets.Items;
+            for (int t = 0; t < nt; t++)
+            {
+                if (!active[t]) continue;
+                for (int e = 0; e < 6; e++)
+                {
+                    int a = tets[t * 4 + EdgeA[e]], b = tets[t * 4 + EdgeB[e]];
+                    if (StrictSign(a, k) * StrictSign(b, k) != -1) continue;
+                    long key = PairKey.Edge(a, b);
+                    if (!roots.ContainsKey(key))
+                        roots[key] = EdgeRoot(k, Math.Min(a, b), Math.Max(a, b));
+                }
+            }
+
             // New vertices on the edges that are still cut
             var mids = new Dictionary<long, int>(PairKey.Comparer);
             foreach (var (key, tau) in roots)
@@ -105,7 +116,9 @@ public static partial class TetMesher
             var newTets = new GrowList<int>(_tets.Count + mids.Count * 24);
             for (int t = 0; t < nt; t++)
             {
-                SplitTet(newTets, k, tets[t * 4], tets[t * 4 + 1], tets[t * 4 + 2], tets[t * 4 + 3], mids);
+                int a0 = tets[t * 4], a1 = tets[t * 4 + 1], a2 = tets[t * 4 + 2], a3 = tets[t * 4 + 3];
+                if (active[t]) SplitTet(newTets, k, a0, a1, a2, a3, mids);
+                else BisectSplit(newTets, a0, a1, a2, a3, mids);     // passive: only the edges it shares with the others
                 if ((t & 8191) == 0) await ReportAsync(phase, 0.8 + 0.2 * t / nt);
             }
             _tets = newTets;
@@ -188,6 +201,13 @@ public static partial class TetMesher
             _g[k][v] = 0;
             for (int j = 0; j < k; j++)
                 if (!OnSurface(v, j)) _g[j][v] = earlier[j];
+            for (int j = k + 1; j < _leafCount; j++)
+            {
+                if (OnSurface(v, j)) continue;
+                double val = _domain!.EvaluateLeaf(j, px, py, pz);
+                _g[j][v] = val;
+                if (val == 0) _flags[v] |= Bit(j);     // exactly on a surface not cut yet, as for the background vertices
+            }
             return true;
         }
 

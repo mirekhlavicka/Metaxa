@@ -285,6 +285,7 @@ public static partial class TetMesher
                 EdgeRemovals = _edgeRemovals,
                 BoundaryFlips = _boundaryFlips,
                 Collapses = _collapses,
+                PrunedTetrahedra = _pruned,
                 Milliseconds = _clock.Elapsed.TotalMilliseconds,
             };
         }

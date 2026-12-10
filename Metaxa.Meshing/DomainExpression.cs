@@ -44,6 +44,14 @@ public sealed class DomainExpression
     /// </summary>
     public bool IsInside(ReadOnlySpan<sbyte> category) => _root.Evaluate(category);
 
+    /// <summary>
+    /// Three-valued classification of a region (e.g. a tetrahedron). <paramref name="state"/>[k] is -1 when g_k &lt; 0 on the
+    /// whole region, +1 when g_k &gt; 0, 0 when unknown (the surface may pass through it). Returns +1 (inside), -1 (outside)
+    /// or 0 (undecided); <paramref name="relevant"/> gets the leaves on which the answer depends. A leaf below an "or" with an
+    /// inside child, or below an "and" with an outside child, does not matter there and is not in the mask.
+    /// </summary>
+    public int Classify(ReadOnlySpan<sbyte> state, out ulong relevant) => _root.Classify(state, out relevant);
+
     /// <summary>Is the point inside? A leaf value of exactly 0 counts as outside (+1), NaN as undefined.</summary>
     public bool IsInside(double x, double y, double z)
     {
@@ -115,6 +123,39 @@ public sealed class DomainExpression
         if (left.Length == 0 || right.Length == 0)
             throw new FormatException($"'{s}': both sides of the inequality are needed.");
 
+        return ParseComparison(left, right, greater, leafTexts, leafKeys, leafLabels);
+    }
+
+    /// <summary>
+    /// The inequality left &lt; right (or &gt; when <paramref name="greater"/>). A side that is a call of min, max or abs is
+    /// split into separate inequalities, so the edges where their arguments meet stay sharp (each argument is its own
+    /// surface) instead of being rounded off:
+    ///   min(f, g) &lt; h ⇔ f &lt; h or g &lt; h        min(f, g) &gt; h ⇔ f &gt; h and g &gt; h
+    ///   max(f, g) &lt; h ⇔ f &lt; h and g &lt; h       max(f, g) &gt; h ⇔ f &gt; h or g &gt; h
+    ///   abs(f) &lt; h ⇔ f &lt; h and -f &lt; h          abs(f) &gt; h ⇔ f &gt; h or -f &gt; h
+    /// This is repeated for nested calls (min(abs(x), y) &lt; 1 ...). Elsewhere (abs(x) + y &lt; 1) the function stays inside
+    /// the leaf and its edge is rounded.
+    /// </summary>
+    private static Node ParseComparison(string left, string right, bool greater,
+        List<string> leafTexts, List<string> leafKeys, List<string> leafLabels)
+    {
+        if (!TrySplitCall(left, out string name, out var args) && TrySplitCall(right, out name, out args))
+        {
+            (left, right) = (right, left);
+            greater = !greater;
+        }
+        if (args is not null)
+        {
+            var parts = name == "abs"
+                ? new[] { ParseComparison(args[0], right, greater, leafTexts, leafKeys, leafLabels),
+                          ParseComparison($"-({args[0]})", right, greater, leafTexts, leafKeys, leafLabels) }
+                : args.Select(a => ParseComparison(a, right, greater, leafTexts, leafKeys, leafLabels)).ToArray();
+
+            // "and" where every part must hold: max <, min >, abs <; "or" otherwise
+            bool all = name == "max" ? !greater : name == "min" ? greater : !greater;
+            return all ? new AndNode(parts) : new OrNode(parts);
+        }
+
         string g = right == "0" ? left : $"({left}) - ({right})";
         string key = new string(g.Where(c => !char.IsWhiteSpace(c)).ToArray());
 
@@ -127,6 +168,41 @@ public sealed class DomainExpression
             leafLabels.Add($"{left} = {right}");
         }
         return new LeafNode(index, greater);
+    }
+
+    /// <summary>
+    /// Is <paramref name="s"/> (apart from enclosing brackets) a single call of min / max (2 or more arguments) or abs
+    /// (1 argument)? Gives the lower-case name and the argument texts.
+    /// </summary>
+    private static bool TrySplitCall(string s, out string name, out string[]? args)
+    {
+        name = "";
+        args = null;
+        s = s.Trim();
+        while (IsWrapped(s)) s = s[1..^1].Trim();
+
+        int open = s.IndexOf('(');
+        if (open <= 0 || s[^1] != ')') return false;
+        string id = s[..open].Trim().ToLowerInvariant();
+        if (id != "min" && id != "max" && id != "abs") return false;
+        if (!IsWrapped(s[open..])) return false;                 // the call must cover the whole side
+
+        var list = new List<string>();
+        int depth = 0, start = open + 1;
+        for (int i = open + 1; i < s.Length - 1; i++)
+        {
+            char c = s[i];
+            if (c == '(') depth++;
+            else if (c == ')') depth--;
+            else if (c == ',' && depth == 0) { list.Add(s[start..i].Trim()); start = i + 1; }
+        }
+        list.Add(s[start..^1].Trim());
+        if (list.Any(a => a.Length == 0)) return false;
+        if (id == "abs" ? list.Count != 1 : list.Count < 2) return false;
+
+        name = id;
+        args = list.ToArray();
+        return true;
     }
 
     /// <summary>Splits at the operator (a word like "and", or a symbol like "&amp;&amp;") outside brackets.</summary>
@@ -215,10 +291,21 @@ public sealed class DomainExpression
     private abstract class Node
     {
         public abstract bool Evaluate(ReadOnlySpan<sbyte> category);
+
+        /// <summary>Three-valued: +1 inside, -1 outside, 0 undecided; <paramref name="relevant"/> = leaves that decide it.</summary>
+        public abstract int Classify(ReadOnlySpan<sbyte> state, out ulong relevant);
     }
 
     private sealed class LeafNode(int index, bool greater) : Node
     {
+        public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
+        {
+            int s = state[index];
+            if (s == 0) { relevant = 1UL << index; return 0; }
+            relevant = 0;
+            return (greater ? s == 1 : s == -1) ? 1 : -1;
+        }
+
         public override bool Evaluate(ReadOnlySpan<sbyte> category)
         {
             int c = category[index];
@@ -228,6 +315,20 @@ public sealed class DomainExpression
 
     private sealed class AndNode(Node[] children) : Node
     {
+        public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
+        {
+            ulong mask = 0;
+            bool undecided = false;
+            foreach (var child in children)
+            {
+                int c = child.Classify(state, out ulong m);
+                if (c < 0) { relevant = 0; return -1; }       // one child outside: the "and" is outside
+                if (c == 0) { undecided = true; mask |= m; }
+            }
+            relevant = mask;
+            return undecided ? 0 : 1;
+        }
+
         public override bool Evaluate(ReadOnlySpan<sbyte> category)
         {
             foreach (var child in children)
@@ -238,6 +339,20 @@ public sealed class DomainExpression
 
     private sealed class OrNode(Node[] children) : Node
     {
+        public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
+        {
+            ulong mask = 0;
+            bool undecided = false;
+            foreach (var child in children)
+            {
+                int c = child.Classify(state, out ulong m);
+                if (c > 0) { relevant = 0; return 1; }        // one child inside: the "or" is inside
+                if (c == 0) { undecided = true; mask |= m; }
+            }
+            relevant = mask;
+            return undecided ? 0 : -1;
+        }
+
         public override bool Evaluate(ReadOnlySpan<sbyte> category)
         {
             foreach (var child in children)

@@ -64,7 +64,7 @@ public static partial class TetMesher
         // Tetrahedra: 4 vertex ids each, positively oriented
         private GrowList<int> _tets = new();
 
-        private int _snapped, _cutPoints, _repairSplits, _flips23, _flips32, _edgeRemovals, _boundaryFlips, _collapses;
+        private int _snapped, _cutPoints, _repairSplits, _flips23, _flips32, _edgeRemovals, _boundaryFlips, _collapses, _pruned;
 
         public Builder(DomainExpression? domain, MeshSettings s, MeshProgress? progress, CancellationToken ct)
         {
@@ -86,10 +86,14 @@ public static partial class TetMesher
         {
             await ReportAsync("Background mesh", 0);
             CreateBackgroundMesh();
+            if (_leafCount > 0)
+            {
+                await EvaluateAllAsync();
+                await PruneOutsideAsync();
+            }
 
             for (int k = 0; k < _leafCount; k++)
             {
-                await EvaluateLeafAsync(k);
                 for (int round = 0; ; round++)
                 {
                     await CutAsync(k);
@@ -212,45 +216,95 @@ public static partial class TetMesher
                     j[i * 3] = gx; j[i * 3 + 1] = gy; j[i * 3 + 2] = gz;
                 }
                 if (zero) break;
-
-                double sx, sy, sz;
-                if (n == 1)
-                {
-                    double n2 = j[0] * j[0] + j[1] * j[1] + j[2] * j[2];
-                    if (!(n2 > 0) || !double.IsFinite(n2)) return false;
-                    double c = g[0] / n2;
-                    sx = c * j[0]; sy = c * j[1]; sz = c * j[2];
-                }
-                else if (n == 2)
-                {
-                    // (J Jᵀ) [α β]ᵀ = g, step = α a + β b
-                    double aa = j[0] * j[0] + j[1] * j[1] + j[2] * j[2];
-                    double bb = j[3] * j[3] + j[4] * j[4] + j[5] * j[5];
-                    double ab = j[0] * j[3] + j[1] * j[4] + j[2] * j[5];
-                    double det = aa * bb - ab * ab;
-                    if (!(det > 1e-12 * aa * bb) || !double.IsFinite(det)) return false;   // (nearly) tangent surfaces
-                    double alpha = (g[0] * bb - ab * g[1]) / det;
-                    double beta = (aa * g[1] - ab * g[0]) / det;
-                    sx = alpha * j[0] + beta * j[3];
-                    sy = alpha * j[1] + beta * j[4];
-                    sz = alpha * j[2] + beta * j[5];
-                }
-                else
-                {
-                    double det = Det3(j[0], j[1], j[2], j[3], j[4], j[5], j[6], j[7], j[8]);
-                    double norm = Math.Sqrt((j[0] * j[0] + j[1] * j[1] + j[2] * j[2]) * (j[3] * j[3] + j[4] * j[4] + j[5] * j[5])
-                                          * (j[6] * j[6] + j[7] * j[7] + j[8] * j[8]));
-                    if (!(Math.Abs(det) > 1e-6 * norm) || !double.IsFinite(det)) return false;
-                    sx = Det3(g[0], j[1], j[2], g[1], j[4], j[5], g[2], j[7], j[8]) / det;
-                    sy = Det3(j[0], g[0], j[2], j[3], g[1], j[5], j[6], g[2], j[8]) / det;
-                    sz = Det3(j[0], j[1], g[0], j[3], j[4], g[1], j[6], j[7], g[2]) / det;
-                }
+                if (!NewtonStep(n, j, g, out double sx, out double sy, out double sz)) return false;
 
                 px -= sx; py -= sy; pz -= sz;
                 if (Math.Abs(sx) + Math.Abs(sy) + Math.Abs(sz) < 1e-12 * _scale) break;
                 if (it == 24) return false;
             }
             x = px; y = py; z = pz;
+            return true;
+        }
+
+        /// <summary>Gradients of the given surfaces at a point (rows of <paramref name="j"/>); false if not finite.</summary>
+        private bool SurfaceGradients(ReadOnlySpan<int> surfaces, double x, double y, double z, Span<double> j)
+        {
+            for (int i = 0; i < surfaces.Length; i++)
+            {
+                double g = SurfaceValue(surfaces[i], x, y, z);
+                if (!double.IsFinite(g)) return false;
+                var (gx, gy, gz) = ForwardGradient(surfaces[i], x, y, z, g);
+                if (!double.IsFinite(gx) || !double.IsFinite(gy) || !double.IsFinite(gz)) return false;
+                j[i * 3] = gx; j[i * 3 + 1] = gy; j[i * 3 + 2] = gz;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Projection for a short move from a point on the surfaces: the chord method, Newton with the gradients
+        /// <paramref name="j"/> taken once at the starting vertex. Each step costs one evaluation per surface instead of
+        /// four, and converges fast because the gradient hardly changes over a short move. Falls back to
+        /// <see cref="Project"/> if it does not converge within a few steps; the result is just as accurate.
+        /// </summary>
+        private bool ProjectChord(ReadOnlySpan<int> surfaces, ReadOnlySpan<double> j, ref double x, ref double y, ref double z)
+        {
+            int n = surfaces.Length;
+            Span<double> g = stackalloc double[3];
+            double px = x, py = y, pz = z;
+            for (int it = 0; it < 12; it++)
+            {
+                bool zero = true;
+                for (int i = 0; i < n; i++)
+                {
+                    g[i] = SurfaceValue(surfaces[i], px, py, pz);
+                    if (!double.IsFinite(g[i])) return Project(surfaces, ref x, ref y, ref z);
+                    if (g[i] != 0) zero = false;
+                }
+                if (zero) { x = px; y = py; z = pz; return true; }
+                if (!NewtonStep(n, j, g, out double sx, out double sy, out double sz)) break;
+                px -= sx; py -= sy; pz -= sz;
+                if (Math.Abs(sx) + Math.Abs(sy) + Math.Abs(sz) < 1e-12 * _scale) { x = px; y = py; z = pz; return true; }
+            }
+            return Project(surfaces, ref x, ref y, ref z);
+        }
+
+        /// <summary>
+        /// The smallest step d solving J d = g for n = 1, 2 or 3 surfaces: d = Jᵀ (J Jᵀ)⁻¹ g. False when the gradients are
+        /// (nearly) dependent or not finite.
+        /// </summary>
+        private static bool NewtonStep(int n, ReadOnlySpan<double> j, ReadOnlySpan<double> g, out double sx, out double sy, out double sz)
+        {
+            sx = sy = sz = 0;
+            if (n == 1)
+            {
+                double n2 = j[0] * j[0] + j[1] * j[1] + j[2] * j[2];
+                if (!(n2 > 0) || !double.IsFinite(n2)) return false;
+                double c = g[0] / n2;
+                sx = c * j[0]; sy = c * j[1]; sz = c * j[2];
+                return true;
+            }
+            if (n == 2)
+            {
+                // (J Jᵀ) [α β]ᵀ = g, step = α a + β b
+                double aa = j[0] * j[0] + j[1] * j[1] + j[2] * j[2];
+                double bb = j[3] * j[3] + j[4] * j[4] + j[5] * j[5];
+                double ab = j[0] * j[3] + j[1] * j[4] + j[2] * j[5];
+                double det = aa * bb - ab * ab;
+                if (!(det > 1e-12 * aa * bb) || !double.IsFinite(det)) return false;   // (nearly) tangent surfaces
+                double alpha = (g[0] * bb - ab * g[1]) / det;
+                double beta = (aa * g[1] - ab * g[0]) / det;
+                sx = alpha * j[0] + beta * j[3];
+                sy = alpha * j[1] + beta * j[4];
+                sz = alpha * j[2] + beta * j[5];
+                return true;
+            }
+            double d3 = Det3(j[0], j[1], j[2], j[3], j[4], j[5], j[6], j[7], j[8]);
+            double norm = Math.Sqrt((j[0] * j[0] + j[1] * j[1] + j[2] * j[2]) * (j[3] * j[3] + j[4] * j[4] + j[5] * j[5])
+                                  * (j[6] * j[6] + j[7] * j[7] + j[8] * j[8]));
+            if (!(Math.Abs(d3) > 1e-6 * norm) || !double.IsFinite(d3)) return false;
+            sx = Det3(g[0], j[1], j[2], g[1], j[4], j[5], g[2], j[7], j[8]) / d3;
+            sy = Det3(j[0], g[0], j[2], j[3], g[1], j[5], j[6], g[2], j[8]) / d3;
+            sz = Det3(j[0], j[1], g[0], j[3], j[4], g[1], j[6], j[7], g[2]) / d3;
             return true;
         }
 

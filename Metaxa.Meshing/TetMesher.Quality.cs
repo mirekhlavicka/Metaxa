@@ -116,6 +116,7 @@ public static partial class TetMesher
                 double maxMove = 0.5 * b._h;
                 double negligible = 1e-4 * b._h;
                 var surfaces = new int[3];
+                var jac = new double[9];               // gradients of the surfaces at the vertex, reused by its candidates
                 var active = initial;
                 var next = new bool[nv];
 
@@ -147,6 +148,7 @@ public static partial class TetMesher
                         bool quality = b._s.QualityMesh;
                         double before = quality ? WorstWithBoundary(v, x[v], y[v], z[v], -2) : Worst(v, x[v], y[v], z[v], -2);
                         int count = SurfacesOf(f, surfaces);
+                        bool chord = count > 0 && b.SurfaceGradients(surfaces.AsSpan(0, count), x[v], y[v], z[v], jac);
 
                         // targets: the average of the neighbours; for a surface vertex also the area-weighted centroid
                         // of its boundary triangles (evens out the triangles). Each with a full and a half step.
@@ -173,7 +175,9 @@ public static partial class TetMesher
                                 double px = x[v] + t * (tx - x[v]), py = y[v] + t * (ty - y[v]), pz = z[v] + t * (tz - z[v]);
                                 if (count > 0)
                                 {
-                                    if (!b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz)) continue;
+                                    if (!(chord
+                                        ? b.ProjectChord(surfaces.AsSpan(0, count), jac, ref px, ref py, ref pz)
+                                        : b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz))) continue;
                                     if (Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) > maxMove) continue;
                                 }
                                 double after;

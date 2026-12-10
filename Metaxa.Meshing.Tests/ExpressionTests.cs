@@ -96,4 +96,39 @@ public class ExpressionTests
         Assert.True(d.IsInside(2, 0, 0));
         Assert.False(d.IsInside(0, 0, 0));
     }
+
+    [Theory]
+    [InlineData("abs(z) < 0.7", 2)]
+    [InlineData("max(abs(x), abs(y), abs(z)) < 0.5", 6)]
+    [InlineData("min(x*x + y*y - 0.5, z) < 0", 2)]
+    [InlineData("0.3 > abs(x - y)", 2)]
+    [InlineData("abs(x) + y < 1", 1)]                       // not a whole side: stays one leaf
+    [InlineData("((abs(z))) < 0.7", 2)]                     // brackets around the call are fine
+    public void Min_max_abs_become_separate_leaves(string text, int leaves)
+    {
+        Assert.Equal(leaves, DomainExpression.Parse(text).LeafCount);
+    }
+
+    /// <summary>The rewritten tree describes the same set as the original inequality.</summary>
+    [Theory]
+    [InlineData("abs(z) < 0.7", "abs(z) - 0.7", false)]
+    [InlineData("abs(z) > 0.7", "abs(z) - 0.7", true)]
+    [InlineData("max(abs(x), abs(y), abs(z)) < 0.5", "max(abs(x), max(abs(y), abs(z))) - 0.5", false)]
+    [InlineData("min(x*x + y*y - 0.5, z) > -0.2", "min(x*x + y*y - 0.5, z) + 0.2", true)]
+    [InlineData("min(abs(x - 0.3), y) < 0.2", "min(abs(x - 0.3), y) - 0.2", false)]
+    [InlineData("0.4 < max(x, -y)", "max(x, -y) - 0.4", true)]
+    [InlineData("abs(abs(x) - 0.5) < 0.2", "abs(abs(x) - 0.5) - 0.2", false)]
+    public void Rewrite_keeps_the_domain(string text, string g, bool greater)
+    {
+        var d = DomainExpression.Parse(text);
+        var f = ExpressionCompiler.Compile(g);
+        var rnd = new Random(3);
+        for (int i = 0; i < 2000; i++)
+        {
+            double x = rnd.NextDouble() * 2 - 1, y = rnd.NextDouble() * 2 - 1, z = rnd.NextDouble() * 2 - 1;
+            double v = f(x, y, z);
+            if (Math.Abs(v) < 1e-12) continue;
+            Assert.Equal(greater ? v > 0 : v < 0, d.IsInside(x, y, z));
+        }
+    }
 }
