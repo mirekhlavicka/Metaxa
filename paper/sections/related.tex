@@ -1,0 +1,82 @@
+\section{Related work}\label{sec:related}
+% Source: notes/related-work.md (prior-art check; Bagley2016 read in full). Keep every claim of
+% difference next to the work it is compared with.
+
+\paragraph{Constructive implicit geometry.}
+Union and intersection of solids given by inequalities can be expressed by the minimum and maximum of
+their defining functions~\cite{Ricci1973}, or smoothly by R-functions~\cite{Rvachev1982,Shapiro2007};
+function representation (FRep)~\cite{Pasko1995} and the BlobTree~\cite{Wyvill1999} build whole
+modelling systems on a single real function per object. These representations are convenient for
+evaluation, but a mesher that sees only the combined function sees a sharp edge only as a crease of
+that function and does not know which primitive is active where. Point and region classification
+against a CSG tree is classical~\cite{Tilove1980}. Rossignac and Voelcker's active zones~\cite{Rossignac1989}
+describe where a primitive can influence a solid; Duff~\cite{Duff1992} classifies boxes as inside,
+outside or ambiguous by interval arithmetic and prunes the tree accordingly, and Keeter~\cite{Keeter2020}
+specialises expression tapes per region for rendering. Our relevant-leaf mask
+(Section~\ref{sec:classify}) is the per-tetrahedron counterpart of these reductions, computed from the
+signs at the vertices rather than from a conservative enclosure, and used to decide which leaf cuts which
+tetrahedron.
+
+\paragraph{CSG and Delaunay meshers with sharp features.}
+The closest complete system is the CSG module of Netgen~\cite{Schoberl1997,Schoberl1995}. It keeps a
+binary tree of primitive solids, each given by an inequality, classifies boxes with three-valued logic
+and reduces the tree per box, finds corners as intersections of three surfaces and edges by curve
+following, and projects points onto surfaces and onto two-surface edges by a minimum-norm Newton step,
+also during refinement. The idea of keeping the tree and projecting exactly is therefore not ours. Netgen,
+however, works with a fixed library of primitives, each providing its own inclusion tests and bounds,
+meshes the boundary first (special points, edges, surfaces by an advancing front, then the volume), and,
+in the current source code, its three-dimensional smoothing moves interior points only. Delaunay refinement in
+CGAL~\cite{Jamin2015,CGALMesh3} accepts domains described by several implicit functions, labelling
+subdomains by sign vectors; surface points are located by bisection, and for implicit domains the sharp
+curves are protected only when they are supplied as polylines~\cite{Rineau2007,Cheng2007,Cheng2012}. In
+return, Delaunay refinement comes with termination and approximation guarantees that our method does not
+have~\cite{Boissonnat2005,Oudot2005,Cheng2010,Dey2009}.
+
+\paragraph{Isosurface extraction and sharp features.}
+Marching cubes and marching tetrahedra~\cite{Lorensen1987,Doi1991} and the polygonisers of
+Bloomenthal~\cite{Bloomenthal1988,Bloomenthal1995} compute roots on lattice edges and triangulate cut
+cells by templates; we use the same elementary step. Extended marching cubes and dual
+contouring~\cite{Kobbelt2001,Ju2002,Schaefer2007} recover sharp features of one field from Hermite data,
+and mesh evolution~\cite{Ohtake2003}, adaptive subdivision~\cite{Varadhan2003} and edge
+spinning~\cite{Cermak2005} do so for implicit or CSG surfaces; the feature vertices are approximate and
+carry no labels, and the output is a surface. Pasko and Pasko~\cite{Pasko2004} polygonise trimmed implicit
+surfaces along the intersection curves of primitives. Du et al.~\cite{Du2022} and Ju et al.~\cite{Ju2024}
+compute arrangements of many implicit functions on (adaptive) tetrahedral grids, which handles CSG
+robustly, with piecewise-linear geometry.
+
+\paragraph{Lattice-based tetrahedral meshing.}
+Isosurface stuffing~\cite{Labelle2007,Labelle2007PhD} fills a body-centred cubic (BCC) lattice, snaps
+(``warps'') lattice vertices close to the surface onto it, and fills cut cells by stencils, with proven
+dihedral-angle bounds for one smooth surface; its authors recommend representing sharp features
+explicitly. Molino et al.~\cite{Molino2003} compress a BCC mesh onto one level set; Doran et al.~\cite{Doran2013}
+use acute lattices and match given feature curves; lattice cleaving~\cite{Bronson2012,Bronson2014} meshes
+multi-material domains, defined by the maximum of indicator functions, with quality guarantees. Closest
+to our cutting stage is the method of Bagley, Sastry and Whitaker~\cite{Bagley2016}: a Cartesian
+five-tetrahedra grid is cut by one implicit surface at a time, with stuffing-style warping, so that
+curves where surfaces meet appear without being supplied. Their goal is a surface mesh of geological
+horizons and faults, the input is a set of surfaces with a positional relation rather than an and/or
+domain, and, in their own words, the vertices on a curve of intersection ``are not exactly on the curve of
+intersection''~\cite[p.~168]{Bagley2016}, being intersections of two surface meshes. Their improvement is
+a Laplacian smoothing of surface vertices. We adopt the per-surface cutting, restrict it by the tree to
+where a leaf bounds the domain, record the surfaces of every vertex, and place curve and corner vertices
+exactly.
+
+\paragraph{Optimisation-based and level-set meshers.}
+DistMesh~\cite{Persson2004,Persson2005} combines regions by the minimum and maximum of signed distance
+functions, projects boundary nodes onto the zero set of the combined function, and needs corners as fixed
+nodes. Optimal Delaunay triangulations and variational meshing~\cite{Chen2004,Alliez2005,Tournois2009}
+optimise vertex positions and connectivity with given features protected. Dapogny et
+al.~\cite{Dapogny2014} mesh a single level set inside a tetrahedral mesh and remesh it. TetWild and
+fTetWild~\cite{Hu2018,Hu2020} mesh triangle soups robustly and keep the surface within an envelope; the
+analytic description is not available there.
+
+\paragraph{Mesh improvement.}
+All operations of our improvement stage are known: smoothing combined with face and edge
+swapping~\cite{Freitag1997a,Freitag1997b,Joe1995}, edge removal by dynamic
+programming~\cite{Shewchuk2002a,Klincsek1980}, the aggressive combination of these with vertex
+insertion~\cite{Klingner2007,Klingner2008}, and edge collapse under the link condition~\cite{Dey1999} used for
+improvement~\cite{Cutler2004,Misztal2009}. These methods work on a fixed piecewise-linear boundary, or let
+boundary vertices move on a polyhedral surface~\cite{Gao2012,Misztal2009}. In our method, boundary, curve
+and corner vertices take part in the same loop and are projected back onto their exact surfaces, curves
+and corners after each move. We measure quality by the mean ratio~\cite{Liu1994,Knupp2001}, and report
+extreme dihedral angles, which bound interpolation and conditioning errors~\cite{Babuska1976,Krizek1992,Shewchuk2002b}.

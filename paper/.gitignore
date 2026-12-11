@@ -1,0 +1,12 @@
+scripts/.venv/
+*.aux
+*.log
+*.out
+*.bbl
+*.blg
+*.toc
+*.synctex.gz
+*.fls
+*.fdb_latexmk
+build/
+data/meshes/

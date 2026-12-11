@@ -1,0 +1,37 @@
+\section{Classification and boundary surfaces}\label{sec:boundary}
+% Code: TetMesher.Finish.cs (TetCategory, FinishAsync, BoundaryFaces)
+
+\paragraph{Inside and outside.}
+After all leaves have been cut, no tetrahedron in which a leaf is relevant is crossed by that leaf's
+surface, and the tree can be evaluated in ordinary two-valued logic for every tetrahedron. The sign of
+leaf $j$ on a tetrahedron is the common sign of $g_j$ at its vertices that do not lie on $\surf{j}$. When
+there is no such vertex (all four lie on $\surf{j}$, which the repair of
+Section~\ref{sec:repair} makes rare) or the signs differ, the sign of $g_j$ at the centroid decides; apart
+from degenerate cases (a leaf changing sign twice along an edge), the signs can differ only for a leaf
+that was not relevant in the tetrahedron, and then, by
+Proposition~\ref{prop:relevant}, its value does not change the result. Tetrahedra outside the domain are
+removed and the vertices are renumbered.
+
+\paragraph{Boundary faces and their surfaces.}
+The boundary of the mesh consists of the faces that belong to exactly one tetrahedron. Each is oriented
+outwards (its normal points away from the fourth vertex of its tetrahedron) and is assigned the surface
+on which it lies: the one surface whose bit is set for all three of its vertices,
+\begin{equation}
+  \flags(f) = \flags(a)\cap\flags(b)\cap\flags(c) .
+\end{equation}
+If the three vertices share more than one surface (a face of a thin sliver between two surfaces, or a
+face near a corner), the surface nearest to the face centroid, measured by $|g|/|\grad g|$, is taken. If
+they share none, the face lies at the boundary of a region where a leaf function is undefined; it gets
+no surface, and its vertices are kept fixed in all later steps.
+
+\paragraph{Rebuilding the surface sets.}
+Up to now, the surface set of a vertex records every surface it was put on during cutting, including
+surfaces that do not bound the final domain---the part of a sphere inside a union of balls that lies
+between two cut tetrahedra, or a surface that bounds only the removed outside. The sets are therefore
+rebuilt from the boundary faces: $\flags(v)$ becomes the set of surfaces of the boundary faces around
+$v$. A vertex with one surface lies on a face of the domain, one with two on a curve (an edge of the
+domain), and one with three or more on a corner; interior vertices have an empty set. These are the sets
+used by the projection (Section~\ref{sec:projection}) and by all improvement operations
+(Section~\ref{sec:improvement}), and the final mesh carries them as the vertex labels, together with the
+surface of every boundary face, so that a finite element code can impose boundary conditions surface by
+surface.

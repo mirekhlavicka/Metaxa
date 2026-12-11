@@ -1,0 +1,55 @@
+\section{Background mesh and pruning}\label{sec:background}
+% Code: TetMesher.cs (CreateBackgroundMesh, Octahedron, Pyramid, SurfaceValue),
+%       TetMesher.Apriori.cs (EvaluateAllAsync, LeafStates, ClassifyTets, Spread, PruneOutsideAsync)
+
+\subsection{Body-centred cubic lattice}\label{sec:bcc}
+
+The box is divided into $n_x\times n_y\times n_z$ cells, which need not be cubes; $h$ denotes the
+smallest cell size. The vertices of the background mesh are the cell corners and the cell centres, the
+body-centred cubic (BCC) lattice used by several lattice-based tetrahedral
+meshers~\cite{Molino2003,Labelle2007,Bronson2014}. Each pair of cells sharing a face gives an octahedron
+spanned by the two cell centres and the four corners of the common square; it is split into four
+tetrahedra around the segment between the centres. At the box, a cell face lies on the boundary and its
+centre and the square form half of an octahedron, which is split into two tetrahedra along a diagonal of
+the square; the diagonals alternate with the parity of the cell indices. The faces of the box are
+therefore exact planes of the lattice. Figure~\ref{fig:bcc} shows both kinds of cells.
+
+\begin{figure}[t]
+\centering
+\input{figures/bcc}
+\caption{The body-centred cubic background mesh. (a)~Two neighbouring cells; the centres $c_1,c_2$ and the
+common square span an octahedron, split into four tetrahedra around the segment $c_1c_2$ (red).
+(b)~At the box, the centre $c$ and the square on the box face span half an octahedron, split into two
+tetrahedra by a diagonal of the square; the box face is an exact plane of the mesh.}\label{fig:bcc}
+\end{figure}
+
+For cubic cells, the tetrahedra inside the box are congruent, with dihedral angles of $60^\circ$ and
+$90^\circ$ and mean ratio~\eqref{eq:meanratio} $12(3V)^{2/3}/\sum
+l_{ij}^2 = 12\,(1/4)^{2/3}/5\approx 0.952$ (volume $h^3/12$, edge lengths $h$, $h$ and four times
+$\frac{\sqrt3}{2}h$); the tetrahedra of the half octahedra at the box have mean ratio
+$12\,(1/4)^{2/3}/6.25\approx 0.762$. The lattice is thus a good starting point: the quality lost later is
+lost by cutting, not by the background.
+
+\paragraph{The box faces as surfaces.}
+Besides the $m$ leaf surfaces, the mesher knows six further surfaces, the faces of the box, with the
+functions $x-x_0$, $x-x_1$, \dots, $z-z_1$. Every vertex $v$ carries its \emph{surface set}
+$\flags(v)$, a 64-bit mask in which bits $0,\dots,57$ stand for leaves and bits $58,\dots,63$ for box
+faces. Lattice vertices on the boundary of the box start with the bits of their box faces, so a box
+edge is a curve (two surfaces) and a box corner a corner (three surfaces) from the beginning, and they
+are treated exactly like the curves and corners created by the leaves.
+
+\subsection{Evaluation and a priori pruning}\label{sec:prune}
+
+All leaf functions are evaluated at all lattice vertices and the values are stored per vertex; a value
+of exactly zero puts the vertex on that surface ($k\in\flags(v)$). Every tetrahedron is then classified
+as in Section~\ref{sec:classify}, which gives its result $c(T)$ and its relevant set $\rho(T)$. A
+tetrahedron with $\rho(T)\neq\emptyset$ is one in which some surface can change the domain; we call it a
+\emph{core} tetrahedron. All tetrahedra that share a vertex with a core tetrahedron are kept as a margin;
+of the others, those with $c(T)=\Out$ are deleted at once. Cutting then works only near the boundary of
+the domain, and the large outside parts of the box---as well as the surfaces that never bound the
+domain, such as the parts of spheres inside a union of balls---cost nothing more than one evaluation per
+vertex. The margin is needed because snapping (Section~\ref{sec:snap}) moves vertices and the
+classification is repeated with the new positions. Pruning is done once, before cutting; tetrahedra
+that are found to be outside later are removed at the end (Section~\ref{sec:boundary}). On the test domains of Section~\ref{sec:results},
+pruning removes 0--94\,\% of the background tetrahedra (median 45\,\%): the more of the box lies
+outside the domain, the more.

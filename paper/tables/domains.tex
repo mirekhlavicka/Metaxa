@@ -1,0 +1,27 @@
+% The 17 test domains (Metaxa.Meshing.Tests MeshTests.Cases = scripts/Experiments Cases.All).
+% Box [-1,1]^3 unless noted; n cells in each direction.
+\begin{tabular}{@{}lp{0.62\textwidth}r@{}}
+\toprule
+domain & formula & $n$\\
+\midrule
+sphere & \verb|x*x+y*y+z*z < 0.81| & 16\\
+cylinder & \verb|x*x+y*y < 0.64 and abs(z) < 0.7| & 20\\
+cube minus sphere & \verb|x*x+y*y+z*z > 0.49| & 16\\
+torus & \verb|pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0625| & 24\\
+sphere cut by two planes & \verb|x*x+y*y+z*z < 0.81 and z < 0.3 and x < 0.4| & 20\\
+plane through nodes & \verb|z < 0| & 16\\
+sphere clipped by box & \verb|x*x+y*y+z*z < 1.44| & 16\\
+undefined region & \verb|sqrt(x+0.5) < 1 and x*x+y*y+z*z < 0.9| & 16\\
+thin shell & \verb|x*x+y*y+z*z < 0.81 and x*x+y*y+z*z > 0.64| & 24\\
+cone & \verb|sqrt(x*x+y*y) < 0.8*(0.8-z) and z > -0.6| & 24\\
+anisotropic cells & \verb|x*x/4+y*y+z*z < 0.81|, box $[-2,2]\times[-1,1]^2$ & 16\\
+whole box & (empty: the box itself), box $[-1,1]^3$ & 6\\
+gyroid & \verb|abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)|\newline
+         \verb|    +sin(4*z)*cos(4*x)) < 0.4| & 32\\
+cube from max and abs & \verb|max(abs(x), abs(y), abs(z)) < 0.55| & 16\\
+union of two spheres & \verb|(x-0.35)**2+y*y+z*z < 0.36 or|\newline
+         \verb|    (x+0.35)**2+y*y+z*z < 0.36| & 20\\
+intersection of two spheres & as above with \verb|and| & 24\\
+union cut by a plane & \verb|(|union of two spheres\verb|) and z < 0.2| & 20\\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,35 @@
+% Conformity of a face (c, p, q) with new vertices m1 on cp and m2 on cq, ids p < q < m1 < m2.
+% Left: the template (triangle c m1 m2 and quadrilateral m1 p q m2, diagonal through the smallest id p).
+% Right: a passive neighbour bisects cq, then cp (descending (larger id, smaller id)): same diagonal.
+% Included by sections/cutting.tex.
+\begin{tikzpicture}[scale=1.25,
+    edge/.style={black, thin},
+    diag/.style={blue!70!black, thick},
+    new/.style={circle, fill=red!75!black, inner sep=1.3pt},
+    old/.style={circle, fill=black, inner sep=1.1pt},
+    lab/.style={font=\footnotesize}]
+  \def\face{%
+    \coordinate (c) at (1,1.75); \coordinate (p) at (0,0); \coordinate (q) at (2,0);
+    \coordinate (m1) at ($(c)!0.45!(p)$); \coordinate (m2) at ($(c)!0.55!(q)$);
+    \draw[edge] (c)--(p)--(q)--cycle;
+    \node[old, label={[lab]above:$c$}] at (c) {};
+    \node[old, label={[lab]below left:$p$}] at (p) {};
+    \node[old, label={[lab]below right:$q$}] at (q) {};
+    \node[new, label={[lab]left:$m_1$}] at (m1) {};
+    \node[new, label={[lab]right:$m_2$}] at (m2) {};}
+  \begin{scope}
+    \face
+    \fill[red!10] (m1)--(p)--(q)--(m2)--cycle;
+    \draw[edge] (m1)--(m2);
+    \draw[diag] (p)--(m2);
+    \node[lab, align=center] at (1,-0.6) {template of a core tetrahedron:\\diagonal through $\min(p,q)=p$};
+  \end{scope}
+  \begin{scope}[xshift=3.6cm]
+    \face
+    \draw[diag] (p)--(m2);
+    \draw[edge] (m1)--(m2);
+    \node[lab, blue!70!black] at (0.9,0.28) {1};
+    \node[lab, blue!70!black] at (1.05,1.0) {2};
+    \node[lab, align=center] at (1,-0.6) {passive tetrahedron: bisect\\$cq$ (1), then $cp$ (2)};
+  \end{scope}
+\end{tikzpicture}

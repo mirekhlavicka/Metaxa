@@ -1,0 +1,17 @@
+% Abstract: at most 250 words (IJNME limit). Positioning follows notes/related-work.md.
+We present a volume-first tetrahedral mesher for three-dimensional domains given as Boolean
+(\emph{and}/\emph{or}) combinations of inequalities $f(x,y,z)<0$ with arbitrary closed-form functions.
+The mesher keeps the expression tree and treats every inequality (leaf) as a surface of its own. A body-centred cubic lattice is classified against the tree with
+three-valued logic, which also tells, for each tetrahedron, which leaves can change the answer
+there. The lattice is then cut leaf by leaf, with snapping and conforming templates, but only where
+the leaf can change the domain, so surfaces inside a union are never meshed. Every vertex
+records the set of surfaces it lies on; curves where two surfaces meet and corners where three meet
+therefore appear without feature detection or user-supplied curves, and, unlike in earlier
+per-surface lattice cutting, they lie exactly on the intersections of the leaf surfaces: a
+minimum-norm Newton method projects any vertex onto its surface, curve or corner. Smoothing, edge
+removal, flips and edge collapses use this projection and the recorded surface sets, so mesh
+improvement moves boundary, curve and corner vertices in three dimensions without rounding off a
+feature. On 17 test domains, all dihedral angles lie between $20^\circ$ and $143^\circ$, vertices lie
+on their surfaces to rounding error, the median smallest boundary angle is $33^\circ$ in quality mode,
+and a mesh of $10^5$ tetrahedra takes under a second in one thread. The method runs in a web browser
+via WebAssembly, as a fast first-look mesher and a basis for finite element computations.

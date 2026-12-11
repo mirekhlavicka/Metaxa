@@ -1,0 +1,118 @@
+\section{Mesh improvement on exact features}\label{sec:improvement}
+% Code: TetMesher.Quality.cs (RunAsync, SmoothAsync, WorstWithBoundary, TriangleMean, BoundaryCentroid),
+%       TetMesher.Flips.cs (FlipAsync, Badness, ImproveAround, Ring, BestTriangulation, Flip23,
+%       BoundaryFlip, OpenRing, CollapseGain, LinkCondition, Collapse)
+
+Cutting leaves small and flat tetrahedra near the surfaces, and the projection of
+Section~\ref{sec:projection} moves boundary vertices by up to $h/2$. The mesh is improved by smoothing,
+followed by a few rounds of topological operations, each round followed by smoothing of the vertices it
+touched. All ingredients are standard~\cite{Freitag1997a,Joe1995,Klingner2007}; what is particular here is
+that boundary, curve and corner vertices take part, constrained by their surface sets and kept exactly on
+their surfaces.
+
+\subsection{Quality measures}\label{sec:quality}
+
+The quality of a tetrahedron with volume $V$ and edge lengths $l_1,\dots,l_6$ is its mean
+ratio~\cite{Liu1994,Knupp2001}
+\begin{equation}\label{eq:meanratio}
+  \eta = \frac{12\,(3V)^{2/3}}{\sum_{i=1}^{6} l_i^2}\in(0,1],
+\end{equation}
+which is $1$ for the regular tetrahedron and tends to $0$ for every kind of degenerate one; inverted
+tetrahedra get the value $-1$. The quality of a boundary triangle with area $A$ and edge lengths
+$l_1,l_2,l_3$ is
+\begin{equation}\label{eq:triquality}
+  \eta_\triangle = \frac{4\sqrt3\,A}{l_1^2+l_2^2+l_3^2}\in[0,1],
+\end{equation}
+$1$ for the equilateral triangle. For finite elements the extreme dihedral angles matter as
+well~\cite{Babuska1976,Krizek1992,Shewchuk2002b}; they are not optimised directly, but reported
+(Section~\ref{sec:results}). A tetrahedron with $\eta$ below $\eta_{\min}=0.6$ (\code{ImproveBelow}) is
+called \emph{bad}.
+
+The mesher has two modes. The default \emph{fast} mode optimises only $\eta$; it is meant for a quick
+look at the domain. The \emph{quality} mode (\code{QualityMesh}) also optimises the boundary triangles,
+which matters for boundary conditions and boundary integrals in finite element computations; it takes
+about 1.3 times as long.
+
+\subsection{Constrained smoothing}\label{sec:smoothing}
+
+Smoothing is a Gauss--Seidel sweep over an \emph{active set} of vertices: all vertices in the first
+pass, then only the vertices that moved in the previous pass and their neighbours (most of the BCC
+interior is optimal already and drops out at once). Corners and fixed vertices are skipped. For a vertex
+$v$ with surface set $\flags(v)$ of size $n\le2$, the \emph{target} is the average of the neighbours $w$
+with $\flags(v)\subseteq\flags(w)$: all neighbours for an interior vertex, the neighbours on the same
+surface for a surface vertex, and the neighbours on the same curve for a curve vertex (which must have at
+least two). The candidates are the target and the point halfway to it; in quality mode, a surface vertex
+also tries first the area-weighted centroid of its boundary triangles, which evens out triangle sizes.
+Each candidate is projected onto the surfaces of $v$ (chord variant of
+Section~\ref{sec:projection}); a candidate whose projection fails or moves the vertex by more than
+$h/2$ is discarded. The first candidate that improves the objective is taken:
+\begin{itemize}
+  \item in fast mode, and in quality mode whenever an element around $v$ is bad, the objective is the
+        worst quality around $v$---the minimum of $\eta$ over its tetrahedra and, in quality mode, of
+        $\eta_\triangle$ over its boundary triangles---and it must rise by at least $10^{-4}$
+        (``smart'' smoothing~\cite{Freitag1997b});
+  \item in quality mode, for a boundary vertex whose elements are all above $\eta_{\min}$ but some
+        boundary triangle is below $0.8$, the objective is the mean $\eta_\triangle$ of its boundary
+        triangles, which must rise by at least $2\cdot10^{-3}$ while every element stays above
+        $\eta_{\min}$.
+\end{itemize}
+A move never inverts a tetrahedron, since an inverted tetrahedron has $\eta=-1$. The initial smoothing
+makes six passes (\code{SmoothingPasses}); smoothing after a round of flips makes three passes over the
+touched vertices.
+
+\subsection{Topological operations}\label{sec:flips}
+
+A round of topological operations visits the bad tetrahedra, worst first; in quality mode a tetrahedron
+also counts as bad if one of its faces is a boundary triangle with $\eta_\triangle<0.8$ (the
+\emph{badness} is $\min(\eta/\eta_{\min},\ \eta_\triangle/0.8)$, bad below $1$). For a bad tetrahedron
+all the following operations are evaluated, and the one with the largest gain is applied if the gain
+exceeds $10^{-3}$, where the gain is the worst quality of the new tetrahedra minus the worst quality of
+the ones they replace (in quality mode, boundary triangles that are removed or created count as well).
+New tetrahedra that are still bad join the queue; a round ends when the queue is empty or a work budget
+is used up. Three rounds are made (\code{FlipRounds}), each followed by smoothing.
+
+\paragraph{Edge removal.}
+For each edge of the tetrahedron that is interior to the mesh and surrounded by $n=3,\dots,7$
+tetrahedra, the ring of $n$ vertices around it is triangulated, and each triangle is joined with both
+ends of the edge, which replaces $n$ tetrahedra by $2(n-2)$. The triangulation that maximises the
+worst new tetrahedron is found by dynamic programming over the ring~\cite{Klincsek1980,Shewchuk2002a}, in
+$O(n^3)$ time. For $n=3$ this is the 3--2 flip.
+
+\paragraph{2--3 flip.}
+For each interior face, the two tetrahedra on it are replaced by three around the edge joining their
+apices, provided that edge passes through the face.
+
+\paragraph{Boundary flip.}
+For each boundary edge $pq$ of the tetrahedron, with boundary triangles $(p,q,v_0)$ and $(q,p,v_k)$ and
+the fan of tetrahedra $(p,q,v_i,v_{i+1})$ between them, the fan is replaced by the best triangulation of
+the polygon $v_0\dots v_k$ joined with $p$ and with $q$. On the boundary this is the 2--2 flip of the two
+triangles into $(p,v_0,v_k)$ and $(q,v_k,v_0)$. A fan of a single tetrahedron is a flat cap lying on the
+boundary, and it is removed. The flip is allowed only if all four vertices $p,q,v_0,v_k$ share a surface,
+the two old triangles, and each new one with their average normal, bend by less than $20^\circ$, and the
+edge $v_0v_k$ does not exist yet. The shared surface and the small bend ensure that an edge on a curve of
+the domain is never flipped away and that the boundary hardly moves; since no vertex moves, all vertices
+stay exactly on their surfaces.
+
+\paragraph{Edge collapse.}\label{sec:collapse}
+For each edge $vw$ of the tetrahedron, in both directions, the vertex $v$ is removed and replaced by $w$
+in all its tetrahedra; the tetrahedra containing both disappear. This is allowed only if
+\begin{enumerate}
+  \item $\flags(v)\subseteq\flags(w)$: an interior vertex may collapse into anything, a surface vertex
+        only into a vertex on the same surface, a curve vertex only along its curve, and a corner only
+        into a vertex on the same surfaces, so surfaces, curves and corners are preserved and $w$, which
+        does not move, is on all surfaces of $v$;
+  \item every changed tetrahedron stays positively oriented;
+  \item every boundary triangle that changes tilts by less than $25^\circ$;
+  \item the link condition $\operatorname{Lk}(v)\cap\operatorname{Lk}(w)=\operatorname{Lk}(vw)$
+        holds~\cite{Dey1999}, compared on vertices, edges and triangles. The boundary is closed by a
+        virtual vertex joined to all boundary vertices, edges and triangles, so that the condition
+        also keeps the boundary a manifold. If it holds, the collapse yields a valid tetrahedralization.
+\end{enumerate}
+Collapses remove vertices; since quality mode works on more tetrahedra, its meshes have up to 9\,\% fewer
+vertices than those of fast mode (median 3.7\,\% on the test domains, Section~\ref{sec:results}), with a
+slightly larger volume error. Edge collapse as a tetrahedral improvement operation was used by Cutler et al.~\cite{Cutler2004}
+and, together with boundary-aware retriangulation, by Misztal et al.~\cite{Misztal2009}.
+
+\medskip
+After the last round, the boundary faces and their surfaces are recomputed if boundary flips or collapses
+changed them (Section~\ref{sec:boundary}), and unused vertices are removed.

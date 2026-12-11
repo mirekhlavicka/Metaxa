@@ -1,0 +1,229 @@
+case,mode,phase,ms
+sphere,fast,setup,0.0758
+sphere,fast,lattice,2.8851
+sphere,fast,cutting,2.7464
+sphere,fast,classification,2.2585
+sphere,fast,placement,0.564
+sphere,fast,smoothing,19.9571
+sphere,quality,setup,0.0207
+sphere,quality,lattice,2.8556
+sphere,quality,cutting,2.8272
+sphere,quality,classification,2.4137
+sphere,quality,placement,0.5922
+sphere,quality,smoothing,31.1692
+sphere,quality,flips,9.4981
+cylinder,fast,setup,0.0399
+cylinder,fast,lattice,5.2997
+cylinder,fast,cutting,18.9168
+cylinder,fast,classification,3.5508
+cylinder,fast,placement,0.7821
+cylinder,fast,smoothing,33.0137
+cylinder,quality,setup,0.0359
+cylinder,quality,lattice,4.7666
+cylinder,quality,cutting,19.1581
+cylinder,quality,classification,4.0725
+cylinder,quality,placement,0.7849
+cylinder,quality,smoothing,44.9553
+cylinder,quality,flips,11.1944
+cube minus sphere,fast,setup,0.0299
+cube minus sphere,fast,lattice,2.8495
+cube minus sphere,fast,cutting,4.2959
+cube minus sphere,fast,classification,4.024
+cube minus sphere,fast,placement,0.5834
+cube minus sphere,fast,smoothing,43.0971
+cube minus sphere,fast,flips,3.1757
+cube minus sphere,quality,setup,0.0303
+cube minus sphere,quality,lattice,2.7911
+cube minus sphere,quality,cutting,4.5542
+cube minus sphere,quality,classification,4.3633
+cube minus sphere,quality,placement,0.582
+cube minus sphere,quality,smoothing,50.4086
+cube minus sphere,quality,flips,13.3392
+torus,fast,setup,0.0432
+torus,fast,lattice,4.0127
+torus,fast,cutting,6.2302
+torus,fast,classification,2.0056
+torus,fast,placement,3.0981
+torus,fast,smoothing,24.0245
+torus,fast,flips,2.7101
+torus,quality,setup,0.0439
+torus,quality,lattice,4.61
+torus,quality,cutting,6.6176
+torus,quality,classification,2.1518
+torus,quality,placement,3.226
+torus,quality,smoothing,34.5074
+torus,quality,flips,12.0684
+sphere cut by two planes,fast,setup,0.0399
+sphere cut by two planes,fast,lattice,3.8549
+sphere cut by two planes,fast,cutting,14.3474
+sphere cut by two planes,fast,classification,3.0968
+sphere cut by two planes,fast,placement,0.9222
+sphere cut by two planes,fast,smoothing,23.349
+sphere cut by two planes,fast,flips,10.029
+sphere cut by two planes,quality,setup,0.0357
+sphere cut by two planes,quality,lattice,4.5003
+sphere cut by two planes,quality,cutting,14.5198
+sphere cut by two planes,quality,classification,3.1528
+sphere cut by two planes,quality,placement,0.794
+sphere cut by two planes,quality,smoothing,36.972
+sphere cut by two planes,quality,flips,18.2687
+plane through nodes,fast,setup,0.0174
+plane through nodes,fast,lattice,1.5203
+plane through nodes,fast,cutting,2.0909
+plane through nodes,fast,classification,2.0602
+plane through nodes,fast,placement,0.1055
+plane through nodes,fast,smoothing,19.4819
+plane through nodes,quality,setup,0.007
+plane through nodes,quality,lattice,1.7011
+plane through nodes,quality,cutting,2.2551
+plane through nodes,quality,classification,2.4349
+plane through nodes,quality,placement,0.1461
+plane through nodes,quality,smoothing,19.8793
+sphere clipped by box,fast,setup,0.0199
+sphere clipped by box,fast,lattice,1.95
+sphere clipped by box,fast,cutting,4.9573
+sphere clipped by box,fast,classification,3.5798
+sphere clipped by box,fast,placement,0.9434
+sphere clipped by box,fast,smoothing,45.427
+sphere clipped by box,fast,flips,19.6336
+sphere clipped by box,quality,setup,0.021
+sphere clipped by box,quality,lattice,1.5053
+sphere clipped by box,quality,cutting,4.824
+sphere clipped by box,quality,classification,4.6799
+sphere clipped by box,quality,placement,0.95
+sphere clipped by box,quality,smoothing,53.6382
+sphere clipped by box,quality,flips,31.5258
+undefined region,fast,setup,0.0398
+undefined region,fast,lattice,1.8586
+undefined region,fast,cutting,7.0624
+undefined region,fast,classification,1.9412
+undefined region,fast,placement,0.7593
+undefined region,fast,smoothing,16.3392
+undefined region,fast,flips,5.9489
+undefined region,quality,setup,0.029
+undefined region,quality,lattice,2.1806
+undefined region,quality,cutting,7.6719
+undefined region,quality,classification,2.3772
+undefined region,quality,placement,0.872
+undefined region,quality,smoothing,26.6368
+undefined region,quality,flips,14.0877
+thin shell,fast,setup,0.03
+thin shell,fast,lattice,6.5715
+thin shell,fast,cutting,17.3206
+thin shell,fast,classification,3.9601
+thin shell,fast,placement,4.1211
+thin shell,fast,smoothing,44.4705
+thin shell,fast,flips,11.126
+thin shell,quality,setup,0.0367
+thin shell,quality,lattice,6.8065
+thin shell,quality,cutting,17.3087
+thin shell,quality,classification,4.6006
+thin shell,quality,placement,4.1107
+thin shell,quality,smoothing,72.5685
+thin shell,quality,flips,35.7026
+cone,fast,setup,0.0421
+cone,fast,lattice,6.3134
+cone,fast,cutting,13.8365
+cone,fast,classification,4.0359
+cone,fast,placement,3.5933
+cone,fast,smoothing,41.6208
+cone,fast,flips,9.9781
+cone,quality,setup,0.0424
+cone,quality,lattice,6.479
+cone,quality,cutting,13.8194
+cone,quality,classification,4.5916
+cone,quality,placement,3.4963
+cone,quality,smoothing,52.6279
+cone,quality,flips,20.4645
+anisotropic cells,fast,setup,0.0344
+anisotropic cells,fast,lattice,2.4586
+anisotropic cells,fast,cutting,2.71
+anisotropic cells,fast,classification,1.9815
+anisotropic cells,fast,placement,0.6187
+anisotropic cells,fast,smoothing,27.3159
+anisotropic cells,fast,flips,9.6945
+anisotropic cells,quality,setup,0.0212
+anisotropic cells,quality,lattice,2.9249
+anisotropic cells,quality,cutting,2.6934
+anisotropic cells,quality,classification,2.6993
+anisotropic cells,quality,placement,0.6067
+anisotropic cells,quality,smoothing,33.9657
+anisotropic cells,quality,flips,21.9956
+whole box,fast,setup,0.0011
+whole box,fast,lattice,0.0222
+whole box,fast,classification,0.6598
+whole box,fast,placement,0.0228
+whole box,fast,smoothing,2.2498
+whole box,quality,setup,0.0007
+whole box,quality,lattice,0.0199
+whole box,quality,classification,0.2621
+whole box,quality,placement,0.0214
+whole box,quality,smoothing,2.1345
+gyroid,fast,setup,0.0483
+gyroid,fast,lattice,19.3134
+gyroid,fast,cutting,96.6819
+gyroid,fast,classification,17.0548
+gyroid,fast,placement,142.039
+gyroid,fast,smoothing,226.919
+gyroid,fast,flips,62.0909
+gyroid,quality,setup,0.063
+gyroid,quality,lattice,21.1265
+gyroid,quality,cutting,96.5335
+gyroid,quality,classification,19.3993
+gyroid,quality,placement,141.99
+gyroid,quality,smoothing,383.915
+gyroid,quality,flips,142.154
+cube from max and abs,fast,setup,0.0566
+cube from max and abs,fast,lattice,3.564
+cube from max and abs,fast,cutting,18.0457
+cube from max and abs,fast,classification,1.6138
+cube from max and abs,fast,placement,0.0742
+cube from max and abs,fast,smoothing,9.5648
+cube from max and abs,quality,setup,0.0349
+cube from max and abs,quality,lattice,3.2014
+cube from max and abs,quality,cutting,16.8405
+cube from max and abs,quality,classification,1.6557
+cube from max and abs,quality,placement,0.076
+cube from max and abs,quality,smoothing,9.0257
+union of two spheres,fast,setup,0.0329
+union of two spheres,fast,lattice,3.9247
+union of two spheres,fast,cutting,8.6285
+union of two spheres,fast,classification,2.6594
+union of two spheres,fast,placement,1.0436
+union of two spheres,fast,smoothing,26.6299
+union of two spheres,fast,flips,3.4758
+union of two spheres,quality,setup,0.0338
+union of two spheres,quality,lattice,3.6857
+union of two spheres,quality,cutting,9.2635
+union of two spheres,quality,classification,2.7235
+union of two spheres,quality,placement,0.9141
+union of two spheres,quality,smoothing,39.6142
+union of two spheres,quality,flips,14.2901
+intersection of two spheres,fast,setup,0.043
+intersection of two spheres,fast,lattice,5.07
+intersection of two spheres,fast,cutting,2.5627
+intersection of two spheres,fast,classification,0.6957
+intersection of two spheres,fast,placement,0.5198
+intersection of two spheres,fast,smoothing,7.9682
+intersection of two spheres,fast,flips,1.2314
+intersection of two spheres,quality,setup,0.0314
+intersection of two spheres,quality,lattice,5.1836
+intersection of two spheres,quality,cutting,2.7014
+intersection of two spheres,quality,classification,0.7531
+intersection of two spheres,quality,placement,0.5017
+intersection of two spheres,quality,smoothing,12.0472
+intersection of two spheres,quality,flips,5.1356
+union cut by a plane,fast,setup,0.0293
+union cut by a plane,fast,lattice,5.1871
+union cut by a plane,fast,cutting,11.422
+union cut by a plane,fast,classification,2.0099
+union cut by a plane,fast,placement,0.6742
+union cut by a plane,fast,smoothing,19.5643
+union cut by a plane,fast,flips,2.4766
+union cut by a plane,quality,setup,0.029
+union cut by a plane,quality,lattice,4.9513
+union cut by a plane,quality,cutting,11.5742
+union cut by a plane,quality,classification,2.4252
+union cut by a plane,quality,placement,0.6781
+union cut by a plane,quality,smoothing,28.5981
+union cut by a plane,quality,flips,12.6281

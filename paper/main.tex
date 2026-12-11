@@ -1,0 +1,76 @@
+% Metaxa paper -- main file.
+% Class-specific things (document class, title block, bibliography style) live ONLY here,
+% so the target can switch between arXiv (article) and IJNME (Wiley NJD template) by
+% editing this file; sections/*.tex use only standard LaTeX.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage[section]{placeins} % floats stay within their section
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,positioning}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=green!40!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+% ---------------------------------------------------------------- notation
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\vx}{\mathbf{x}}
+\newcommand{\Dom}{\Omega}
+\newcommand{\Bbox}{B}           % bounding box
+\newcommand{\T}{\mathcal{T}}    % tetrahedral mesh
+\newcommand{\Tree}{\mathcal{E}} % domain expression tree
+\newcommand{\surf}[1]{\Gamma_{#1}} % zero set of leaf #1
+\newcommand{\flags}{\sigma}     % surface set of a vertex
+\newcommand{\In}{\textsc{in}}
+\newcommand{\Out}{\textsc{out}}
+\newcommand{\Und}{\textsc{undecided}}
+\DeclareMathOperator{\grad}{\nabla}
+\DeclareMathOperator{\abs}{abs}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+
+% Draft helpers -- remove before submission.
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\title{Tetrahedral meshing of domains defined by Boolean combinations of inequalities, with exact sharp features}
+\author{Miroslav Hlavi\v{c}ka\thanks{\todo{affiliation, e-mail}}}
+\date{\todo{date}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\input{sections/abstract}
+\end{abstract}
+
+\noindent\textbf{Keywords:} tetrahedral mesh generation; implicit domains; constructive solid geometry;
+sharp features; mesh quality; finite element method
+
+\input{sections/introduction}
+\input{sections/related}
+\input{sections/domain}
+\input{sections/overview}
+\input{sections/background}
+\input{sections/cutting}
+\input{sections/boundary}
+\input{sections/projection}
+\input{sections/improvement}
+\input{sections/implementation}
+\input{sections/results}
+\input{sections/conclusion}
+
+\bibliographystyle{unsrtnat}
+\bibliography{references}
+
+\end{document}

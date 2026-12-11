@@ -1,0 +1,184 @@
+\section{Cutting by the leaf surfaces}\label{sec:cutting}
+% Code: TetMesher.Cut.cs (CutAsync, EdgeRoot, TrySnap, SplitTet, PyramidSplit, Prism, RepairFlatAsync),
+%       TetMesher.Apriori.cs (CoreTets, BisectSplit)
+
+The leaves are processed one after another, in the order in which they appear in the text. When leaf
+$k$ is processed, the surfaces $\surf{1},\dots,\surf{k-1}$ are already present in the mesh as unions of
+faces; after it, no tetrahedron in which leaf $k$ is relevant is crossed by $\surf{k}$. Cutting one surface
+per pass, rather than all surfaces of a cell at once with a table of cases, was introduced by Bagley et
+al.~\cite{Bagley2016} for networks of implicit surfaces; it keeps the number of cases small and lets two
+surfaces cross the same edge. Here the pass is restricted by the expression tree, and the vertices
+record the surfaces they lie on. Algorithm~\ref{alg:cut} summarises one pass.
+
+\begin{algorithm}[t]
+\caption{Cutting by leaf $k$.}\label{alg:cut}
+\begin{algorithmic}[1]
+\State classify all tetrahedra; $C \gets \{T : k\in\rho(T)\}$ \Comment{core tetrahedra}
+\State $R \gets$ roots of $g_k$ on the edges of $C$ whose end values have opposite signs
+\For{candidates $(v,w,\vx^*)$ with root $\vx^*$ at distance $<\alpha\,|vw|$ from $v$, nearest first}
+  \If{snapping $v$ to $\vx^*$ is admissible} move $v$ to $\vx^*$, $\flags(v)\gets\flags(v)\cup\{k\}$ \EndIf
+\EndFor
+\State classify again; $C \gets \{T : k\in\rho(T)\}$; add the roots of new sign-changing edges of $C$ to $R$
+\ForAll{edges $(a,b)$ with a root in $R$ whose end values still have opposite signs}
+  \State new vertex $m$ at the root, $\flags(m)\gets(\flags(a)\cap\flags(b))\cup\{k\}$
+\EndFor
+\ForAll{tetrahedra $T$}
+  \If{$T\in C$} split $T$ by a template \Comment{Section~\ref{sec:templates}}
+  \Else{} bisect the cut edges of $T$ in a fixed order \Comment{passive tetrahedra}
+  \EndIf
+\EndFor
+\State repair tetrahedra with all four vertices on $\surf{k}$ and cut again (at most 3 rounds)
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Core and passive tetrahedra}\label{sec:core}
+
+Only the core tetrahedra of leaf $k$, those with $k\in\rho(T)$, are cut. The classification is computed
+from the current vertices and values before each pass, so it takes into account the surfaces already
+cut: once leaf $j$ has been cut, every tetrahedron lies on one side of $\surf{j}$ (or has the
+corresponding vertices on it), its state $s_j$ is $\pm1$, and the tree may decide the tetrahedron
+without leaf $k$. Where two balls of a union overlap, the sphere of the second ball is not cut inside the
+first ball, because there the first leaf is already $\In$.
+
+A tetrahedron that is not a core tetrahedron may still share an edge with one that is cut; we call it
+\emph{passive}. A passive tetrahedron is not split by a template, because some of its edges where $g_k$
+changes sign may have no root (the leaf does not matter there), but it must be split along the edges
+shared with core tetrahedra to keep the mesh conforming. This is done by bisecting its cut edges one by
+one, in descending lexicographic order of (larger vertex id, smaller vertex id); each bisection splits
+every current piece containing the edge into two. Section~\ref{sec:templates} shows that this produces
+the same face diagonals as the templates.
+
+\subsection{Roots on edges}\label{sec:roots}
+
+For each edge of a core tetrahedron whose end vertices have strictly opposite signs of $g_k$---vertices
+on $\surf{k}$ or with an undefined value never start a cut---the root of $g_k$ along the straight edge is
+computed by the Illinois variant of regula falsi~\cite{Dowell1971}, starting from the stored end values,
+to a relative tolerance of $10^{-13}$ of the edge parameter or an exact zero. Where $g_k$ is undefined
+inside the edge, the iteration bisects towards the end with the larger $|g_k|$. Each edge is processed once,
+whatever the number of tetrahedra around it, and a root is stored as a parameter $\tau\in(0,1)$ measured
+from the end with the smaller id, so that it does not depend on the tetrahedron through which the edge was
+reached. Bagley et al.~\cite{Bagley2016} use bisection; regula falsi needs fewer evaluations for smooth
+functions, and the Illinois modification avoids the one-sided convergence of the plain method.
+
+\subsection{Snapping}\label{sec:snap}
+
+If a root lies close to an end vertex, cutting the edge there would create a very small or flat
+tetrahedron. As in isosurface stuffing~\cite{Labelle2007} and in its multi-surface variant~\cite{Bagley2016},
+the vertex is instead moved (``snapped'', ``warped'') onto the root. A root at parameter $\tau$ from vertex
+$v$ (that is, at distance $\tau|vw|$ on the edge $vw$) is a snapping candidate for $v$ if
+$\tau<\alpha$, with $\alpha=0.35$ (\code{SnapFraction}); an edge can thus give a candidate for each end.
+Candidates are processed in increasing order of $\tau$, and a candidate $(v,w)$ is accepted only if
+\begin{enumerate}
+  \item both $v$ and $w$ still have strictly opposite signs of $g_k$ (neither has been snapped onto
+        $\surf{k}$ by an earlier candidate);
+  \item $\flags(v)\subseteq\flags(w)$: the vertex must stay on every surface it lies on, which it does
+        when it slides along an edge lying on the same surfaces (a vertex on a curve may move only along
+        the curve, a corner never moves);
+  \item every tetrahedron around $v$ keeps more than $0.1$ times its signed volume, so none is inverted
+        or squashed;
+  \item no leaf $j<k$ with $j\notin\flags(v)$ changes sign at $v$: the move must not cross a surface
+        that has already been cut.
+\end{enumerate}
+A snapped vertex gets $k$ added to $\flags(v)$ and all leaf values are updated at its new position;
+a later leaf that is exactly zero there adds its bit as well. Leaves after $k$ may change sign by the
+move, which does no harm because they have not been cut yet. Condition~2 replaces the rule of Bagley et
+al., where a vertex already on a surface may not be warped except along that surface's own mesh
+elements~\cite[p.~166]{Bagley2016}; condition~4 is what allows snapping in a tree with several leaves.
+
+The value of $\alpha$ is a compromise. Labelle and Shewchuk prove dihedral-angle bounds for warping
+thresholds $\alpha_{\text{long}}\approx0.25$ and $\alpha_{\text{short}}\approx0.41$ on the two edge types of
+the BCC lattice~\cite{Labelle2007,Labelle2007PhD}, and Bagley et al.\ use $\alpha=0.2$. Since our mesh is
+improved afterwards (Section~\ref{sec:improvement}) and no bound is claimed, we use one threshold for all
+edges, $\alpha=0.35$; Section~\ref{sec:results} (Table~\ref{tab:alpha}) shows its effect.
+
+Snapping changes the values at the moved vertices, and with them the classification of their
+tetrahedra. The core set is therefore computed again after snapping, and the roots of edges that have
+become sign-changing edges of core tetrahedra are added (without another round of snapping).
+
+\subsection{New vertices and their surface sets}\label{sec:surfacesets}
+
+Every edge that still has end values of opposite signs and a root gets a new vertex $m$ at the root.
+Its surface set is
+\begin{equation}\label{eq:surfaceset}
+  \flags(m) = \bigl(\flags(a)\cap\flags(b)\bigr)\cup\{k\},
+\end{equation}
+and all leaf functions not in $\flags(m)$ are evaluated at $m$. This rule is the mechanism by which
+curves and corners appear. If both ends of the edge lie on an earlier surface $\surf{j}$---the edge lies
+in the discrete version of $\surf{j}$---the new vertex lies on $\surf{j}$ and $\surf{k}$, that is, on
+their intersection curve. If both ends lie on such a curve, the new vertex is a corner where three
+surfaces meet. Box faces take part in the same way, so the curves where a leaf surface meets the box are
+found too. Nothing has to be detected, traced or supplied: the curves and corners of the domain are the
+vertices with two and three bits in their sets, and the mesh edges between such vertices follow the
+curves.
+
+At this stage, a new vertex lies on $\surf{k}$ up to the root tolerance, but on an earlier curved
+surface $\surf{j}$ only approximately: it lies on a straight edge whose ends are on $\surf{j}$, so its
+distance from $\surf{j}$ is of the order of the curvature of $\surf{j}$ times $h^2$. The surface set,
+however, records which surfaces the vertex \emph{belongs} to, and this is all that is needed to put it
+exactly onto $\surf{j}\cap\surf{k}$ later (Section~\ref{sec:projection}). This is the difference from
+the per-surface cutting of Bagley et al., where the vertices of an intersection curve are intersections
+of two surface meshes and stay off the curve~\cite[p.~168]{Bagley2016}.
+
+\subsection{Templates and conformity}\label{sec:templates}
+
+A core tetrahedron is split according to the signs of $g_k$ at its vertices, where vertices on
+$\surf{k}$ have sign zero and are not separated. With $n_+$ and $n_-$ vertices of positive and negative
+sign, the cases are (up to symmetry)
+\begin{itemize}
+  \item $n_+=0$ or $n_-=0$: the tetrahedron is not cut;
+  \item $n_+=n_-=1$ (two vertices on $\surf{k}$): one cut edge, two tetrahedra;
+  \item $\{n_+,n_-\}=\{1,2\}$ (one vertex on $\surf{k}$): a tetrahedron and a pyramid over a
+        quadrilateral;
+  \item $\{n_+,n_-\}=\{1,3\}$: a tetrahedron and a prism;
+  \item $n_+=n_-=2$: two prisms.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\input{figures/cutcases}
+\caption{The cases of a tetrahedron cut by a leaf surface $\Gamma_k$, by the signs of $g_k$ at its vertices ($0$:
+the vertex lies on $\Gamma_k$). Red dots are new vertices; the shaded polygon is the new part of
+$\Gamma_k$. Pyramids and prisms are then split into tetrahedra by the diagonal rule.}\label{fig:cutcases}
+\end{figure}
+
+Pyramids and prisms are split into tetrahedra by choosing a diagonal for each quadrilateral face, and
+the choice must agree between the two elements that share the face. The rule is global: \emph{every
+quadrilateral takes the diagonal through its vertex with the smallest id}, as in the consistent
+splitting of pyramids and prisms used for hybrid meshes~\cite{Dompierre1999}. A pyramid is split into two
+tetrahedra by that diagonal. A prism is split into three: its smallest vertex lies on two of its
+quadrilaterals, both diagonals start there, and the tetrahedron formed by that vertex and the opposite
+triangle, plus the pyramid over the third quadrilateral, completes the split; since the two diagonals at
+the smallest vertex cannot form a cycle, the split always exists.
+
+Two core tetrahedra sharing a face cut it in the same way, because the cut depends only on the signs at
+the three vertices, the shared roots and the global diagonal rule. For a face shared with a passive
+tetrahedron, consider a face $(c,p,q)$ with new vertices $m_1$ on $cp$ and $m_2$ on $cq$ (a face with one
+new vertex is split the same way by everybody, and a face cannot have three). The template gives the
+triangle $(c,m_1,m_2)$ and the quadrilateral $(m_1,p,q,m_2)$; new vertices have larger ids than old ones,
+so the smallest vertex of the quadrilateral is $\min(p,q)$, say $p$, and the diagonal is $p\,m_2$.
+Bisecting in descending order of (larger id, smaller id) bisects $cq$ before $cp$ whenever $p<q$---in
+all three orders of $c$ relative to $p<q$---and bisecting $cq$ first, then $cp$, also gives the
+diagonal $p\,m_2$. The case $q<p$ is symmetric. Two passive tetrahedra bisect a shared face in the same
+order. Hence the mesh stays conforming after every pass. The argument is illustrated in Figure~\ref{fig:conform}.
+
+\begin{figure}[t]
+\centering
+\input{figures/conform}
+\caption{A face $(c,p,q)$ cut on two edges, with vertex ids $p<q<m_1<m_2$. A core tetrahedron splits the
+quadrilateral by the diagonal through its smallest vertex $p$ (left); a passive tetrahedron bisects $cq$
+first and then $cp$ (right). Both give the same triangles, so the mesh stays conforming.}\label{fig:conform}
+\end{figure}
+
+\subsection{Tetrahedra lying flat on a surface}\label{sec:repair}
+
+A tetrahedron whose four vertices all lie on $\surf{k}$ lies flat on the (curved) surface; its state
+$s_k$ is unknown, and inside and outside cannot be told from its vertices. Such tetrahedra are repaired
+after the pass: the longest edge is split at its midpoint, which lies off the surface if
+$|g_k|>10^{-9}$ times the box size there (otherwise the surface is flat and the tetrahedron is left alone),
+all tetrahedra around that edge are split in two, and the pass of leaf $k$ is repeated, which now cuts the
+new edges. The edges are chosen so that no tetrahedron contains two split edges in the same round, and at
+most three rounds are made per leaf (\code{RepairRounds}). The midpoint inherits the surfaces common to
+the ends of the edge except $\surf{k}$.
+% NOTE (code vs. paper): for a curved surface j != k common to both ends, the midpoint is flagged on j
+% although the chord midpoint is not exactly on j; exact placement happens later (projection), as for cut
+% vertices. Box faces are planes, so there it is exact.

@@ -1,0 +1,144 @@
+\section{Domain representation}\label{sec:domain}
+% Code: DomainExpression.cs (parser, tree, Classify), Expressions/ExpressionCompiler.cs
+
+The input of the mesher is an axis-parallel box
+$\Bbox=[x_0,x_1]\times[y_0,y_1]\times[z_0,z_1]$, the numbers of cells $n_x,n_y,n_z$ of the background
+lattice along the axes, and a text such as
+\begin{equation*}
+  \texttt{(x*x + y*y + z*z < 1 and z < 0.5) or abs(x) < 0.2},
+\end{equation*}
+which describes the domain $\Dom\subset\Bbox$ to be meshed. An empty text stands for the whole box.
+
+\subsection{Inequalities and the expression tree}\label{sec:tree}
+
+The text is parsed into a tree $\Tree$ whose inner nodes are \emph{and} and \emph{or} with any
+number of children (\emph{and} binds more strongly than \emph{or}; brackets group as usual) and whose
+leaves are single inequalities $L<R$ or $L>R$, where $L$ and $R$ are formulas in $x,y,z$
+($\le$ and $\ge$ are read as $<$ and $>$; there is no negation, since $\neg(L<R)$ is $L>R$ up to the
+surface itself). Every leaf is turned into a \emph{leaf function}
+\begin{equation}\label{eq:leaf}
+  g(\vx) = L(\vx) - R(\vx)
+\end{equation}
+together with a direction $\delta\in\{-1,+1\}$: the leaf holds where $\operatorname{sign} g(\vx)=\delta$,
+that is, where $g<0$ for $L<R$ ($\delta=-1$) and where $g>0$ for $L>R$ ($\delta=+1$). The function, not
+the inequality, is the geometric object: leaves whose functions are textually identical (up to white
+space) are stored once, so that $L<R$ and $L>R$ appearing in different parts of the tree refer to one
+function $g_k$ and to one surface
+\begin{equation}
+  \surf{k} = \{\vx\in\Bbox : g_k(\vx)=0\}, \qquad k=1,\dots,m .
+\end{equation}
+The domain is the set of points of the box where the tree evaluates to true,
+\begin{equation}
+  \Dom = \{\vx\in\Bbox : \Tree(\vx)=\text{true}\},
+\end{equation}
+where a leaf is true at $\vx$ if $\operatorname{sign} g_k(\vx)=\delta$, \emph{and}/\emph{or} nodes are
+evaluated as usual, and a leaf is false wherever its function is undefined (\code{NaN}, for example the
+square root of a negative number). The mesher never combines the leaf functions into a single function,
+as is done with $\min$/$\max$ in constructive solid geometry of implicit
+functions~\cite{Ricci1973,Pasko1995} or in DistMesh~\cite{Persson2004}; every leaf keeps its own
+function and its own surface until the end. A tree has at most 58 different leaves, because surface sets
+are stored as 64-bit masks and six bits are reserved for the faces of the box
+(Section~\ref{sec:background}).
+
+\paragraph{Splitting $\min$, $\max$ and $\abs$.}
+A user who writes the cube $\max(|x|,|y|,|z|)<1$ means a domain with twelve sharp edges, but the single
+function $\max(|x|,|y|,|z|)-1$ has only creases there. When one side of an inequality is a call of
+$\min$, $\max$ or $\abs$ that covers the whole side, the parser therefore replaces the inequality by an
+equivalent subtree, using
+\begin{equation}\label{eq:split}
+\begin{aligned}
+  \min(f_1,\dots,f_n)<h &\iff \textstyle\bigvee_i f_i<h, &\quad
+  \min(f_1,\dots,f_n)>h &\iff \textstyle\bigwedge_i f_i>h,\\
+  \max(f_1,\dots,f_n)<h &\iff \textstyle\bigwedge_i f_i<h, &
+  \max(f_1,\dots,f_n)>h &\iff \textstyle\bigvee_i f_i>h,\\
+  \abs(f)<h &\iff f<h \land -f<h, &
+  \abs(f)>h &\iff f>h \lor -f>h ,
+\end{aligned}
+\end{equation}
+and applies the same rule to the new inequalities. Nested calls are thus resolved completely: the
+cube $\max(\abs(x),\abs(y),\abs(z))<1$ becomes six leaves, the planes of its faces. A call on the right-hand
+side is handled by swapping the sides and the direction. Where such a function appears inside a larger
+formula, as in $\abs(x)+y<1$, it stays inside the leaf, and the edge it produces is rounded off by the
+mesh (Section~\ref{sec:conclusion}).
+
+\subsection{Three-valued classification and relevant leaves}\label{sec:classify}
+
+Most of the mesher works on sets of points---tetrahedra---rather than on single points. For a set
+$T\subset\Bbox$ we describe each leaf function by a \emph{state}
+\begin{equation}
+  s_k(T) = \begin{cases}
+    -1 & \text{if } g_k<0 \text{ on } T,\\
+    +1 & \text{if } g_k>0 \text{ on } T,\\
+    \phantom{+}0 & \text{otherwise (unknown: } \surf{k} \text{ may pass through } T\text{)},
+  \end{cases}
+\end{equation}
+and evaluate the tree in three-valued logic \cite{Kleene1952}: the result is
+$\In$ ($+1$), $\Out$ ($-1$) or $\Und$ ($0$). Together with the result, the evaluation returns a set
+$\rho\subseteq\{1,\dots,m\}$ of \emph{relevant leaves}, defined recursively:
+\begin{itemize}
+  \item a leaf $k$ with $s_k=0$ gives $\Und$ and $\rho=\{k\}$; a leaf with $s_k=\pm1$ gives $\In$ if
+        $s_k=\delta$ and $\Out$ otherwise, with $\rho=\emptyset$;
+  \item an \emph{and} node gives $\Out$ with $\rho=\emptyset$ as soon as one child is $\Out$; otherwise
+        it gives $\Und$ if some child is $\Und$, with $\rho$ the union of the sets of its undecided
+        children, and $\In$ with $\rho=\emptyset$ if all children are $\In$;
+  \item an \emph{or} node is dual: $\In$ with $\rho=\emptyset$ as soon as one child is $\In$; otherwise
+        $\Und$ with the union of the sets of its undecided children, or $\Out$.
+\end{itemize}
+A leaf below an \emph{or} node with an inside child, or below an \emph{and} node with an outside
+child, is thus not relevant, even if its surface passes through $T$. This is what happens where the two
+balls of a union overlap: the sphere of one ball passes through the other ball, but there it cannot
+change the domain.
+
+\begin{proposition}\label{prop:relevant}
+Let the states $s_1,\dots,s_m$ give the result $c$ and the relevant set $\rho$, and call a
+\emph{completion} any assignment of $+1$ or $-1$ to the leaves with $s_k=0$ (all other leaves keep their
+states). If $c\neq 0$, every completion evaluates to $c$. If $c=0$, the value of the tree under a
+completion depends only on the values the completion gives to the leaves in $\rho$.
+\end{proposition}
+
+\begin{proof}
+By induction over the tree; a completion assigns one value to each leaf, so a leaf shared by several
+branches is treated consistently. For a leaf the claim is clear. Let an \emph{and} node have children
+with results $c_i$ and sets $\rho_i$. If some $c_i=-1$, that child is false under every completion by
+the induction hypothesis, and so is the node. If all $c_i=+1$, all children and the node are true under
+every completion. Otherwise the children with $c_i=+1$ are always true, and each child with $c_i=0$
+depends only on the completion restricted to $\rho_i$; hence the node depends only on the completion
+restricted to $\rho=\bigcup_{c_i=0}\rho_i$. The \emph{or} node is dual.
+\end{proof}
+
+The relevant set is a sound over-approximation, not always the smallest one (a tree containing both
+$g_k<0$ and $g_k>0$ under an \emph{or} is decided by any completion, but $k$ is still reported as
+relevant). The same idea---evaluating a constructive solid geometry tree over a region and discarding
+the primitives that cannot influence the result there---is old: it appears as set membership
+classification~\cite{Tilove1980}, as active zones~\cite{Rossignac1989}, with interval arithmetic in
+Duff's subdivision of implicit CSG models~\cite{Duff1992} and in Keeter's per-region pruning of
+expression tapes~\cite{Keeter2020}, and as the reduction of the solid tree to the primitives relevant in
+a box in Netgen~\cite{Schoberl1997}. Here it is applied to the elements of a tetrahedral mesh and used to
+decide which leaf is allowed to cut which tetrahedron (Sections~\ref{sec:background}
+and~\ref{sec:cutting}).
+
+\paragraph{States of a tetrahedron.}
+For a tetrahedron the states are not computed by interval arithmetic but from the values of the leaf
+functions at its four vertices, which the mesher keeps anyway: $s_k(T)=\pm1$ if all vertices of $T$ that
+do not lie on $\surf{k}$ have that sign of $g_k$, and $s_k(T)=0$ if the signs differ, if $g_k$ is
+undefined at a vertex, or if all four vertices lie on $\surf{k}$. (Which vertices lie on which surface is
+recorded explicitly, see Section~\ref{sec:cutting}; a vertex on $\surf{k}$ does not count towards the
+sign.) This assumes that a leaf function which has the same sign at the vertices of a tetrahedron keeps
+it inside; a surface that enters and leaves a tetrahedron through the same edge or face, or a small
+closed surface inside it, is not seen. This is the usual resolution assumption of lattice-based
+methods~\cite{Lorensen1987,Labelle2007}, and the background lattice has to be fine enough for it. Interval
+arithmetic~\cite{Duff1992,Keeter2020} would make the classification conservative, at a higher cost; we
+have not used it (Section~\ref{sec:conclusion}).
+
+\subsection{Compiling the leaf functions}\label{sec:compile}
+
+Leaf functions are evaluated millions of times (at lattice vertices, in root finding, in Newton
+projections during smoothing), so their evaluation speed matters. The formulas are parsed by the NCalc
+library\footnote{\url{https://github.com/ncalc/ncalc}, version 6.2.0.}, but not evaluated by it: its
+syntax tree is translated into a tree of nested closures over double-precision numbers, with constant
+subexpressions folded at compile time and integer powers $p^2,p^3,p^4$, $p^{1/2}$ and $p^{-1}$ replaced by
+multiplications, a square root and a division. This is 70--250 times faster than evaluating the
+same formula with NCalc itself (Table~\ref{tab:expressions}). The usual elementary
+functions are available (including $\sinh$, $\cosh$, $\tanh$, $\operatorname{cbrt}$, $\min$, $\max$,
+$\abs$, $\operatorname{sign}$, \texttt{if}); comparisons may appear only inside conditional expressions,
+and the operator \verb|^| is rejected because NCalc reads it as exclusive or.

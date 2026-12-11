@@ -1,0 +1,782 @@
+% Bibliography of the paper. Source: notes/related-work.bib (prior-art check). Entries marked
+% UNVERIFIED must be checked before submission; unused entries are not printed.
+
+% related-work.bib -- merged, de-duplicated related-work entries for the Metaxa paper.
+% Source: paper/research_notes/Prior art implicit CSG tet meshing/*.md (session 2026-12-11)
+% and the synthesis in paper/reports/Prior art implicit CSG tet meshing.md.
+% Entries WITHOUT a "% UNVERIFIED" line had their bibliographic data checked in that session
+% (Crossref, doi.org, publisher, dblp or the primary PDF). Entries WITH it come from memory,
+% from a secondary aggregator, or have a known inconsistency: check them before submission.
+% The keys Labelle2007, Lorensen1987, Persson2004, Klingner2007 match references.bib.
+
+% ======================================================================
+% Constructive implicit geometry (CSG / FRep / R-functions)
+% ======================================================================
+
+@article{Ricci1973,
+  author  = {Ricci, A.},
+  title   = {A constructive geometry for computer graphics},
+  journal = {The Computer Journal},
+  volume  = {16},
+  number  = {2},
+  pages   = {157--160},
+  year    = {1973},
+  doi     = {10.1093/comjnl/16.2.157}
+}
+
+% UNVERIFIED: data from Wikipedia only; English title varies between catalogues.
+@book{Rvachev1982,
+  author    = {Rvachev, V. L.},
+  title     = {Theory of {R}-functions and Some Applications},
+  publisher = {Naukova Dumka},
+  address   = {Kiev},
+  year      = {1982},
+  note      = {In Russian}
+}
+
+@article{Pasko1995,
+  author  = {Pasko, A. and Adzhiev, V. and Sourin, A. and Savchenko, V.},
+  title   = {Function representation in geometric modeling: concepts, implementation and applications},
+  journal = {The Visual Computer},
+  volume  = {11},
+  number  = {8},
+  pages   = {429--446},
+  year    = {1995},
+  doi     = {10.1007/BF02464333}
+}
+
+@article{Shapiro2007,
+  author  = {Shapiro, Vadim},
+  title   = {Semi-analytic geometry with {R}-functions},
+  journal = {Acta Numerica},
+  volume  = {16},
+  pages   = {239--303},
+  year    = {2007},
+  doi     = {10.1017/S096249290631001X}
+}
+
+@article{Wyvill1999,
+  author  = {Wyvill, Brian and Guy, Andrew and Galin, Eric},
+  title   = {Extending the {CSG} Tree. Warping, Blending and {B}oolean Operations in an Implicit Surface Modeling System},
+  journal = {Computer Graphics Forum},
+  volume  = {18},
+  number  = {2},
+  pages   = {149--158},
+  year    = {1999},
+  doi     = {10.1111/1467-8659.00365}
+}
+
+% ======================================================================
+% Region-wise classification and pruning of CSG trees
+% ======================================================================
+
+@article{Tilove1980,
+  author  = {Tilove, Robert B.},
+  title   = {Set Membership Classification: A Unified Approach to Geometric Intersection Problems},
+  journal = {IEEE Transactions on Computers},
+  volume  = {C-29},
+  number  = {10},
+  pages   = {874--883},
+  year    = {1980},
+  doi     = {10.1109/TC.1980.1675470}
+}
+
+@article{Rossignac1989,
+  author  = {Rossignac, Jaroslaw R. and Voelcker, Herbert B.},
+  title   = {Active zones in {CSG} for accelerating boundary evaluation, redundancy elimination, interference detection, and shading algorithms},
+  journal = {ACM Transactions on Graphics},
+  volume  = {8},
+  number  = {1},
+  pages   = {51--87},
+  year    = {1989},
+  doi     = {10.1145/49155.51123}
+}
+
+@article{Duff1992,
+  author  = {Duff, Tom},
+  title   = {Interval arithmetic and recursive subdivision for implicit functions and constructive solid geometry},
+  journal = {ACM SIGGRAPH Computer Graphics},
+  volume  = {26},
+  number  = {2},
+  pages   = {131--138},
+  year    = {1992},
+  doi     = {10.1145/142920.134027}
+}
+
+@article{Keeter2020,
+  author  = {Keeter, Matthew J.},
+  title   = {Massively parallel rendering of complex closed-form implicit surfaces},
+  journal = {ACM Transactions on Graphics},
+  volume  = {39},
+  number  = {4},
+  pages   = {141:1--141:10},
+  year    = {2020},
+  doi     = {10.1145/3386569.3392429}
+}
+
+% ======================================================================
+% CSG meshers and Delaunay refinement with sharp features
+% ======================================================================
+
+@article{Schoberl1997,
+  author  = {Sch{\"o}berl, Joachim},
+  title   = {{NETGEN}: An advancing front {2D/3D}-mesh generator based on abstract rules},
+  journal = {Computing and Visualization in Science},
+  volume  = {1},
+  number  = {1},
+  pages   = {41--52},
+  year    = {1997},
+  doi     = {10.1007/s007910050004}
+}
+
+% UNVERIFIED: report number and month read from a partly garbled title page; check the PDF.
+@techreport{Schoberl1995,
+  author      = {Sch{\"o}berl, Joachim},
+  title       = {An Automatic Mesh Generator using Geometric Rules for Two and Three Space Dimensions},
+  institution = {Institut f{\"u}r Mathematik, Johannes Kepler Universit{\"a}t Linz},
+  number      = {95-3},
+  year        = {1995},
+  url         = {https://numa.jku.at/media/filer_public/05/2f/052f12de-1409-4a3f-a798-80c3aaacca7b/tr95-3.pdf}
+}
+
+@article{Jamin2015,
+  author  = {Jamin, Cl{\'e}ment and Alliez, Pierre and Yvinec, Mariette and Boissonnat, Jean-Daniel},
+  title   = {{CGALmesh}: A Generic Framework for {D}elaunay Mesh Generation},
+  journal = {ACM Transactions on Mathematical Software},
+  volume  = {41},
+  number  = {4},
+  pages   = {23:1--23:24},
+  year    = {2015},
+  doi     = {10.1145/2699463}
+}
+
+% UNVERIFIED: author list of the Mesh_3 package and year are from memory; use the
+% "Package Overview" citation on doc.cgal.org for the CGAL release actually cited.
+@misc{CGALMesh3,
+  author       = {Alliez, Pierre and Jamin, Cl{\'e}ment and Rineau, Laurent and Tayeb, St{\'e}phane and Tournois, Jane and Yvinec, Mariette},
+  title        = {{3D} Mesh Generation},
+  howpublished = {In: {CGAL} User and Reference Manual, {CGAL} Editorial Board},
+  note         = {\url{https://doc.cgal.org/latest/Mesh_3/index.html}},
+  year         = {2025}
+}
+
+% Note: Crossref gives year 2007 (IMR 16, Oct. 2007); the Springer volume appeared in 2008.
+@inproceedings{Rineau2007,
+  author    = {Rineau, Laurent and Yvinec, Mariette},
+  title     = {Meshing {3D} Domains Bounded by Piecewise Smooth Surfaces},
+  booktitle = {Proceedings of the 16th International Meshing Roundtable},
+  publisher = {Springer},
+  pages     = {443--460},
+  year      = {2007},
+  doi       = {10.1007/978-3-540-75103-8_25}
+}
+
+% UNVERIFIED: pages and DOI from memory.
+@inproceedings{Cheng2007,
+  author    = {Cheng, Siu-Wing and Dey, Tamal K. and Levine, Joshua A.},
+  title     = {A Practical {D}elaunay Meshing Algorithm for a Large Class of Domains},
+  booktitle = {Proceedings of the 16th International Meshing Roundtable},
+  publisher = {Springer},
+  pages     = {477--494},
+  year      = {2007},
+  doi       = {10.1007/978-3-540-75103-8_27}
+}
+
+% UNVERIFIED: from memory (conference version: SODA 2007, pp. 1096--1105).
+@article{Cheng2010,
+  author  = {Cheng, Siu-Wing and Dey, Tamal K. and Ramos, Edgar A.},
+  title   = {{D}elaunay Refinement for Piecewise Smooth Complexes},
+  journal = {Discrete \& Computational Geometry},
+  volume  = {43},
+  number  = {1},
+  pages   = {121--166},
+  year    = {2010},
+  doi     = {10.1007/s00454-008-9109-3}
+}
+
+% UNVERIFIED: from memory.
+@article{Dey2009,
+  author  = {Dey, Tamal K. and Levine, Joshua A.},
+  title   = {{D}elaunay Meshing of Piecewise Smooth Complexes without Expensive Predicates},
+  journal = {Algorithms},
+  volume  = {2},
+  number  = {4},
+  pages   = {1327--1349},
+  year    = {2009},
+  doi     = {10.3390/a2041327}
+}
+
+% UNVERIFIED: from memory; year 2012 vs 2013 differs between catalogues.
+@book{Cheng2012,
+  author    = {Cheng, Siu-Wing and Dey, Tamal K. and Shewchuk, Jonathan Richard},
+  title     = {{D}elaunay Mesh Generation},
+  publisher = {CRC Press},
+  address   = {Boca Raton, FL},
+  year      = {2012},
+  isbn      = {978-1-58488-730-0}
+}
+
+% UNVERIFIED: from memory.
+@article{Boissonnat2005,
+  author  = {Boissonnat, Jean-Daniel and Oudot, Steve},
+  title   = {Provably good sampling and meshing of surfaces},
+  journal = {Graphical Models},
+  volume  = {67},
+  number  = {5},
+  pages   = {405--451},
+  year    = {2005},
+  doi     = {10.1016/j.gmod.2005.01.004}
+}
+
+% UNVERIFIED: from memory.
+@inproceedings{Oudot2005,
+  author    = {Oudot, Steve and Rineau, Laurent and Yvinec, Mariette},
+  title     = {Meshing Volumes Bounded by Smooth Surfaces},
+  booktitle = {Proceedings of the 14th International Meshing Roundtable},
+  publisher = {Springer},
+  pages     = {203--219},
+  year      = {2005},
+  doi       = {10.1007/3-540-29090-7_12}
+}
+
+% ======================================================================
+% Isosurface extraction and feature-sensitive polygonization
+% ======================================================================
+
+% UNVERIFIED: not re-checked online in the prior-art session (standard citation).
+@article{Lorensen1987,
+  author  = {Lorensen, William E. and Cline, Harvey E.},
+  title   = {Marching cubes: A high resolution {3D} surface construction algorithm},
+  journal = {ACM SIGGRAPH Computer Graphics},
+  volume  = {21},
+  number  = {4},
+  pages   = {163--169},
+  year    = {1987},
+  doi     = {10.1145/37402.37422}
+}
+
+% Note: the IEICE page shows no DOI field; its URL key is 10.1587/e74-d_1_214.
+@article{Doi1991,
+  author  = {Doi, Akio and Koide, Akio},
+  title   = {An Efficient Method of Triangulating Equi-Valued Surfaces by Using Tetrahedral Cells},
+  journal = {IEICE Transactions on Information and Systems},
+  volume  = {E74-D},
+  number  = {1},
+  pages   = {214--224},
+  year    = {1991}
+}
+
+@article{Bloomenthal1988,
+  author  = {Bloomenthal, Jules},
+  title   = {Polygonization of implicit surfaces},
+  journal = {Computer Aided Geometric Design},
+  volume  = {5},
+  number  = {4},
+  pages   = {341--355},
+  year    = {1988},
+  doi     = {10.1016/0167-8396(88)90013-1}
+}
+
+@inproceedings{Bloomenthal1995,
+  author    = {Bloomenthal, Jules and Ferguson, Keith},
+  title     = {Polygonization of non-manifold implicit surfaces},
+  booktitle = {Proceedings of SIGGRAPH '95},
+  pages     = {309--316},
+  year      = {1995},
+  doi       = {10.1145/218380.218462}
+}
+
+@inproceedings{Kobbelt2001,
+  author    = {Kobbelt, Leif P. and Botsch, Mario and Schwanecke, Ulrich and Seidel, Hans-Peter},
+  title     = {Feature sensitive surface extraction from volume data},
+  booktitle = {Proceedings of SIGGRAPH 2001},
+  pages     = {57--66},
+  year      = {2001},
+  doi       = {10.1145/383259.383265}
+}
+
+@article{Ju2002,
+  author  = {Ju, Tao and Losasso, Frank and Schaefer, Scott and Warren, Joe},
+  title   = {Dual contouring of {H}ermite data},
+  journal = {ACM Transactions on Graphics},
+  volume  = {21},
+  number  = {3},
+  pages   = {339--346},
+  year    = {2002},
+  doi     = {10.1145/566654.566586}
+}
+
+@article{Schaefer2007,
+  author  = {Schaefer, Scott and Ju, Tao and Warren, Joe},
+  title   = {Manifold Dual Contouring},
+  journal = {IEEE Transactions on Visualization and Computer Graphics},
+  volume  = {13},
+  number  = {3},
+  pages   = {610--619},
+  year    = {2007},
+  doi     = {10.1109/TVCG.2007.1012}
+}
+
+@article{Ohtake2003,
+  author  = {Ohtake, Yutaka and Belyaev, Alexander and Pasko, Alexander},
+  title   = {Dynamic mesh optimization for polygonized implicit surfaces with sharp features},
+  journal = {The Visual Computer},
+  volume  = {19},
+  number  = {2-3},
+  pages   = {115--126},
+  year    = {2003},
+  doi     = {10.1007/s00371-002-0181-z}
+}
+
+@inproceedings{Varadhan2003,
+  author    = {Varadhan, Gokul and Krishnan, Shankar and Kim, Young J. and Manocha, Dinesh},
+  title     = {Feature-sensitive subdivision and isosurface reconstruction},
+  booktitle = {Proceedings of IEEE Visualization 2003},
+  pages     = {99--106},
+  year      = {2003},
+  doi       = {10.1109/VISUAL.2003.1250360}
+}
+
+@article{Cermak2005,
+  author  = {{\v{C}}erm{\'a}k, Martin and Skala, V{\'a}clav},
+  title   = {Polygonization of implicit surfaces with sharp features by edge-spinning},
+  journal = {The Visual Computer},
+  volume  = {21},
+  number  = {4},
+  pages   = {252--264},
+  year    = {2005},
+  doi     = {10.1007/s00371-005-0286-2}
+}
+
+@article{Pasko2004,
+  author  = {Pasko, Galina and Pasko, Alexander A.},
+  title   = {Trimming implicit surfaces},
+  journal = {The Visual Computer},
+  volume  = {20},
+  number  = {7},
+  pages   = {437--447},
+  year    = {2004},
+  doi     = {10.1007/s00371-004-0250-6}
+}
+
+% ======================================================================
+% Arrangements of several implicit functions
+% ======================================================================
+
+@article{Du2022,
+  author  = {Du, Xingyi and Zhou, Qingnan and Carr, Nathan and Ju, Tao},
+  title   = {Robust Computation of Implicit Surface Networks for Piecewise Linear Functions},
+  journal = {ACM Transactions on Graphics},
+  volume  = {41},
+  number  = {4},
+  pages   = {41:1--41:16},
+  year    = {2022},
+  doi     = {10.1145/3528223.3530176}
+}
+
+% Note: article number 82 from the ACM/Adobe pages; Crossref gave 17 pages.
+@article{Ju2024,
+  author  = {Ju, Yiwen and Du, Xingyi and Zhou, Qingnan and Carr, Nathan and Ju, Tao},
+  title   = {Adaptive Grid Generation for Discretizing Implicit Complexes},
+  journal = {ACM Transactions on Graphics},
+  volume  = {43},
+  number  = {4},
+  pages   = {82:1--82:17},
+  year    = {2024},
+  doi     = {10.1145/3658215}
+}
+
+% ======================================================================
+% Lattice-based tetrahedral meshing (stuffing, cleaving, piecewise-smooth)
+% ======================================================================
+
+@article{Labelle2007,
+  author  = {Labelle, Fran\c{c}ois and Shewchuk, Jonathan Richard},
+  title   = {Isosurface stuffing: fast tetrahedral meshes with good dihedral angles},
+  journal = {ACM Transactions on Graphics},
+  volume  = {26},
+  number  = {3},
+  pages   = {57},
+  year    = {2007},
+  doi     = {10.1145/1276377.1276448}
+}
+
+@phdthesis{Labelle2007PhD,
+  author = {Labelle, Fran\c{c}ois},
+  title  = {Tetrahedral Mesh Generation with Good Dihedral Angles Using Point Lattices},
+  school = {EECS Department, University of California, Berkeley},
+  note   = {Technical Report UCB/EECS-2007-104},
+  year   = {2007}
+}
+
+@inproceedings{Molino2003,
+  author    = {Molino, Neil and Bridson, Robert and Teran, Joseph and Fedkiw, Ronald},
+  title     = {A Crystalline, Red Green Strategy for Meshing Highly Deformable Objects with Tetrahedra},
+  booktitle = {Proceedings of the 12th International Meshing Roundtable},
+  address   = {Santa Fe, NM},
+  pages     = {103--114},
+  year      = {2003}
+}
+
+% UNVERIFIED: DOI taken from an aggregator (OUCI), not from Springer.
+@inproceedings{Bronson2012,
+  author    = {Bronson, Jonathan and Levine, Joshua A. and Whitaker, Ross},
+  title     = {Lattice Cleaving: Conforming Tetrahedral Meshes of Multimaterial Domains with Bounded Quality},
+  booktitle = {Proceedings of the 21st International Meshing Roundtable},
+  publisher = {Springer},
+  pages     = {191--209},
+  year      = {2013},
+  doi       = {10.1007/978-3-642-33573-0_12}
+}
+
+@article{Bronson2014,
+  author  = {Bronson, Jonathan and Levine, Joshua A. and Whitaker, Ross},
+  title   = {Lattice Cleaving: A Multimaterial Tetrahedral Meshing Algorithm with Guarantees},
+  journal = {IEEE Transactions on Visualization and Computer Graphics},
+  volume  = {20},
+  number  = {2},
+  pages   = {223--237},
+  year    = {2014},
+  doi     = {10.1109/TVCG.2013.115}
+}
+
+% UNVERIFIED: article number and DOI from memory (talk, not a full paper).
+@inproceedings{Doran2013,
+  author    = {Doran, Crawford and Chang, Athena and Bridson, Robert},
+  title     = {Isosurface Stuffing Improved: Acute Lattices and Feature Matching},
+  booktitle = {ACM SIGGRAPH 2013 Talks},
+  pages     = {38:1},
+  year      = {2013},
+  doi       = {10.1145/2504459.2504507}
+}
+
+% Bibliographic data checked via Crossref; full text read (research_notes/1-s2.0-S1877705816333471-main.pdf).
+@article{Bagley2016,
+  author  = {Bagley, Brigham and Sastry, Shankar P. and Whitaker, Ross T.},
+  title   = {A Marching-tetrahedra Algorithm for Feature-preserving Meshing of Piecewise-smooth Implicit Surfaces},
+  journal = {Procedia Engineering},
+  volume  = {163},
+  pages   = {162--174},
+  year    = {2016},
+  note    = {25th International Meshing Roundtable},
+  doi     = {10.1016/j.proeng.2016.11.042}
+}
+
+% UNVERIFIED: from memory, added in the synthesis (not in the research notes); source of the
+% consistent smallest-vertex-index diagonal rule for splitting pyramids and prisms.
+@inproceedings{Dompierre1999,
+  author    = {Dompierre, Julien and Labb{\'e}, Paul and Vallet, Marie-Gabrielle and Camarero, Ricardo},
+  title     = {How to Subdivide Pyramids, Prisms and Hexahedra into Tetrahedra},
+  booktitle = {Proceedings of the 8th International Meshing Roundtable},
+  pages     = {195--204},
+  year      = {1999}
+}
+
+% UNVERIFIED: from memory, added in the synthesis (not in the research notes); Illinois method.
+@article{Dowell1971,
+  author  = {Dowell, M. and Jarratt, P.},
+  title   = {A modified regula falsi method for computing the root of an equation},
+  journal = {BIT Numerical Mathematics},
+  volume  = {11},
+  number  = {2},
+  pages   = {168--174},
+  year    = {1971},
+  doi     = {10.1007/BF01934364}
+}
+
+% ======================================================================
+% Optimisation-based and other meshers for implicit / level-set domains
+% ======================================================================
+
+@article{Persson2004,
+  author  = {Persson, Per-Olof and Strang, Gilbert},
+  title   = {A simple mesh generator in {MATLAB}},
+  journal = {SIAM Review},
+  volume  = {46},
+  number  = {2},
+  pages   = {329--345},
+  year    = {2004},
+  doi     = {10.1137/S0036144503429121}
+}
+
+% UNVERIFIED: title and year from memory; MIT DSpace record not checked.
+@phdthesis{Persson2005,
+  author = {Persson, Per-Olof},
+  title  = {Mesh Generation for Implicit Geometries},
+  school = {Massachusetts Institute of Technology},
+  year   = {2005}
+}
+
+@article{Dapogny2014,
+  author  = {Dapogny, Charles and Dobrzynski, C{\'e}cile and Frey, Pascal},
+  title   = {Three-dimensional adaptive domain remeshing, implicit domain meshing, and applications to free and moving boundary problems},
+  journal = {Journal of Computational Physics},
+  volume  = {262},
+  pages   = {358--378},
+  year    = {2014},
+  doi     = {10.1016/j.jcp.2014.01.005}
+}
+
+% UNVERIFIED: from memory.
+@article{Alliez2005,
+  author  = {Alliez, Pierre and Cohen-Steiner, David and Yvinec, Mariette and Desbrun, Mathieu},
+  title   = {Variational Tetrahedral Meshing},
+  journal = {ACM Transactions on Graphics},
+  volume  = {24},
+  number  = {3},
+  pages   = {617--625},
+  year    = {2005},
+  doi     = {10.1145/1073204.1073238}
+}
+
+% UNVERIFIED: from memory; no DOI confirmed.
+@article{Chen2004,
+  author  = {Chen, Long and Xu, Jinchao},
+  title   = {Optimal {D}elaunay Triangulations},
+  journal = {Journal of Computational Mathematics},
+  volume  = {22},
+  number  = {2},
+  pages   = {299--308},
+  year    = {2004}
+}
+
+% UNVERIFIED: from memory.
+@article{Tournois2009,
+  author  = {Tournois, Jane and Wormser, Camille and Alliez, Pierre and Desbrun, Mathieu},
+  title   = {Interleaving {D}elaunay Refinement and Optimization for Practical Isotropic Tetrahedron Mesh Generation},
+  journal = {ACM Transactions on Graphics},
+  volume  = {28},
+  number  = {3},
+  pages   = {75:1--75:9},
+  year    = {2009},
+  doi     = {10.1145/1531326.1531381}
+}
+
+@article{Hu2018,
+  author  = {Hu, Yixin and Zhou, Qingnan and Gao, Xifeng and Jacobson, Alec and Zorin, Denis and Panozzo, Daniele},
+  title   = {Tetrahedral Meshing in the Wild},
+  journal = {ACM Transactions on Graphics},
+  volume  = {37},
+  number  = {4},
+  pages   = {60:1--60:14},
+  year    = {2018},
+  doi     = {10.1145/3197517.3201353}
+}
+
+@article{Hu2020,
+  author  = {Hu, Yixin and Schneider, Teseo and Wang, Bolun and Zorin, Denis and Panozzo, Daniele},
+  title   = {Fast Tetrahedral Meshing in the Wild},
+  journal = {ACM Transactions on Graphics},
+  volume  = {39},
+  number  = {4},
+  pages   = {117:1--117:18},
+  year    = {2020},
+  doi     = {10.1145/3386569.3392385}
+}
+
+% ======================================================================
+% Tetrahedral mesh improvement
+% ======================================================================
+
+% UNVERIFIED: from memory.
+@article{Joe1995,
+  author  = {Joe, Barry},
+  title   = {Construction of Three-Dimensional Improved-Quality Triangulations Using Local Transformations},
+  journal = {SIAM Journal on Scientific Computing},
+  volume  = {16},
+  number  = {6},
+  pages   = {1292--1307},
+  year    = {1995},
+  doi     = {10.1137/0916075}
+}
+
+% UNVERIFIED: volume and pages checked; the DOI is from memory.
+@article{Freitag1997a,
+  author  = {Freitag, Lori A. and Ollivier-Gooch, Carl},
+  title   = {Tetrahedral Mesh Improvement Using Swapping and Smoothing},
+  journal = {International Journal for Numerical Methods in Engineering},
+  volume  = {40},
+  number  = {21},
+  pages   = {3979--4002},
+  year    = {1997},
+  doi     = {10.1002/(SICI)1097-0207(19971115)40:21<3979::AID-NME251>3.0.CO;2-9}
+}
+
+% UNVERIFIED: from memory.
+@inproceedings{Freitag1997b,
+  author    = {Freitag, Lori A.},
+  title     = {On Combining {L}aplacian and Optimization-Based Mesh Smoothing Techniques},
+  booktitle = {Trends in Unstructured Mesh Generation},
+  series    = {AMD},
+  volume    = {220},
+  publisher = {ASME},
+  pages     = {37--43},
+  year      = {1997}
+}
+
+@unpublished{Shewchuk2002a,
+  author = {Shewchuk, Jonathan Richard},
+  title  = {Two Discrete Optimization Algorithms for the Topological Improvement of Tetrahedral Meshes},
+  note   = {Unpublished manuscript, \url{https://people.eecs.berkeley.edu/~jrs/jrspapers.html}},
+  year   = {2002}
+}
+
+@inproceedings{Shewchuk2002b,
+  author    = {Shewchuk, Jonathan Richard},
+  title     = {What Is a Good Linear Element? {I}nterpolation, Conditioning, and Quality Measures},
+  booktitle = {Proceedings of the 11th International Meshing Roundtable},
+  publisher = {Sandia National Laboratories},
+  address   = {Ithaca, NY},
+  pages     = {115--126},
+  year      = {2002}
+}
+
+% UNVERIFIED: pages checked; the Springer DOI is from memory.
+@inproceedings{Klingner2007,
+  author    = {Klingner, Bryan Matthew and Shewchuk, Jonathan Richard},
+  title     = {Aggressive tetrahedral mesh improvement},
+  booktitle = {Proceedings of the 16th International Meshing Roundtable},
+  pages     = {3--23},
+  publisher = {Springer},
+  year      = {2007},
+  doi       = {10.1007/978-3-540-75103-8_1}
+}
+
+% UNVERIFIED: report number checked; exact thesis title uncertain.
+@phdthesis{Klingner2008,
+  author = {Klingner, Bryan Matthew},
+  title  = {Tetrahedral Mesh Improvement},
+  school = {EECS Department, University of California, Berkeley},
+  note   = {Technical Report UCB/EECS-2008-145},
+  year   = {2008}
+}
+
+@inproceedings{Misztal2009,
+  author    = {Misztal, Marek Krzysztof and B{\ae}rentzen, Jakob Andreas and Anton, Fran\c{c}ois and Erleben, Kenny},
+  title     = {Tetrahedral Mesh Improvement Using Multi-face Retriangulation},
+  booktitle = {Proceedings of the 18th International Meshing Roundtable},
+  publisher = {Springer},
+  pages     = {539--556},
+  year      = {2009},
+  doi       = {10.1007/978-3-642-04319-2_31}
+}
+
+@article{Dey1999,
+  author  = {Dey, Tamal K. and Edelsbrunner, Herbert and Guha, Sumanta and Nekhayev, Dmitry V.},
+  title   = {Topology Preserving Edge Contraction},
+  journal = {Publications de l'Institut Math{\'e}matique (Beograd) (N.S.)},
+  volume  = {66(80)},
+  pages   = {23--45},
+  year    = {1999}
+}
+
+% UNVERIFIED: the EG DOI suffix (095-104) disagrees with the page range 93--102; check.
+@inproceedings{Cutler2004,
+  author    = {Cutler, Barbara and Dorsey, Julie and McMillan, Leonard},
+  title     = {Simplification and Improvement of Tetrahedral Models for Simulation},
+  booktitle = {Eurographics Symposium on Geometry Processing},
+  editor    = {Scopigno, Roberto and Zorin, Denis},
+  publisher = {The Eurographics Association},
+  pages     = {93--102},
+  year      = {2004},
+  doi       = {10.2312/SGP/SGP04/095-104}
+}
+
+@article{Gao2012,
+  author  = {Gao, Zhanheng and Yu, Zeyun and Holst, Michael},
+  title   = {Quality Tetrahedral Mesh Smoothing via Boundary-Optimized {D}elaunay Triangulation},
+  journal = {Computer Aided Geometric Design},
+  volume  = {29},
+  number  = {9},
+  pages   = {707--721},
+  year    = {2012}
+}
+
+% ======================================================================
+% Quality measures and angle conditions
+% ======================================================================
+
+% UNVERIFIED: from memory.
+@article{Liu1994,
+  author  = {Liu, Anwei and Joe, Barry},
+  title   = {Relationship between Tetrahedron Shape Measures},
+  journal = {BIT Numerical Mathematics},
+  volume  = {34},
+  number  = {2},
+  pages   = {268--287},
+  year    = {1994},
+  doi     = {10.1007/BF01955874}
+}
+
+% UNVERIFIED: from memory.
+@article{Knupp2001,
+  author  = {Knupp, Patrick M.},
+  title   = {Algebraic Mesh Quality Metrics},
+  journal = {SIAM Journal on Scientific Computing},
+  volume  = {23},
+  number  = {1},
+  pages   = {193--218},
+  year    = {2001},
+  doi     = {10.1137/S1064827500371499}
+}
+
+% UNVERIFIED: from memory.
+@article{Babuska1976,
+  author  = {Babu{\v{s}}ka, Ivo and Aziz, A. Kadir},
+  title   = {On the Angle Condition in the Finite Element Method},
+  journal = {SIAM Journal on Numerical Analysis},
+  volume  = {13},
+  number  = {2},
+  pages   = {214--226},
+  year    = {1976},
+  doi     = {10.1137/0713021}
+}
+
+@article{Krizek1992,
+  author  = {K{\v{r}}{\'\i}{\v{z}}ek, Michal},
+  title   = {On the Maximum Angle Condition for Linear Tetrahedral Elements},
+  journal = {SIAM Journal on Numerical Analysis},
+  volume  = {29},
+  number  = {2},
+  pages   = {513--520},
+  year    = {1992},
+  doi     = {10.1137/0729031}
+}
+
+% ======================================================================
+% Projection onto zero sets
+% ======================================================================
+
+@article{BenIsrael1966,
+  author  = {Ben-Israel, Adi},
+  title   = {A {N}ewton-{R}aphson method for the solution of systems of equations},
+  journal = {Journal of Mathematical Analysis and Applications},
+  volume  = {15},
+  number  = {2},
+  pages   = {243--252},
+  year    = {1966},
+  doi     = {10.1016/0022-247X(66)90115-6}
+}
+
+% ======================================================================
+% Added while writing the method sections (not from the prior-art check)
+% ======================================================================
+
+% UNVERIFIED: from memory; three-valued (strong Kleene) logic, Section 64 of the book.
+@book{Kleene1952,
+  author    = {Kleene, Stephen Cole},
+  title     = {Introduction to Metamathematics},
+  publisher = {North-Holland},
+  address   = {Amsterdam},
+  year      = {1952}
+}
+
+% UNVERIFIED: from memory; dynamic programming for optimal polygon triangulations.
+@article{Klincsek1980,
+  author  = {Klincsek, G. T.},
+  title   = {Minimal triangulations of polygonal domains},
+  journal = {Annals of Discrete Mathematics},
+  volume  = {9},
+  pages   = {121--123},
+  year    = {1980}
+}

@@ -1,0 +1,140 @@
+\section{Results}\label{sec:results}
+% Data: paper/data/*.csv written by paper/scripts/Experiments (dotnet run -c Release);
+% tables and figures by paper/scripts/figures.py. Machine: Intel Core Ultra 7 265, 64 GB, Windows 11,
+% .NET 11 (JIT, one thread).
+
+\paragraph{Setup.}
+We use the 17 domains of the test suite (Table~\ref{tab:domains}). They include single smooth surfaces,
+Boolean combinations with sharp curves and corners, surfaces that pass exactly through lattice vertices,
+a surface that is clipped by the box, a domain whose leaf function is undefined in part of the box, thin
+and periodic geometry, and cells with aspect ratio two. Each domain is meshed in fast mode and in
+quality mode with the default parameters (Table~\ref{tab:settings}). Times are the median of three runs
+of the library in one thread on a desktop computer (Intel Core Ultra~7~265, .NET~11 with JIT
+compilation), after a warm-up run of all domains; the same code compiled to WebAssembly in a browser is
+slower. \todo{measure the browser (WebAssembly AOT) time for a few domains and give the factor}
+
+\begin{table}[tbp]
+\centering
+\caption{Test domains. The box is $[-1,1]^3$ unless noted, divided into $n$ cells in each direction.}
+\label{tab:domains}
+\small
+\input{tables/domains}
+\end{table}
+
+\paragraph{Validity and exactness.}
+All 34 meshes pass the checks listed in Section~\ref{sec:implementation}: they are valid, conforming
+tetrahedralisations with a closed, outward oriented boundary, and every vertex lies on all surfaces of its
+surface set. The largest value of $|g_k(\vx)|/|\grad g_k(\vx)|$ over all vertices and all their surfaces
+is $5\cdot10^{-14}$; that is, surface, curve and corner vertices lie on their surfaces up to rounding,
+after all improvement steps. In the domains with known volume the relative volume error is
+0.1--1\,\% at the resolutions used, and it decreases as $h^2$ (Figure~\ref{fig:scaling}, right), as
+expected for a piecewise-linear boundary with vertices on the exact surface.
+
+\paragraph{Quality.}
+Table~\ref{tab:cases} lists the results per domain. In fast mode, the smallest mean ratio is
+$0.60$ (median over the domains) and at least $0.52$ in all domains except the gyroid ($0.46$); the
+mean of the mean ratio is 0.86--0.94 (0.78 for the anisotropic cells, whose background tetrahedra are
+already stretched). No tetrahedron has a dihedral angle below $20.9^\circ$ or above $142.6^\circ$; the
+thresholds $10^\circ$ and $165^\circ$ checked by the tests are thus far from being reached. Quality mode
+gives practically the same tetrahedra (smallest mean ratio $0.52$, dihedral angles
+$21.1^\circ$--$140.2^\circ$) and much better boundary triangles: the median of the smallest boundary
+angle rises from $24^\circ$ to $33^\circ$, and the number of boundary triangles with an angle below
+$30^\circ$ falls from 2\,635 to 119 over all domains. In quality mode, the only boundary angles below $20^\circ$ belong to the domain with an undefined
+region, whose boundary vertices at the edge of the undefined region are kept fixed
+(Section~\ref{sec:boundary}); fast mode has three more, in the gyroid. Quality mode collapses more edges, so its
+meshes have 0--9\,\% fewer vertices (thin shell 9\,\%, median 3.7\,\%), and its volume error is slightly
+larger. Figure~\ref{fig:quality} shows the distributions of the mean ratio and the dihedral angles, and
+Figure~\ref{fig:modes} compares the boundary triangles of the two modes.
+
+\begin{table}[tbp]
+\centering
+\caption{Results for the test domains: $m$ leaves, tetrahedra (fast mode), smallest and mean mean ratio
+$\eta$, range of dihedral angles in degrees, smallest boundary angle $\theta_\triangle$ in degrees, number
+of boundary triangles with an angle below $30^\circ$, relative volume error (where the exact volume is
+known), and time in milliseconds.}\label{tab:cases}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\input{tables/cases}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/meshes.pdf}
+\caption{Meshes in quality mode, coloured by surface. (a)--(d) are clipped by the plane $y=0$, which
+shows the tetrahedra inside (grey); (e) and (f) show the whole boundary, where the colours red, grey and
+violet in (f) are faces of the box. The sharp curves where surfaces meet are mesh edges, and the vertices
+on them lie exactly on the intersection of the two surfaces.}\label{fig:meshes}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/quality.pdf}
+\caption{Distribution of the mean ratio (left) and of the smallest and largest dihedral angle of each
+tetrahedron (right), over the six meshes of Figure~\ref{fig:meshes}, in both modes (logarithmic
+scale).}\label{fig:quality}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/modes.pdf}
+\caption{Boundary triangles of the union of two balls cut by a plane, coloured by their quality
+$\eta_\triangle$~\eqref{eq:triquality}, in fast mode (a) and quality mode (b), and the distribution of
+the smallest angle of each boundary triangle (c).}\label{fig:modes}
+\end{figure}
+
+\paragraph{Contribution of the stages.}
+Table~\ref{tab:ablation} shows the meshes over all domains after placement only, after smoothing, and
+after the whole improvement. Placement alone leaves slivers (83 tetrahedra with a dihedral angle below
+$10^\circ$, 36 above $165^\circ$) and a worst mean ratio of $0.17$; smoothing removes most of them, and
+the flips and collapses the rest, raising the worst mean ratio to $0.46$. In quality mode the boundary
+triangles improve mainly by the boundary flips and collapses.
+
+\begin{table}[tbp]
+\centering
+\caption{Effect of the improvement stages, over all 17 domains: worst and median of the smallest mean
+ratio per domain, mean of the mean ratio, extreme dihedral angles, numbers of tetrahedra with a dihedral
+angle below $10^\circ$ or above $165^\circ$, median of the smallest boundary angle, boundary triangles
+with an angle below $30^\circ$, vertices and time (sums over the domains).}\label{tab:ablation}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\input{tables/ablation}
+\end{table}
+
+\paragraph{Snapping threshold.}
+Table~\ref{tab:alpha} varies the snapping threshold $\alpha$. Without snapping ($\alpha=0$) the cut
+vertices near lattice vertices produce degenerate tetrahedra that the improvement cannot repair (mean
+ratio $0$). Up to $\alpha=0.3$, a larger threshold leaves fewer slivers after placement and gives better
+final meshes with fewer vertices; above $0.35$, placement leaves more slivers again, since a snapped vertex
+moves further, but the improvement removes them. The final tetrahedra depend little on $\alpha$ between
+0.3 and 0.45, while the boundary triangles of fast mode keep improving and the vertex count keeps
+falling (the mean relative volume error of the domains with known volume stays between 0.33 and
+0.36\,\%). We keep $\alpha=0.35$ as the default.
+\todo{decide the default alpha (0.35 vs 0.40); see the alpha2 study}
+
+\begin{table}[tbp]
+\centering
+\caption{Snapping threshold $\alpha$, over all 17 domains: after placement only (fast mode), median of
+the smallest mean ratio and number of tetrahedra with a dihedral angle below $10^\circ$; after
+improvement, worst mean ratio, smallest dihedral angle, boundary triangles with an angle below $30^\circ$,
+vertices and time; in quality mode also the smallest boundary angle.}\label{tab:alpha}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\input{tables/alpha}
+\end{table}
+
+\paragraph{Time.}
+In fast mode the domains take 2--570\,ms (about 2\,ms per thousand tetrahedra); quality mode takes up to
+1.7 times longer (median 1.4). Over all domains, smoothing takes about half of the time, cutting 18\,\%,
+placement 12\,\%, flips and collapses 11\,\% (20\,\% in quality mode), and the lattice with the
+evaluation of all leaves 6\,\%. The time grows linearly with the number of tetrahedra
+(Figure~\ref{fig:scaling}, left): a ball at $n=64$, with 1.2 million tetrahedra, takes 1.3\,s in fast
+mode. The gyroid is the most expensive per tetrahedron, because its leaf function is the most expensive
+and its surfaces are the largest.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/scaling.pdf}
+\caption{Left: time against the number of tetrahedra for $n=8,\dots,64$ (gyroid $16,\dots,48$), fast mode
+(solid) and quality mode (dashed). Right: relative volume error against the cell size $h$, fast
+mode.}\label{fig:scaling}
+\end{figure}

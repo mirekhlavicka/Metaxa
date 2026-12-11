@@ -1,0 +1,46 @@
+\section{Overview of the algorithm}\label{sec:overview}
+% Code: TetMesher.cs (class comment, BuildAsync)
+
+\begin{algorithm}[t]
+\caption{Overview of the mesher.}\label{alg:overview}
+\begin{algorithmic}[1]
+\Require box $\Bbox$, divisions $n_x,n_y,n_z$, expression tree $\Tree$ with leaves $g_1,\dots,g_m$
+\Ensure positively oriented tetrahedral mesh $\T$ of $\Dom$; boundary faces with surface ids
+\State build the BCC background mesh of $\Bbox$ \Comment{Section~\ref{sec:background}}
+\State evaluate all leaves at all vertices; prune tetrahedra that are outside with no relevant leaf nearby
+\For{$k = 1,\dots,m$} \Comment{Section~\ref{sec:cutting}}
+  \State reclassify tetrahedra; find the \emph{core} tetrahedra in which leaf $k$ is relevant
+  \State compute roots of $g_k$ on core edges; snap vertices or cut edges
+  \State split core tetrahedra by templates; bisect passive neighbours to stay conforming
+  \State repair tetrahedra lying flat on $\surf{k}$ (up to a fixed number of rounds)
+\EndFor
+\State classify every tetrahedron by $\Tree$, drop the outside ones \Comment{Section~\ref{sec:boundary}}
+\State assign surfaces to boundary faces, rebuild vertex surface sets
+\State project vertices onto their surfaces, curves and corners \Comment{Section~\ref{sec:projection}}
+\State smooth; flip rounds with edge collapse, each followed by smoothing \Comment{Section~\ref{sec:improvement}}
+\end{algorithmic}
+\end{algorithm}
+
+Algorithm~\ref{alg:overview} has three parts. The first (Section~\ref{sec:background}) builds a
+background mesh of the box from a body-centred cubic lattice, evaluates every leaf at every lattice
+vertex, and deletes the tetrahedra that lie outside the domain and away from any surface that matters.
+The second (Sections~\ref{sec:cutting} and~\ref{sec:boundary}) makes the mesh conform to the boundary.
+The leaves are processed one at a time; for leaf $k$, only the tetrahedra in which the three-valued
+classification of Section~\ref{sec:classify} says that $g_k$ can change the result are cut by
+$\surf{k}$. Lattice vertices close to $\surf{k}$ are snapped onto it, the remaining cut edges get new
+vertices, and the cut tetrahedra are split by templates. Every new vertex inherits the surfaces common
+to the ends of its edge plus $\surf{k}$, so a vertex on two or three surfaces is a vertex of a curve or a
+corner. After all leaves, every tetrahedron is either inside or outside, the outside ones are removed,
+and each boundary face gets the one surface its vertices share. The third part
+(Sections~\ref{sec:projection} and~\ref{sec:improvement}) moves every boundary vertex exactly onto its
+surface, curve or corner and then improves the mesh by smoothing, flips and edge collapses, re-projecting
+every boundary vertex it moves.
+
+The invariant that ties the parts together is the surface set $\sigma(v)$ of each vertex: the set of
+leaves and box faces on which $v$ lies. It is created by cutting, it decides which operations of the
+improvement are admissible, and, with the leaf functions, it tells the projection where a vertex
+belongs.
+
+% Invariant to state explicitly: every vertex v carries a set sigma(v) of surfaces (leaves and box
+% faces) on which it lies exactly (up to the root/projection tolerance). A new vertex on edge (a,b)
+% cut by leaf k gets sigma = (sigma(a) ∩ sigma(b)) ∪ {k}.

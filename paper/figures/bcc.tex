@@ -1,0 +1,50 @@
+% BCC background lattice: (a) octahedron between two neighbouring cell centres, split into 4 tetrahedra
+% around the centre-centre segment; (b) half octahedron at a box face, split into 2 tetrahedra.
+% Oblique projection; included by sections/background.tex.
+\begin{tikzpicture}[x={(1.6cm,0cm)}, y={(0.55cm,0.38cm)}, z={(0cm,1.6cm)},
+    cube/.style={gray!55, thin},
+    hidden/.style={gray!55, thin, dashed},
+    oct/.style={blue!70!black, thick},
+    octh/.style={blue!70!black, thick, dashed},
+    axis/.style={red!75!black, very thick},
+    dot/.style={circle, fill, inner sep=1.3pt}]
+  % ---------------------------------------------------------------- (a)
+  \begin{scope}
+    % two cells [0,1]^3 and [1,2]x[0,1]^2
+    \foreach \xa/\xb in {0/1,1/2}{
+      \draw[cube] (\xa,0,0)--(\xb,0,0)--(\xb,0,1)--(\xa,0,1)--cycle;
+      \draw[cube] (\xa,0,1)--(\xa,1,1)--(\xb,1,1)--(\xb,0,1);
+      \draw[cube] (\xb,0,0)--(\xb,1,0)--(\xb,1,1);
+      \draw[hidden] (\xa,0,0)--(\xa,1,0)--(\xb,1,0);
+      \draw[hidden] (\xa,1,0)--(\xa,1,1);
+    }
+    % common square x = 1
+    \fill[blue!10, opacity=0.7] (1,0,0)--(1,1,0)--(1,1,1)--(1,0,1)--cycle;
+    % octahedron edges
+    \foreach \p in {(1,0,0),(1,0,1)}{
+      \draw[oct] (0.5,0.5,0.5)--\p; \draw[oct] (1.5,0.5,0.5)--\p; }
+    \foreach \p in {(1,1,0),(1,1,1)}{
+      \draw[octh] (0.5,0.5,0.5)--\p; \draw[octh] (1.5,0.5,0.5)--\p; }
+    \draw[oct] (1,0,0)--(1,0,1); \draw[octh] (1,0,0)--(1,1,0)--(1,1,1)--(1,0,1);
+    \draw[axis] (0.5,0.5,0.5)--(1.5,0.5,0.5);
+    \node[dot, label={[font=\small]left:$c_1$}] at (0.5,0.5,0.5) {};
+    \node[dot, label={[font=\small]right:$c_2$}] at (1.5,0.5,0.5) {};
+    \node[font=\small] at (1,0,-0.32) {(a)};
+  \end{scope}
+  % ---------------------------------------------------------------- (b)
+  \begin{scope}[shift={(3.0,0,0)}]
+    \draw[cube] (0,0,0)--(1,0,0)--(1,0,1)--(0,0,1)--cycle;
+    \draw[cube] (0,0,1)--(0,1,1)--(1,1,1)--(1,0,1);
+    \draw[cube] (1,0,0)--(1,1,0)--(1,1,1);
+    \draw[hidden] (0,0,0)--(0,1,0)--(1,1,0);
+    \draw[hidden] (0,1,0)--(0,1,1);
+    % box face x = 1 (the boundary of the box)
+    \fill[orange!20, opacity=0.8] (1,0,0)--(1,1,0)--(1,1,1)--(1,0,1)--cycle;
+    \draw[oct] (1,0,0)--(1,0,1); \draw[oct] (1,1,0)--(1,1,1); \draw[oct] (1,0,0)--(1,1,0); \draw[oct] (1,0,1)--(1,1,1);
+    \draw[oct] (1,0,0)--(1,1,1);   % diagonal of the half octahedron
+    \foreach \p in {(1,0,0),(1,0,1),(1,1,0),(1,1,1)} \draw[oct] (0.5,0.5,0.5)--\p;
+    \node[dot, label={[font=\small]left:$c$}] at (0.5,0.5,0.5) {};
+    \node[font=\small, orange!60!black, anchor=west] at (1.08,1,1.05) {box face};
+    \node[font=\small] at (0.5,0,-0.32) {(b)};
+  \end{scope}
+\end{tikzpicture}

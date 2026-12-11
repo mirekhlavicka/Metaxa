@@ -1,0 +1,66 @@
+\section{Exact placement by Newton projection}\label{sec:projection}
+% Code: TetMesher.cs (Project, ProjectChord, NewtonStep, ForwardGradient, SurfaceValue),
+%       TetMesher.Quality.cs (PlaceAsync)
+
+\subsection{Projection onto one, two or three surfaces}
+
+Let $S=\{s_1,\dots,s_n\}$, $n\in\{1,2,3\}$, be the surfaces of a vertex (leaves or box faces) and
+$\mathbf{g}(\vx)=(g_{s_1}(\vx),\dots,g_{s_n}(\vx))^{\top}$. We seek a point near $\vx$ with
+$\mathbf{g}=\mathbf{0}$: a point of the surface ($n=1$), of the intersection curve of two surfaces
+($n=2$), or the corner where three surfaces meet ($n=3$). For $n<3$ the system is underdetermined, and we
+use the Newton iteration with the minimum-norm step,
+\begin{equation}\label{eq:newton}
+  \vx^{(i+1)} = \vx^{(i)} - J^{\top}\bigl(J J^{\top}\bigr)^{-1} \mathbf{g}\bigl(\vx^{(i)}\bigr),
+  \qquad J = \begin{bmatrix} \grad g_{s_1}(\vx^{(i)})^{\top}\\ \vdots\\ \grad g_{s_n}(\vx^{(i)})^{\top}\end{bmatrix},
+\end{equation}
+that is, Newton's method with the Moore--Penrose pseudoinverse of the $n\times3$
+Jacobian~\cite{BenIsrael1966}. The step $J^{\top}(JJ^{\top})^{-1}\mathbf{g}$ is the shortest vector $d$
+with $Jd=\mathbf{g}$: for one surface it is the step along the gradient,
+$d=g\,\grad g/|\grad g|^2$; for two surfaces it lies in the plane of the two gradients, normal to the
+curve; for three it is the ordinary Newton step. One formula therefore serves surfaces, curves and
+corners, and a vertex is projected onto whatever its surface set says it lies on. The same step for one
+and two surfaces is used by Netgen for its primitives~\cite{Schoberl1997}; here it is applied to
+arbitrary leaf functions and to corners as well.
+
+The gradients are forward differences with step $10^{-6}$ times the size of the box, so the method is in
+fact a quasi-Newton method; since the residual $\mathbf{g}$ is evaluated exactly, the limit is a point of
+the zero set regardless of the error in $J$. The iteration stops when all residuals are exactly zero or
+the step is shorter than $10^{-12}$ times the box size, and fails after 25 iterations, at a non-finite
+value, or when the gradients are nearly dependent: for two surfaces when $\det JJ^{\top}\le
+10^{-12}|\grad g_{s_1}|^2|\grad g_{s_2}|^2$ (an angle below about $10^{-6}$ radians between the surfaces),
+for three when $|\det J|\le 10^{-6}$ times the product of the gradient norms. A failed projection never
+moves a vertex. Box faces take part through their linear functions, so a vertex on a box edge is
+projected onto the line where a box face meets a leaf surface exactly as onto any other curve.
+
+\paragraph{Chord variant.}
+Smoothing projects several candidate positions of one vertex, each close to its current position, which
+lies on its surfaces already. There the Jacobian changes little, and it is computed once per vertex visit
+and reused for all candidates and all iterations (the chord method). Each step then costs one evaluation
+per surface instead of four; if the chord iteration does not converge within 12 steps, the full
+iteration~\eqref{eq:newton} is run from the candidate. This makes the projection of a candidate much cheaper than a full Newton
+iteration from scratch.
+
+\subsection{Initial placement}
+
+After the classification, vertices lie on their surfaces only approximately
+(Section~\ref{sec:surfacesets}). All boundary vertices are therefore projected, corners first, then
+curve vertices, then surface vertices, so that a curve vertex is placed between corners that are
+already in place; three such passes are made. A projection is accepted only if the vertex moves by less
+than $h/2$, no tetrahedron around it is inverted, and the worst mean ratio around it stays above $0.05$
+or keeps at least half of its previous value. A rejected vertex stays where it is and may be placed in a
+later pass, after its neighbours have moved. The test suite checks, for all test domains in both modes
+(Section~\ref{sec:results}), that in the final mesh every vertex lies on every surface of its set to
+within $10^{-9}$ (distance estimated by $|g|/|\grad g|$).
+
+\subsection{Exactness as an invariant}
+
+From now on, every change of the mesh keeps each vertex on all surfaces of its set. Smoothing accepts
+only positions returned by a successful projection onto the full surface set of the vertex
+(Section~\ref{sec:smoothing}); flips do not move vertices; an edge collapse $v\to w$ is allowed only
+when the surfaces of $v$ are a subset of those of $w$, and $w$ does not move
+(Section~\ref{sec:collapse}). Corners, which lie on three or more surfaces, are never moved after their
+placement. The mesh that leaves the mesher thus has its boundary vertices on the exact surfaces, its
+curve vertices on the exact intersection curves, and its corners at the exact corners, up to the
+tolerance of the Newton iteration---which is what Bagley et al.\ list as the missing property of their
+per-surface cutting~\cite[p.~168]{Bagley2016}, and what a later refinement or a higher-order (P2) element
+with midside nodes on the surfaces can build on.

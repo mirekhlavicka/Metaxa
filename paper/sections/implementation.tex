@@ -1,0 +1,64 @@
+\section{Implementation}\label{sec:implementation}
+% Code: Metaxa.Meshing (library), Metaxa.Web (Blazor WebAssembly viewer), Internal.cs (PairKey),
+% MeshSettings.cs (MeshProgress), Metaxa.Meshing.Tests (MeshTests, MeshChecks).
+
+The mesher is a C\# class library (.NET~11, about 3\,400 lines) whose only dependency is the NCalc
+parser. It has no user interface: its input is a settings record (the formula, the box, the numbers of
+cells, the switches of Table~\ref{tab:settings}) and its output a mesh object with positively oriented
+tetrahedra, outward-oriented boundary faces with their surface ids, the surface set of every vertex, the
+text of every surface, and statistics of the run.
+
+\begin{table}[t]
+\centering
+\caption{Parameters of the mesher and their default values.}\label{tab:settings}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+parameter & default & meaning \\
+\midrule
+\code{SnapFraction} $\alpha$ & 0.35 & snapping threshold, fraction of the edge length (Section~\ref{sec:snap})\\
+\code{RepairRounds} & 3 & rounds of repair of flat tetrahedra per leaf (Section~\ref{sec:repair})\\
+\code{SmoothingPasses} & 6 & passes of the initial smoothing (Section~\ref{sec:smoothing})\\
+\code{FlipRounds} & 3 & rounds of flips and collapses (Section~\ref{sec:flips})\\
+\code{ImproveBelow} & 0.6 & mean ratio below which a tetrahedron is improved\\
+\code{QualityMesh} & off & boundary triangles count in smoothing, flips and collapses\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Everything runs in one thread, because the main target is WebAssembly in a web browser, where threads
+are not generally available. The data are stored as structures of arrays indexed by integer ids
+(coordinates, surface sets, leaf values at the vertices; four vertex ids per tetrahedron), which keeps
+the memory compact and avoids allocation of small objects. Edges are keyed by a 64-bit integer made
+of the two vertex ids; the default hash of a 64-bit integer in .NET combines its two halves by exclusive
+or, which collides badly for such keys, so dictionaries use a multiplicative (Fibonacci) hash
+instead. Leaf functions are compiled to closures (Section~\ref{sec:compile}); on the four formulas
+of Table~\ref{tab:expressions} a compiled evaluation takes 9--69\,ns, 70--250 times less than NCalc's
+own evaluator.
+
+\begin{table}[t]
+\centering
+\caption{Time of one evaluation of a leaf function, compiled to closures and evaluated by NCalc
+(desktop, .NET~11, JIT).}\label{tab:expressions}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{tables/expressions}
+\end{table}
+
+The mesher reports its progress through an asynchronous callback with the name of the current phase and
+the fraction done; a cancellation token is checked at every report. In the browser, the callback yields
+to the user interface every 40\,ms, so that the page stays responsive and the build can be cancelled.
+
+The viewer is a Blazor WebAssembly application compiled ahead of time to WebAssembly with SIMD, which
+runs entirely in the browser; it renders with three.js, colours the boundary by surface or the
+tetrahedra by quality, and shows the interior by a clipping plane through the tetrahedra (as in
+Figure~\ref{fig:meshes}). A live demonstration is available at
+\url{https://mirekhlavicka.github.io/Metaxa/}. \todo{state code availability and licence: is the GitHub repository public, which licence?}
+
+The library is accompanied by a test suite that meshes 17 domains, each in both modes, and checks for every mesh:
+no inverted tetrahedra; every face in at most two tetrahedra, and boundary faces exactly those in one;
+a closed, consistently and outward oriented boundary (the volume by the divergence theorem equals the
+sum of the tetrahedron volumes); no unused vertices; every vertex lies on every surface in its surface
+set to within $10^{-9}$; the volume against its exact value where known; and floors on the quality
+(Section~\ref{sec:results}). It also checks determinism, cancellation and the domain tree of the
+parser.

@@ -1,0 +1,10 @@
+\begin{tabular}{@{}llrrr@{}}
+\toprule
+ & formula & compiled [ns] & NCalc [ns] & ratio\\
+\midrule
+sphere & \texttt{x*x+y*y+z*z - 0.81} & 15 & 2307 & 154 \\
+torus & \texttt{pow(sqrt(x*x+y*y)-0.6, 2) + z*z - 0.0625} & 14 & 3471 & 251 \\
+gyroid & \texttt{sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)} & 69 & 5442 & 79 \\
+cone & \texttt{sqrt(x*x+y*y) - 0.8*(0.8-z)} & 9 & 596 & 70 \\
+\bottomrule
+\end{tabular}

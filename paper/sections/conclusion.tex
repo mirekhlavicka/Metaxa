@@ -1,0 +1,35 @@
+\section{Conclusion}\label{sec:conclusion}
+
+We have described a volume-first tetrahedral mesher for domains given by Boolean combinations of
+inequalities. It keeps the expression tree and every leaf function for the whole run. A three-valued
+classification of a BCC lattice tells where each leaf can change the domain, and the lattice is cut leaf by
+leaf only there. Every vertex records its surfaces, so curves and corners appear as vertices with two or
+three surfaces, without feature detection and without input curves. A minimum-norm Newton projection puts
+them exactly onto the intersections of their surfaces, and keeps them there through smoothing, flips and
+edge collapses that move boundary, curve and corner vertices in three dimensions. On 17 test domains the
+meshes are valid, their vertices lie on their surfaces up to rounding, no dihedral angle is below
+$20^\circ$ or above $143^\circ$, and in quality mode the boundary triangles have smallest angles of about
+$33^\circ$ (median); a mesh of a hundred thousand tetrahedra takes a fraction of a second in one thread.
+
+\paragraph{Limitations.}
+The quality figures are measured, not guaranteed; unlike isosurface stuffing, lattice cleaving and
+Delaunay refinement, the method gives no bound on angles and no guarantee of the topology of the
+boundary. A leaf whose sign changes twice along one lattice edge, or a feature smaller than the lattice
+spacing, is not seen; parts thinner than a cell may be lost or merged. When $\min$, $\max$ or $\abs$ forms
+a whole side of an inequality, the parser splits it into separate leaves, so its edges are sharp;
+elsewhere in a formula (e.g.\ \verb|abs(x) + y < 1|) they stay inside one leaf, and the edges they make
+are rounded off like those of any single-function method. Faces at the boundary of a region where a leaf
+function is undefined belong to no surface, and their vertices stay fixed. Finally, the number of leaves is
+limited to 58 by the 64-bit surface sets, and all improvement is local, so the worst element of a mesh
+(here a mean ratio of about $0.5$) is set by the hardest configuration in the domain.
+
+\paragraph{Future work.}
+The mesh is uniform. The next step is local refinement driven by the nonlinearity of the leaf
+functions: a priori, by comparing a function at the centre of a background tetrahedron with its linear
+interpolation, or a posteriori, by projecting edge and triangle midpoints onto the exact surface or
+curve and measuring the distance. Because the leaf functions and the surface sets are kept, such
+midpoints can be placed exactly, which also gives second-order elements with midside nodes on the
+exact surfaces. For finite element computations we further plan vertex renumbering (reverse
+Cuthill--McKee), export to common mesh formats, graded meshes, and warnings for under-resolved thin
+parts. A conservative classification of the lattice by interval arithmetic~\cite{Duff1992,Keeter2020}
+would detect sign changes that the vertex values miss, at a higher cost.

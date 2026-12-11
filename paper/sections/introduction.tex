@@ -1,0 +1,86 @@
+\section{Introduction}\label{sec:intro}
+
+% Motivation: domains for FEM experiments are often easiest to describe by inequalities
+% (a ball minus a cylinder, the intersection of half-spaces, a gyroid slab, ...). CAD/B-rep
+% pipelines are heavy for that; implicit (level-set) meshers handle one function and lose
+% sharp edges where several functions meet.
+Many domains used in finite element experiments, in teaching and in quick parametric studies are most
+naturally written as inequalities: a ball minus a cylinder, a box cut by a few planes, a pipe tee as the
+union of two cylinders, a thin shell between two spheres, a slab of a triply periodic surface. Writing
+such a domain as a formula takes a line; building it in a CAD system and passing it through a
+boundary-representation mesher takes much longer, and changing a parameter means doing it again. A mesher
+that takes the inequalities themselves should produce a mesh fit for computation: tetrahedra of good
+shape, a boundary that follows the surfaces, and sharp edges and corners where the surfaces of the
+inequalities meet, since boundary conditions are often prescribed on one face and not on its neighbour.
+The last requirement is where most implicit meshers fall short.
+
+% State of the art in one paragraph each (details in Section~\ref{sec:related}); positioning per
+% notes/related-work.md:
+%  - single implicit function: marching cubes/tetrahedra, isosurface stuffing (BCC, warping,
+%    proven dihedral bounds) -> sharp edges are rounded
+%  - min/max (R-function, FRep, DistMesh) merging into one function -> features are creases,
+%    corners must be fixed by hand
+%  - Delaunay refinement (CGAL): several implicit functions as sign vectors, but the sharp curves
+%    of an implicit domain must be supplied by the user
+%  - Netgen CSG: keeps the tree, exact features, but fixed primitive library, boundary first,
+%    explicit feature search, 3D smoothing of interior points only
+%  - Bagley et al.: per-surface lattice cutting, curves emerge without input, but surface meshes,
+%    no Boolean domain, curve vertices not exact (their own stated disadvantage)
+Implicit surfaces of a single function are meshed by marching cubes and tetrahedra
+\cite{Lorensen1987,Doi1991} and, with guaranteed dihedral angles, by isosurface
+stuffing~\cite{Labelle2007}; edges where two such surfaces meet are rounded off. Combining
+several functions into one by $\min$/$\max$ or R-functions~\cite{Ricci1973,Pasko1995,Shapiro2007},
+as also done in DistMesh~\cite{Persson2004}, turns sharp edges into creases of a single function.
+Delaunay refinement~\cite{Jamin2015,Rineau2007} accepts several implicit functions, but the sharp
+curves of an implicit domain have to be supplied as input. Netgen's CSG module~\cite{Schoberl1997}
+keeps a tree of primitive solids and places edges and corners exactly, but it is restricted to a
+library of primitives and builds the mesh from the boundary inwards after an explicit search for
+the features. Bagley et al.~\cite{Bagley2016} showed that cutting a background mesh by one implicit
+surface at a time lets intersection curves appear without being supplied; their vertices on such
+curves, however, lie only on the intersection of two surface meshes, not on the curve itself.
+\todo{tighten after the related-work section is written}
+
+\paragraph{Main idea.}
+The domain is kept as what the user wrote: a tree whose inner nodes are \emph{and}/\emph{or}
+and whose leaves are single inequalities with arbitrary closed-form functions. Each leaf $g_k$
+defines its own surface $\surf{k}=\{g_k=0\}$. The mesher never merges the leaves into one function;
+it cuts a background lattice by the leaves one at a time and records, for every vertex, the set of
+surfaces it lies on. Sharp edges and corners of the domain are then not something that has to be
+detected or supplied: they are vertices lying on two or three surfaces. Because the leaf functions
+remain available, such vertices are placed exactly on their curves and corners and stay there
+during all later mesh improvement.
+
+\paragraph{Contributions.}
+\begin{enumerate}
+  \item A volume-first tetrahedral mesher for \emph{and}/\emph{or} trees of inequalities with
+        arbitrary closed-form leaf functions. Unlike CSG meshing from a library of primitives with
+        explicit feature search~\cite{Schoberl1997} and unlike Delaunay refinement with user-supplied
+        feature curves~\cite{Jamin2015}, intersection curves and corners arise during lattice cutting
+        as vertices whose recorded surface sets contain two or three leaves.
+  \item A three-valued classification of background tetrahedra by the tree that also returns the
+        leaves able to change the result, a per-element counterpart of region-wise CSG
+        reduction~\cite{Schoberl1997,Duff1992,Rossignac1989}. It prunes the lattice and restricts
+        cutting by each leaf to where that leaf bounds the domain, so surface parts inside a union
+        are never meshed (Section~\ref{sec:domain}).
+  \item An extension of per-surface lattice cutting~\cite{Bagley2016} with stuffing-style
+        snapping~\cite{Labelle2007} to a Boolean tree of leaves: snapping conditions that protect
+        earlier leaves, conforming templates with a global diagonal rule, and, through the surface
+        sets, \emph{exact} placement of curve and corner vertices by a minimum-norm Newton
+        projection~\cite{BenIsrael1966} (Sections~\ref{sec:cutting}--\ref{sec:projection}).
+  \item Mesh improvement by quality-guarded smoothing, edge removal, 2--3 and boundary flips and
+        edge collapse~\cite{Klingner2007,Shewchuk2002a,Misztal2009,Dey1999} in which surface, curve
+        and corner vertices move in three dimensions and are re-projected exactly; the surface sets
+        decide which operations are admissible (Section~\ref{sec:improvement}). To our knowledge,
+        previous methods keep boundary vertices fixed during volume improvement or constrain them
+        to a single implicit or polyhedral surface.
+  \item A single-threaded implementation that runs in a web browser, and an evaluation on
+        17 domains with measured (not guaranteed) dihedral-angle and boundary-angle
+        statistics (Section~\ref{sec:results}).
+\end{enumerate}
+
+\paragraph{Outline.}
+Section~\ref{sec:related} reviews related work. Section~\ref{sec:domain} defines the domain
+representation and its three-valued classification. Section~\ref{sec:overview} gives an overview of
+the algorithm, and Sections~\ref{sec:background}--\ref{sec:improvement} describe its steps.
+Section~\ref{sec:implementation} covers the implementation, Section~\ref{sec:results} the results,
+and Section~\ref{sec:conclusion} concludes.
