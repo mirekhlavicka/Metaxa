@@ -185,3 +185,23 @@ export function dispose() {
     renderer.domElement.remove();
     renderer = null;
 }
+
+// ---- query string (deep links like ?example=Torus, for sharing) ----
+
+/** Value of the query string parameter, or null when it is not present. */
+export function getQueryParam(name) {
+    return new URLSearchParams(window.location.search).get(name);
+}
+
+/**
+ * Sets a query string parameter without reloading the page and without adding a history entry.
+ * An empty or null value removes the parameter.
+ */
+export function setQueryParam(name, value) {
+    const params = new URLSearchParams(window.location.search);
+    if (value === null || value === undefined || value === "") params.delete(name);
+    else params.set(name, value);
+    // URLSearchParams writes spaces as "+"; a literal "+" is already escaped as %2B, so this is safe
+    const query = params.toString().replace(/\+/g, "%20");
+    window.history.replaceState(window.history.state, "", window.location.pathname + (query ? "?" + query : "") + window.location.hash);
+}

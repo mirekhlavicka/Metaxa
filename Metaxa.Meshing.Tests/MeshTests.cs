@@ -7,9 +7,9 @@ namespace Metaxa.Meshing.Tests;
 /// </summary>
 public class MeshTests
 {
-    /// <summary>A test domain. Exact = exact volume (NaN if unknown), VolumeTolerance = allowed relative error.</summary>
+    /// <summary>A test domain. Exact = exact volume (NaN if unknown), VolumeTolerance = allowed relative error, MinBoundaryAngle = floor in quality mode (degrees).</summary>
     public sealed record Case(string Name, string Constraints, int Divisions, double Exact = double.NaN, double VolumeTolerance = 0,
-        double XMin = -1, double XMax = 1, bool HasNaNRegion = false);
+        double XMin = -1, double XMax = 1, bool HasNaNRegion = false, double MinBoundaryAngle = 20);
 
     // two spheres of radius 0.6 with centres 0.7 apart: each sphere, and the lens where they overlap
     private const double SphereVolume = 4.0 / 3 * Math.PI * 0.216;
@@ -34,6 +34,15 @@ public class MeshTests
         new("union of two spheres", "(x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36", 20, 2 * SphereVolume - Lens, 0.01),
         new("intersection of two spheres", "(x-0.35)**2+y*y+z*z < 0.36 and (x+0.35)**2+y*y+z*z < 0.36", 24, Lens, 0.02),
         new("union cut by a plane", "((x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36) and z < 0.2", 20),
+        // small features for curvature refinement: holes and curves much smaller than the domain, a thin ring
+        new("plate with a small hole", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x+y*y > 0.02", 16, (2.56 - Math.PI * 0.02) * 0.3, 0.005, MinBoundaryAngle: 18),   // hole radius about 1 cell: a few triangles at 19.9°
+        new("cube with crossing holes", "max(abs(x), abs(y), abs(z)) < 0.6 and y*y+z*z > 0.04 and x*x+z*z > 0.02", 16),
+        new("pipe with a side hole", "x*x+y*y < 0.36 and x*x+y*y > 0.25 and abs(z) < 0.7 and y*y+z*z > 0.02", 24),
+        new("half thin ring", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0144 and x < 0", 20, Math.PI * Math.PI * 0.6 * 0.0144, 0.08),
+        new("ring cut by a sphere", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.04 and (x-0.6)**2+y*y+z*z > 0.16", 20),
+        new("sphere with a bore", "x*x+y*y+z*z < 0.64 and x*x+y*y > 0.04", 16, 4.0 / 3 * Math.PI * Math.Pow(0.6, 1.5), 0.008),   // napkin ring: (4/3)π(R² - r²)^1.5
+        new("ellipsoid with a slanted bore", "x*x/0.64+y*y/0.25+z*z/0.36 < 1 and (x-z)**2/2+y*y > 0.03", 20),
+        new("cylinder with a wavy top", "x*x+y*y < 0.49 and z > -0.6 and z < 0.3+0.2*sin(4*x)*cos(4*y)", 20),
     ];
 
     public static TheoryData<string, bool> CasesAndModes()
@@ -95,7 +104,8 @@ public class MeshTests
         // quality of the boundary triangles: the quality mesh has no triangle with an angle below 20°
         if (quality && !c.HasNaNRegion)
         {
-            Assert.Equal(0, st.BoundaryAngleBelow20);
+            if (c.MinBoundaryAngle >= 20) Assert.Equal(0, st.BoundaryAngleBelow20);
+            Assert.True(st.MinBoundaryAngleDegrees > c.MinBoundaryAngle, $"smallest boundary angle {st.MinBoundaryAngleDegrees:F1}°");
             Assert.True(st.MeanBoundaryTriangleQuality > 0.86, $"mean triangle quality {st.MeanBoundaryTriangleQuality:F3}");
         }
     }

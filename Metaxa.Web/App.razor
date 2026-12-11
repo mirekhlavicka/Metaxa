@@ -10,6 +10,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z M12 2v20 M3 7l9 5 9-5" /></svg>
             <span>Domain</span>
         </button>
+        <button class="rail-btn @RailActive(Tool.Refine)" @onclick="() => SelectTool(Tool.Refine)" aria-pressed="@(_panelOpen && _tool == Tool.Refine)" title="Curvature refinement">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18C6 8 18 8 21 18" /><circle cx="3" cy="18" r="1.6" /><circle cx="7.5" cy="11.6" r="1.6" /><circle cx="12" cy="10.5" r="1.6" /><circle cx="16.5" cy="11.6" r="1.6" /><circle cx="21" cy="18" r="1.6" /></svg>
+            <span>Refine</span>
+        </button>
         <button class="rail-btn @RailActive(Tool.View)" @onclick="() => SelectTool(Tool.View)" aria-pressed="@(_panelOpen && _tool == Tool.View)" title="View and mesh statistics">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>View</span>
@@ -120,6 +124,88 @@
             </div>
         </div>
 
+        <div class="panel-body" hidden="@(_tool != Tool.Refine)">
+            <p class="hint">Refines a built mesh where its boundary does not follow curved surfaces and curves closely enough:
+                the midpoint of every boundary edge is projected onto the exact surface, and edges whose deviation δ is above
+                the tolerance × their length L are split. Run it again to refine further.</p>
+            @if (_mesh is null)
+            {
+                <p class="hint">Build a mesh first.</p>
+            }
+            else
+            {
+                <details class="sec" open>
+                    <summary>Settings</summary>
+                    <div class="sec-body">
+                        <div class="row2">
+                            <label title="Largest allowed chord deviation as a fraction of the edge length">
+                                Tolerance δ/L
+                                <input type="number" inputmode="decimal" min="0.001" max="0.49" step="0.005" value="@_refTolerance.ToString(CultureInfo.InvariantCulture)"
+                                       @onchange="e => { if (ParseDouble(e.Value) is double d) _refTolerance = d; _deviation = null; }" />
+                            </label>
+                            <label title="Each round measures again and halves the edges that are still too coarse">
+                                Rounds
+                                <input type="number" inputmode="numeric" min="1" max="6" step="1" value="@_refRounds"
+                                       @onchange="e => { if (int.TryParse(e.Value as string, out int n)) _refRounds = n; }" />
+                            </label>
+                        </div>
+                        <label title="Edges shorter than this (in cells) are not split: it stops the refinement at a cone apex or a rounded crease">
+                            Smallest edge (cells)
+                            <input type="number" inputmode="decimal" min="0.05" max="1" step="0.05" value="@_refMinEdge.ToString(CultureInfo.InvariantCulture)"
+                                   @onchange="e => { if (ParseDouble(e.Value) is double d) _refMinEdge = d; _deviation = null; }" />
+                        </label>
+                        <p class="hint">δ/L = @_refTolerance.ToString(CultureInfo.InvariantCulture): the surface normal turns about @(ToleranceAngle)° along one edge.
+                            Smaller tolerance = more vertices.</p>
+                    </div>
+                </details>
+
+                <details class="sec" open>
+                    <summary>Current mesh</summary>
+                    <div class="sec-body">
+                        @if (_deviation is not null)
+                        {
+                            <table class="stats">
+                                <tr><td>Worst δ/L on surfaces</td><td>@Fmt3(_deviation.MaxSurface)</td></tr>
+                                <tr><td>Worst δ/L on curves</td><td>@Fmt3(_deviation.MaxCurve)</td></tr>
+                                <tr><td>Edges above the tolerance</td><td>@_deviation.EdgesAboveTolerance.ToString("N0") of @_deviation.EdgesMeasured.ToString("N0")</td></tr>
+                            </table>
+                        }
+                        else if (_mesh.Statistics.MaxSurfaceDeviation is not null)
+                        {
+                            <table class="stats">
+                                <tr><td>Worst δ/L on surfaces</td><td>@Fmt3(_mesh.Statistics.MaxSurfaceDeviation)</td></tr>
+                                <tr><td>Worst δ/L on curves</td><td>@Fmt3(_mesh.Statistics.MaxCurveDeviation)</td></tr>
+                            </table>
+                        }
+                        <button @onclick="CheckDeviationAsync" disabled="@_building" title="Measure the deviation of the boundary edges (does not change the mesh)">Check the deviation</button>
+                        @if (_refineInfo is not null)
+                        {
+                            <p class="hint">@_refineInfo</p>
+                        }
+                    </div>
+                </details>
+
+                <div class="panel-foot">
+                    @if (_building)
+                    {
+                        <button class="primary" @onclick="Cancel">Cancel</button>
+                    }
+                    else
+                    {
+                        <button class="primary" @onclick="RefineMeshAsync">Refine the mesh</button>
+                        @if (_unrefined is not null)
+                        {
+                            <button @onclick="UndoRefineAsync">Back to the unrefined mesh</button>
+                        }
+                    }
+                    @if (_error is not null)
+                    {
+                        <div class="msg error">@_error</div>
+                    }
+                </div>
+            }
+        </div>
+
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             @if (_mesh is null)
             {
@@ -215,6 +301,11 @@
                             <tr><td>Pruned / snapped / cut points / repairs</td><td>@st.PrunedTetrahedra / @st.Snapped / @st.CutPoints / @st.RepairSplits</td></tr>
                             <tr><td>Flips 2-3 / 3-2 / edge removals / boundary / collapses</td><td>@st.Flips23 / @st.Flips32 / @st.EdgeRemovals / @st.BoundaryFlips / @st.Collapses</td></tr>
                             <tr><td>Time</td><td>@((st.Milliseconds / 1000).ToString("F2")) s</td></tr>
+                            @if (st.RefineRounds > 0)
+                            {
+                                <tr><td>Refinement: splits / rounds / time</td><td>@st.RefineSplits.ToString("N0") / @st.RefineRounds / @((st.RefineMilliseconds / 1000).ToString("F2")) s</td></tr>
+                                <tr><td>Worst δ/L surfaces / curves</td><td>@Fmt3(st.MaxSurfaceDeviation) / @Fmt3(st.MaxCurveDeviation)</td></tr>
+                            }
                         </table>
                     </div>
                 </details>
@@ -234,7 +325,7 @@
                     <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
                 </div>
             }
-            else if (_error is not null && !(_panelOpen && _tool == Tool.Domain))
+            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine))
             {
                 <div class="status-card error">@_error</div>
             }
@@ -272,6 +363,14 @@
         new("Gyroid (heavy)", "abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4", 32),
         new("Cube with sharp edges (max, abs)", "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5", 20),
         new("Sphere cut by a curved surface, with a rod", "(\n    x**2 + y**2 + z**2 < 1 &&\n    x + y < z**2\n) ||\n(\n    x**2 + z**2 < 0.25\n)", 24),
+        new("Plate with a small hole (refine)", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x + y*y > 0.02", 16),
+        new("Cube with two small crossing holes (refine)", "max(abs(x), abs(y), abs(z)) < 0.6 and y*y + z*z > 0.04 and x*x + z*z > 0.02", 16),
+        new("Pipe with a small side hole (refine)", "x*x + y*y < 0.36 and x*x + y*y > 0.25 and abs(z) < 0.7 and y*y + z*z > 0.02", 24),
+        new("Half of a thin ring (refine)", "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.0144 && x < 0", 20),
+        new("Ring cut by a sphere (refine)", "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.04 and (x - 0.6)**2 + y*y + z*z > 0.16", 20),
+        new("Sphere with a narrow bore (refine)", "x*x + y*y + z*z < 0.64 and x*x + y*y > 0.04", 16),
+        new("Ellipsoid with a slanted bore (refine)", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03", 20),
+        new("Cylinder with a wavy top (refine)", "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)", 20),
         new("Whole box", "", 8),
     ];
 
@@ -316,6 +415,15 @@
             await _scene.InvokeVoidAsync("init", _host);
             _narrow = await _scene.InvokeAsync<bool>("isNarrow");
             if (_narrow) _panelOpen = false;     // phones: start with the view
+
+            // ?example=<name> (a shared link): start with that example
+            var name = await _scene.InvokeAsync<string?>("getQueryParam", "example");
+            if (!string.IsNullOrWhiteSpace(name))
+            {
+                var ex = Examples.FirstOrDefault(x => string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (ex is not null) UseExample(ex);
+                await SetExampleInUrlAsync(ex?.Name ?? "");     // its exact name, or nothing for an unknown one
+            }
         }
         catch (JSException ex)
         {
@@ -330,13 +438,13 @@
     // ------------------------------------------------------------------ panel and tools
 
     /// <summary>The tools on the rail; each has a panel. Refinement and FEM will be added here.</summary>
-    private enum Tool { Domain, View }
+    private enum Tool { Domain, Refine, View }
 
     private Tool _tool = Tool.Domain;
     private bool _panelOpen = true;
     private bool _narrow;              // phone-sized screen: the panel is a bottom sheet over the view
 
-    private string ToolTitle => _tool switch { Tool.Domain => "Domain", _ => "View" };
+    private string ToolTitle => _tool switch { Tool.Domain => "Domain", Tool.Refine => "Curvature refinement", _ => "View" };
 
     private string RailActive(Tool tool) => _panelOpen && _tool == tool ? "active" : "";
 
@@ -430,11 +538,17 @@
         }
     }
 
-    private void OnExampleChanged(ChangeEventArgs e)
+    private async Task OnExampleChanged(ChangeEventArgs e)
     {
-        _exampleName = (string)e.Value!;
-        var ex = Examples.FirstOrDefault(x => x.Name == _exampleName);
+        var ex = Examples.FirstOrDefault(x => x.Name == (string)e.Value!);
         if (ex is null) return;
+        UseExample(ex);
+        await SetExampleInUrlAsync(ex.Name);     // the address can be shared: ?example=Torus
+    }
+
+    private void UseExample(Example ex)
+    {
+        _exampleName = ex.Name;
         _constraints = ex.Constraints;
         _x0 = _y0 = _z0 = -ex.Half;
         _x1 = _y1 = _z1 = ex.Half;
@@ -443,11 +557,27 @@
         _error = null;
     }
 
-    private void OnConstraintsEdited()
+    private async Task OnConstraintsEdited()
     {
         ClearFieldError(SettingsField.Constraints);
-        var ex = Examples.FirstOrDefault(x => x.Constraints == _constraints);
-        _exampleName = ex?.Name ?? "";
+        var name = Examples.FirstOrDefault(x => x.Constraints == _constraints)?.Name ?? "";
+        if (name == _exampleName) return;               // runs on every keystroke
+        _exampleName = name;
+        await SetExampleInUrlAsync(name);               // own text: no example in the address
+    }
+
+    /// <summary>Puts the example's name in the address bar (no reload, no history entry); empty removes it.</summary>
+    private async Task SetExampleInUrlAsync(string name)
+    {
+        if (_scene is null) return;
+        try
+        {
+            await _scene.InvokeVoidAsync("setQueryParam", "example", name);
+        }
+        catch (JSException)
+        {
+            // only the address bar: nothing to do
+        }
     }
 
     private void ClearFieldError(SettingsField field)
@@ -483,7 +613,21 @@
             return;
         }
 
+        await RunAsync(async (progress, ct) =>
+        {
+            var mesh = await TetMesher.BuildAsync(settings, progress, ct);
+            _unrefined = null;
+            _deviation = null;
+            _refineInfo = null;
+            await ShowMeshAsync(mesh);
+        });
+    }
+
+    /// <summary>Runs a meshing job (build, check or refinement) with progress over the view and Cancel; errors go to the panel.</summary>
+    private async Task RunAsync(Func<MeshProgress, CancellationToken, Task> work)
+    {
         _building = true;
+        _error = null;
         _phase = "Starting";
         _fraction = 0;
         _cts = new CancellationTokenSource();
@@ -504,21 +648,7 @@
 
         try
         {
-            var mesh = await TetMesher.BuildAsync(settings, progress, ct);
-            _phase = "Preparing the view";
-            StateHasChanged();
-            await Task.Delay(1);
-
-            bool newBox = _built is null || _built.XMin != settings.XMin || _built.XMax != settings.XMax || _built.YMin != settings.YMin
-                          || _built.YMax != settings.YMax || _built.ZMin != settings.ZMin || _built.ZMax != settings.ZMax;
-            _mesh = mesh;
-            _view = new MeshView(mesh);
-            _built = settings;
-            _faceCounts = new int[64];
-            foreach (int s in mesh.FaceSurface) if (s >= 0) _faceCounts[s]++;
-
-            await _scene.InvokeVoidAsync("setBox", new[] { settings.XMin, settings.XMax, settings.YMin, settings.YMax, settings.ZMin, settings.ZMax }, newBox);
-            await DrawAsync();
+            await work(progress, ct);
         }
         catch (FormatException ex)
         {
@@ -547,6 +677,90 @@
             _cts = null;
         }
     }
+
+    /// <summary>Shows a new mesh; the camera is aimed again only when the box changed.</summary>
+    private async Task ShowMeshAsync(TetMesh mesh)
+    {
+        _phase = "Preparing the view";
+        StateHasChanged();
+        await Task.Delay(1);
+
+        var settings = mesh.Settings;
+        bool newBox = _built is null || _built.XMin != settings.XMin || _built.XMax != settings.XMax || _built.YMin != settings.YMin
+                      || _built.YMax != settings.YMax || _built.ZMin != settings.ZMin || _built.ZMax != settings.ZMax;
+        _mesh = mesh;
+        _view = new MeshView(mesh);
+        _built = settings;
+        _faceCounts = new int[64];
+        foreach (int s in mesh.FaceSurface) if (s >= 0) _faceCounts[s]++;
+
+        try
+        {
+            await _scene!.InvokeVoidAsync("setBox", new[] { settings.XMin, settings.XMax, settings.YMin, settings.YMax, settings.ZMin, settings.ZMax }, newBox);
+        }
+        catch (JSException ex)
+        {
+            _error = $"Drawing failed: {ex.Message}";
+            return;
+        }
+        await DrawAsync();
+    }
+
+    // ------------------------------------------------------------------ curvature refinement
+
+    private double _refTolerance = 0.03;
+    private int _refRounds = 2;
+    private double _refMinEdge = 0.25;
+    private TetMesh? _unrefined;              // the mesh before the first refinement ("back")
+    private DeviationReport? _deviation;      // the last check of the current mesh
+    private string? _refineInfo;              // what the last refinement did
+
+    private RefineSettings CurrentRefine => new() { Tolerance = _refTolerance, Rounds = _refRounds, MinEdgeFraction = _refMinEdge };
+
+    /// <summary>The tolerance as the angle the surface normal turns along one edge (about 8·δ/L).</summary>
+    private string ToleranceAngle => (8 * _refTolerance * 180 / Math.PI).ToString("F0", CultureInfo.InvariantCulture);
+
+    private async Task CheckDeviationAsync()
+    {
+        if (_mesh is null || _building) return;
+        var mesh = _mesh;
+        await RunAsync(async (progress, ct) => { _deviation = await TetMesher.MeasureDeviationAsync(mesh, CurrentRefine, progress, ct); });
+    }
+
+    private async Task RefineMeshAsync()
+    {
+        if (_mesh is null || _building || _scene is null) return;
+        var before = _mesh;
+        if (_narrow) _panelOpen = false;
+        await RunAsync(async (progress, ct) =>
+        {
+            var refined = await TetMesher.RefineAsync(before, CurrentRefine, progress, ct);
+            _unrefined ??= before;
+            _deviation = null;
+            int splits = refined.Statistics.RefineSplits - before.Statistics.RefineSplits;
+            _refineInfo = splits == 0
+                ? "Nothing to refine: every boundary edge is within the tolerance (or at the smallest edge)."
+                : $"{splits:N0} edges split: {before.VertexCount:N0} → {refined.VertexCount:N0} vertices, "
+                  + $"{((refined.Statistics.RefineMilliseconds - before.Statistics.RefineMilliseconds) / 1000).ToString("F2", CultureInfo.InvariantCulture)} s.";
+            await ShowMeshAsync(refined);
+        });
+        if (_narrow && _error is not null) { _tool = Tool.Refine; _panelOpen = true; }
+    }
+
+    private async Task UndoRefineAsync()
+    {
+        if (_unrefined is null || _building || _scene is null) return;
+        var mesh = _unrefined;
+        await RunAsync(async (_, _) =>
+        {
+            _unrefined = null;
+            _deviation = null;
+            _refineInfo = null;
+            await ShowMeshAsync(mesh);
+        });
+    }
+
+    private static string Fmt3(double? v) => v is double d ? d.ToString("F3", CultureInfo.InvariantCulture) : "–";
 
     private void Cancel() => _cts?.Cancel();
 

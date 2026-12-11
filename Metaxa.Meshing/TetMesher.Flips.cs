@@ -37,20 +37,12 @@ public static partial class TetMesher
             {
                 int nv = x.Length;
                 int nt = _tets.Length / 4;
-                _ft = new GrowList<int>(_tets.Length + 1024);
-                _alive = new GrowList<bool>(nt + 256);
-                _q = new GrowList<double>(nt + 256);
-                _around = new List<int>[nv];
-                for (int v = 0; v < nv; v++) _around[v] = new List<int>(24);
+                InitDynamic();
 
                 var queue = new List<int>();
                 for (int t = 0; t < nt; t++)
-                {
-                    AddFlipTet(_tets[t * 4], _tets[t * 4 + 1], _tets[t * 4 + 2], _tets[t * 4 + 3], orient: false);
-                }
-                for (int t = 0; t < nt; t++)
                     if (Badness(t) < 1) queue.Add(t);
-                if (queue.Count == 0) return null;
+                if (queue.Count == 0) { ReleaseDynamic(); return null; }
                 var badness = new Dictionary<int, double>(queue.Count);
                 foreach (int t in queue) badness[t] = Badness(t);
                 queue.Sort((p, r) => badness[p].CompareTo(badness[r]));
@@ -76,17 +68,40 @@ public static partial class TetMesher
                         if (_alive.Items[n] && Badness(n) < 1) queue.Add(n);
                     }
                 }
-                if (done == 0) return null;
+                if (done == 0) { ReleaseDynamic(); return null; }
+                CompactDynamic();
+                return touched;
+            }
 
-                // compact
+            /// <summary>The editable mesh (_ft, _alive, _q, _around) from _tets.</summary>
+            private void InitDynamic()
+            {
+                int nv = x.Length;
+                int nt = _tets.Length / 4;
+                _ft = new GrowList<int>(_tets.Length + 1024);
+                _alive = new GrowList<bool>(nt + 256);
+                _q = new GrowList<double>(nt + 256);
+                _around = new List<int>[nv];
+                for (int v = 0; v < nv; v++) _around[v] = new List<int>(24);
+                for (int t = 0; t < nt; t++)
+                    AddFlipTet(_tets[t * 4], _tets[t * 4 + 1], _tets[t * 4 + 2], _tets[t * 4 + 3], orient: false);
+            }
+
+            /// <summary>The living tetrahedra of the editable mesh back into _tets.</summary>
+            private void CompactDynamic()
+            {
                 var result = new GrowList<int>(_ft.Count);
                 for (int t = 0; t < _alive.Count; t++)
                     if (_alive.Items[t])
                         for (int c = 0; c < 4; c++) result.Add(_ft.Items[t * 4 + c]);
                 _tets = result.ToArray();
+                ReleaseDynamic();
+            }
+
+            private void ReleaseDynamic()
+            {
                 _around = [];
                 _ft = new();
-                return touched;
             }
 
             private int AddFlipTet(int a, int bb, int c, int d, bool orient)
@@ -129,7 +144,7 @@ public static partial class TetMesher
             private double Badness(int t)
             {
                 double q = _q.Items[t] / FlipBelow;
-                if (!b._s.QualityMesh) return q;
+                if (!TriangleAware) return q;
                 for (int f = 0; f < 4; f++)
                 {
                     int a = _ft.Items[t * 4 + (f + 1) % 4], bb = _ft.Items[t * 4 + (f + 2) % 4], c = _ft.Items[t * 4 + (f + 3) % 4];
@@ -188,7 +203,7 @@ public static partial class TetMesher
                     int from = v[EdgeA[e % 6]], to = v[EdgeB[e % 6]];
                     if (e >= 6) (from, to) = (to, from);
                     double g = CollapseGain(from, to);
-                    if (g > bestGain && LinkCondition(from, to)) { bestGain = g; bestKind = 4; bestA = from; bestB = to; }
+                    if (g > bestGain && LinkCondition(from, to) && (_refine is null || CollapseKeepsChords(from, to))) { bestGain = g; bestKind = 4; bestA = from; bestB = to; }
                 }
 
                 if (bestKind == 1)
@@ -257,7 +272,7 @@ public static partial class TetMesher
                     worst = Math.Min(worst, q);
                 }
 
-                bool quality = b._s.QualityMesh;
+                bool quality = TriangleAware;
                 if (quality && flags[v] != 0)
                 {
                     // old boundary triangles of v, including those that disappear (they contain w)
@@ -426,7 +441,7 @@ public static partial class TetMesher
             /// feature edges are never flipped) and the edge v0-vk does not exist yet. Returns the gain (new worst quality
             /// minus old worst), or -1 if not possible; with <paramref name="apply"/> it is done.
             /// </summary>
-            private double BoundaryFlip(int p, int q, bool apply)
+            private double BoundaryFlip(int p, int q, bool apply, bool forAngles = false)
             {
                 Span<int> ring = stackalloc int[MaxRing];
                 Span<int> ringTets = stackalloc int[MaxRing];
@@ -453,13 +468,30 @@ public static partial class TetMesher
                 double old = 1;
                 for (int i = 0; i < m - 1; i++) old = Math.Min(old, _q.Items[ringTets[i]]);
                 double worst = m >= 3 ? BestTriangulation(p, q, ring[..m], sigma, null) : 1;
-                if (b._s.QualityMesh)
+                double gain;
+                if (forAngles)
                 {
-                    old = Math.Min(old, Math.Min(TQ(p, q, v0), TQ(p, q, vk)));
-                    worst = Math.Min(worst, Math.Min(TQ(p, v0, vk), TQ(q, vk, v0)));
+                    // for the smallest angle of the two boundary triangles; the tetrahedra must not get worse (or stay good)
+                    if (m < 3) return -1;                       // no flat caps removed here
+                    double oldAngle = Math.Min(MinAngle(p, q, v0), MinAngle(p, q, vk));
+                    double newAngle = Math.Min(MinAngle(p, v0, vk), MinAngle(q, vk, v0));
+                    if (!(newAngle > oldAngle + AngleFlipGain)) return -1;
+                    if (!(worst > 0) || worst < Math.Min(old, FlipBelow)) return -1;
+                    gain = newAngle - oldAngle;
                 }
-                if (!(worst > 0)) return -1;
-                if (!apply) return worst - old;
+                else
+                {
+                    if (TriangleAware)
+                    {
+                        old = Math.Min(old, Math.Min(TQ(p, q, v0), TQ(p, q, vk)));
+                        worst = Math.Min(worst, Math.Min(TQ(p, v0, vk), TQ(q, vk, v0)));
+                    }
+                    if (!(worst > 0)) return -1;
+                    gain = worst - old;
+                }
+                // during refinement the new boundary edge v0-vk must stay within the tolerance
+                if (_refine is not null && !ChordOk(v0, vk, flags[p] & flags[q] & flags[v0] & flags[vk])) return -1;
+                if (!apply) return gain;
 
                 var triangles = new List<(int, int, int)>();
                 if (m >= 3) BestTriangulation(p, q, ring[..m], sigma, triangles);
@@ -470,8 +502,14 @@ public static partial class TetMesher
                     else { AddFlipTet(bb, a, c, q, false); AddFlipTet(a, bb, c, p, false); }
                 }
                 BoundaryChanged = true;
-                return worst - old;
+                return gain;
             }
+
+            /// <summary>An angle flip must raise the smallest angle of the two boundary triangles at least this much (radians, 1°).</summary>
+            private const double AngleFlipGain = Math.PI / 180;
+
+            private double MinAngle(int a, int bb, int c)
+                => Geometry.TriangleMinAngle(x[a], y[a], z[a], x[bb], y[bb], z[bb], x[c], y[c], z[c]);
 
             /// <summary>
             /// The open fan around boundary edge p-q: vertices ring[0..m-1] in order, tetrahedra ringTets[i] =

@@ -134,6 +134,7 @@ public static partial class TetMesher
                 FaceSurface = faceSurface,
                 SurfaceLabels = labels,
                 Statistics = stats,
+                Settings = _s,
             };
         }
 

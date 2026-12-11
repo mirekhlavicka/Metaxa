@@ -33,6 +33,9 @@ public sealed class TetMesh
 
     public required MeshStatistics Statistics { get; init; }
 
+    /// <summary>The settings the mesh was built with (the refinement needs the inequalities and the box).</summary>
+    public required MeshSettings Settings { get; init; }
+
     public int VertexCount => X.Length;
     public int TetrahedronCount => Tetrahedra.Length / 4;
     public int BoundaryFaceCount => FaceSurface.Length;
@@ -86,5 +89,18 @@ public sealed record MeshStatistics
 
     /// <summary>Background tetrahedra deleted before cutting (outside, no surface near them).</summary>
     public int PrunedTetrahedra { get; init; }
+
+    /// <summary>
+    /// Worst chord deviation δ/L of the boundary edges (distance of the edge midpoint from the exact surface divided by the
+    /// edge length), on one surface and on curves where two surfaces meet. Measured by the refinement only (it costs about as
+    /// much as a smoothing pass); null otherwise. See <see cref="TetMesher.MeasureDeviationAsync"/>.
+    /// </summary>
+    public double? MaxSurfaceDeviation { get; init; }
+    public double? MaxCurveDeviation { get; init; }
+
+    /// <summary>Curvature refinement (<see cref="TetMesher.RefineAsync"/>): edges split, rounds done, time; 0 when not refined.</summary>
+    public int RefineSplits { get; init; }
+    public int RefineRounds { get; init; }
+    public double RefineMilliseconds { get; init; }
     public double Milliseconds { get; init; }
 }

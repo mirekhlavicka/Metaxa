@@ -34,6 +34,9 @@ public static partial class TetMesher
             /// <summary>Exact placement is kept if the worst tetrahedron stays above this, or keeps half its quality.</summary>
             private const double PlacementMinQuality = 0.05;
 
+            /// <summary>Boundary triangles count in smoothing and flips: with QualityMesh, and always during curvature refinement.</summary>
+            private bool TriangleAware => b._s.QualityMesh || _refine is not null;
+
             private int[] _tets = tets;
             private Adjacency _tetsOf;
             private Adjacency _neighbours;
@@ -64,7 +67,7 @@ public static partial class TetMesher
             {
                 _tetsOf = Adjacency.VertexTets(_tets, x.Length);
                 _neighbours = Adjacency.VertexNeighbours(_tets, _tetsOf, x.Length);
-                if (b._s.QualityMesh) BuildBoundaryTriangles();
+                if (TriangleAware) BuildBoundaryTriangles();
             }
 
             // ------------------------------------------------------------------ a) exact placement
@@ -143,9 +146,19 @@ public static partial class TetMesher
                         }
                         if (m == 0 || (n == 2 && m < 2)) continue;
                         ax /= m; ay /= m; az /= m;
-                        if (Math.Abs(ax - x[v]) + Math.Abs(ay - y[v]) + Math.Abs(az - z[v]) < negligible) continue;
 
-                        bool quality = b._s.QualityMesh;
+                        // after a refinement the edges are no longer about one cell: the limits follow the shortest edge at v
+                        double moveLimit = maxMove, tiny = negligible;
+                        if (_refine is not null)
+                        {
+                            double shortest = double.PositiveInfinity;
+                            foreach (int w in _neighbours.Of(v)) shortest = Math.Min(shortest, Length(v, w));
+                            moveLimit = Math.Min(maxMove, 0.5 * shortest);
+                            tiny = Math.Min(negligible, 1e-4 * shortest);
+                        }
+                        if (Math.Abs(ax - x[v]) + Math.Abs(ay - y[v]) + Math.Abs(az - z[v]) < tiny) continue;
+
+                        bool quality = TriangleAware;
                         double before = quality ? WorstWithBoundary(v, x[v], y[v], z[v], -2) : Worst(v, x[v], y[v], z[v], -2);
                         int count = SurfacesOf(f, surfaces);
                         bool chord = count > 0 && b.SurfaceGradients(surfaces.AsSpan(0, count), x[v], y[v], z[v], jac);
@@ -178,7 +191,7 @@ public static partial class TetMesher
                                     if (!(chord
                                         ? b.ProjectChord(surfaces.AsSpan(0, count), jac, ref px, ref py, ref pz)
                                         : b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz))) continue;
-                                    if (Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) > maxMove) continue;
+                                    if (Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) > moveLimit) continue;
                                 }
                                 double after;
                                 if (meanMode)
@@ -187,7 +200,11 @@ public static partial class TetMesher
                                     after = TriangleMean(v, px, py, pz);
                                 }
                                 else after = quality ? WorstWithBoundary(v, px, py, pz, bestQ) : Worst(v, px, py, pz, bestQ);
-                                if (after > bestQ) { bestQ = after; bx = px; by = py; bz = pz; found = true; }
+                                // during refinement a curve vertex must keep its curve edges within the tolerance
+                                if (after > bestQ && (_refine is null || n != 2 || CurveChordOk(v, f, px, py, pz)))
+                                {
+                                    bestQ = after; bx = px; by = py; bz = pz; found = true;
+                                }
                             }
                         }
                         if (found)
