@@ -1,0 +1,42 @@
+namespace Metaxa.Web.Services;
+
+/// <summary>A domain example: its constraints, the divisions of the cube [-Half, Half]³.</summary>
+public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1);
+
+/// <summary>The examples offered in the Domain panel (and by name in the address: ?example=Torus).</summary>
+public static class Examples
+{
+    public static readonly Example[] All =
+    [
+        new("Sphere", "x*x + y*y + z*z < 0.8", 16),
+        new("Cylinder with flat ends", "x*x + y*y < 0.6 and abs(z) < 0.7", 20),
+        new("Cube with a spherical hole", "x*x + y*y + z*z > 0.45", 16),
+        new("Torus", "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.06", 24),
+        new("Two spheres (union)", "(x - 0.35)**2 + y*y + z*z < 0.36 or (x + 0.35)**2 + y*y + z*z < 0.36", 20),
+        new("Sphere cut by two planes", "x*x + y*y + z*z < 0.8 and z < 0.3 and x < 0.4", 20),
+        new("Cone", "sqrt(x*x + y*y) < 0.7*(0.8 - z) and z > -0.6", 24),
+        new("Hollow sphere", "x*x + y*y + z*z < 0.81 and x*x + y*y + z*z > 0.49", 24),
+        new("Pipe tee", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24),
+        new("Bracket with a hole", "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7", 24),
+        new("Gyroid (heavy)", "abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4", 32),
+        new("Cube with sharp edges (max, abs)", "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5", 20),
+        new("Sphere cut by a curved surface, with a rod", "(\n    x**2 + y**2 + z**2 < 1 &&\n    x + y < z**2\n) ||\n(\n    x**2 + z**2 < 0.25\n)", 24),
+        new("Plate with a small hole (refine)", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x + y*y > 0.02", 16),
+        new("Cube with two small crossing holes (refine)", "max(abs(x), abs(y), abs(z)) < 0.6 and y*y + z*z > 0.04 and x*x + z*z > 0.02", 16),
+        new("Pipe with a small side hole (refine)", "x*x + y*y < 0.36 and x*x + y*y > 0.25 and abs(z) < 0.7 and y*y + z*z > 0.02", 24),
+        new("Half of a thin ring (refine)", "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.0144 && x < 0", 20),
+        new("Ring cut by a sphere (refine)", "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.04 and (x - 0.6)**2 + y*y + z*z > 0.16", 20),
+        new("Sphere with a narrow bore (refine)", "x*x + y*y + z*z < 0.64 and x*x + y*y > 0.04", 16),
+        new("Ellipsoid with a slanted bore (refine)", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03", 20),
+        new("Cylinder with a wavy top (refine)", "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)", 20),
+        new("Whole box", "", 8),
+    ];
+
+    /// <summary>The example of this name (case-insensitive), or null.</summary>
+    public static Example? ByName(string? name)
+        => string.IsNullOrWhiteSpace(name) ? null
+         : All.FirstOrDefault(x => string.Equals(x.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The name of the example with exactly these constraints, or "" (own text).</summary>
+    public static string NameOf(string constraints) => All.FirstOrDefault(x => x.Constraints == constraints)?.Name ?? "";
+}

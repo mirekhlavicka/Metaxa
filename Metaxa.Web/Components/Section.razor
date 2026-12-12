@@ -1,0 +1,22 @@
+@* A collapsible section of a panel. Open only sets the first state: Blazor does not touch the attribute again
+   while its value stays the same, so what the user opened or closed is kept. *@
+<details class="sec" open="@Open">
+    <summary>@Title@if (Note is not null)
+        {
+            <text> </text><span class="sec-note">@Note</span>
+        }</summary>
+    <div class="sec-body">
+        @ChildContent
+    </div>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>Short text at the right of the title (seen when the section is closed).</summary>
+    [Parameter] public string? Note { get; set; }
+
+    [Parameter] public bool Open { get; set; } = true;
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

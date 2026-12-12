@@ -33,7 +33,9 @@ public static partial class TetMesher
             /// The best of these is done if it raises the worst quality of the tetrahedra it replaces. Only interior edges
             /// and faces are flipped, so the boundary stays as it is. Returns the vertices touched, or null if nothing changed.
             /// </summary>
-            private async Task<bool[]?> FlipAsync(int round)
+            /// <param name="region">If given, only tetrahedra with a vertex in it start the queue (curvature refinement:
+            /// around the new vertices); tetrahedra made by the flips are followed up anyway.</param>
+            private async Task<bool[]?> FlipAsync(int round, bool[]? region = null)
             {
                 int nv = x.Length;
                 int nt = _tets.Length / 4;
@@ -41,7 +43,7 @@ public static partial class TetMesher
 
                 var queue = new List<int>();
                 for (int t = 0; t < nt; t++)
-                    if (Badness(t) < 1) queue.Add(t);
+                    if ((region is null || InRegion(t, region)) && Badness(t) < 1) queue.Add(t);
                 if (queue.Count == 0) { ReleaseDynamic(); return null; }
                 var badness = new Dictionary<int, double>(queue.Count);
                 foreach (int t in queue) badness[t] = Badness(t);
@@ -72,6 +74,9 @@ public static partial class TetMesher
                 CompactDynamic();
                 return touched;
             }
+
+            private bool InRegion(int t, bool[] region)
+                => region[_ft.Items[t * 4]] || region[_ft.Items[t * 4 + 1]] || region[_ft.Items[t * 4 + 2]] || region[_ft.Items[t * 4 + 3]];
 
             /// <summary>The editable mesh (_ft, _alive, _q, _around) from _tets.</summary>
             private void InitDynamic()

@@ -252,30 +252,40 @@ public static partial class TetMesher
                     }
                     int passes = Math.Max(2, b._s.SmoothingPasses / 2);
                     await SmoothAsync(active, passes, "Smoothing after refinement");
+                    // the flips only start around the new vertices (and grow with what they touch): the rest of the mesh
+                    // was improved by the build already; over the whole mesh they cost about 3x the refinement itself
+                    var region = active;
                     for (int f = 0; f < b._s.FlipRounds; f++)
                     {
-                        var touched = await FlipAsync(f);
+                        var touched = await FlipAsync(f, region);
                         if (touched is null) break;
                         BuildAdjacency();
                         await SmoothAsync(touched, passes, "Smoothing after flips");
+                        for (int v = 0; v < touched.Length; v++) region[v] |= touched[v];
                     }
                     // last, with no smoothing after it (fast-mode smoothing ignores the triangles and would undo part of it)
-                    if (AngleFlips() is not null) BuildAdjacency();
+                    await b.ReportAsync("Angle flips", 0);
+                    if (AngleFlips(region) is not null) BuildAdjacency();
                 }
                 _refine = null;
             }
 
             /// <summary>
             /// Bisection leaves boundary triangles with 30° angles (a halved equilateral triangle). This pass tries the 2-2 flip
-            /// of every boundary edge on one surface and keeps it when the smallest angle of the two triangles rises (see
+            /// of every boundary edge on one surface with an end in the region and keeps it when the smallest angle of the two
+            /// triangles rises (see
             /// BoundaryFlip with forAngles). Up to 3 passes over the edges. Returns the vertices touched, or null.
             /// </summary>
-            private bool[]? AngleFlips()
+            private bool[]? AngleFlips(bool[] region)
             {
                 var (faces, surface) = b.BoundaryFaces(x, y, z, flags, _tets);
                 var edges = new List<(int A, int C)>();
                 foreach (var (key, (s1, s2)) in BoundaryEdges(faces, surface))
-                    if (s1 >= 0 && s1 == s2) edges.Add(EdgeEnds(key));
+                {
+                    if (s1 < 0 || s1 != s2) continue;
+                    var (a, c) = EdgeEnds(key);
+                    if (region[a] || region[c]) edges.Add((a, c));
+                }
 
                 InitDynamic();
                 var touched = new bool[x.Length];

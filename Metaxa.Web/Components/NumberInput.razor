@@ -1,0 +1,35 @@
+@typeparam TValue where TValue : struct, System.Numerics.INumber<TValue>
+@* A number input read and written with the invariant culture (a decimal point, whatever the browser's language).
+   Text that is no finite number is ignored and the old value stays. With Label it is wrapped in a label.
+   Other attributes (min, max, step, class, aria-label…) go to the input. *@
+@if (Label is null)
+{
+    <input type="number" inputmode="@InputMode" step="@DefaultStep" @attributes="Attributes" value="@Text" @onchange="OnChange" />
+}
+else
+{
+    <label title="@Title">
+        @Label
+        <input type="number" inputmode="@InputMode" step="@DefaultStep" @attributes="Attributes" value="@Text" @onchange="OnChange" />
+    </label>
+}
+
+@code {
+    [Parameter] public TValue Value { get; set; }
+    [Parameter] public EventCallback<TValue> ValueChanged { get; set; }
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? Title { get; set; }
+    [Parameter(CaptureUnmatchedValues = true)] public IReadOnlyDictionary<string, object>? Attributes { get; set; }
+
+    private static bool IsInteger => typeof(TValue) == typeof(int) || typeof(TValue) == typeof(long);
+    private static string InputMode => IsInteger ? "numeric" : "decimal";
+    private static string DefaultStep => IsInteger ? "1" : "any";
+    private string Text => Value.ToString(null, CultureInfo.InvariantCulture);
+
+    private async Task OnChange(ChangeEventArgs e)
+    {
+        var style = IsInteger ? NumberStyles.Integer : NumberStyles.Float;
+        if (TValue.TryParse(e.Value as string, style, CultureInfo.InvariantCulture, out var v) && TValue.IsFinite(v))
+            await ValueChanged.InvokeAsync(v);
+    }
+}

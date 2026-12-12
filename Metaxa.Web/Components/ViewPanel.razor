@@ -1,0 +1,130 @@
+@* The View panel: clip and colours (Options), the legend, the mesh statistics. The shell draws. *@
+@if (Mesh is null)
+{
+    <p class="hint">Build a mesh first.</p>
+}
+else
+{
+    var st = Mesh.Statistics;
+    <Section Title="Display">
+        <div class="row2">
+            <label>
+                Clip along
+                <select value="@Options.ClipAxis" @onchange="OnClipAxis">
+                    <option value="None">none</option>
+                    <option value="X">x</option>
+                    <option value="Y">y</option>
+                    <option value="Z">z</option>
+                </select>
+            </label>
+            <label>
+                Colour
+                <select value="@Options.ColorMode" @onchange="e => Change(() => Options.ColorMode = Enum.Parse<ColorMode>((string)e.Value!))">
+                    <option value="Surface">by surface</option>
+                    <option value="Quality">by quality</option>
+                </select>
+            </label>
+        </div>
+        @if (Options.ClipAxis != ClipAxis.None)
+        {
+            <label>
+                Clip position
+                <input type="range" min="0" max="1" step="0.005" value="@Options.Clip.ToString(CultureInfo.InvariantCulture)"
+                       @oninput="e => Change(() => Options.Clip = double.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
+            </label>
+            <label class="check"><input type="checkbox" checked="@Options.ClipFlip" @onchange="e => Change(() => Options.ClipFlip = (bool)e.Value!)" /> keep the other side</label>
+        }
+        <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
+        <button @onclick="OnResetView">Reset the camera</button>
+    </Section>
+
+    <Section Title="@(Options.ColorMode == ColorMode.Quality ? "Quality scale" : "Surfaces")">
+        @if (Options.ColorMode == ColorMode.Quality)
+        {
+            <div class="quality-bar"></div>
+            <div class="quality-scale"><span>0 (flat)</span><span>mean ratio</span><span>1 (regular)</span></div>
+        }
+        else
+        {
+            <div class="legend">
+                @for (int s = 0; s < 64; s++)
+                {
+                    var label = Mesh.SurfaceLabels[s];
+                    if (label is null) continue;
+                    <div>
+                        <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
+                        <span class="label" title="@label">@label</span>
+                        <span class="count">@FaceCounts[s]</span>
+                    </div>
+                }
+                @if (Options.ClipAxis != ClipAxis.None)
+                {
+                    <div><span class="swatch" style="background:rgb(201, 204, 208)"></span><span class="label">cut through the mesh</span></div>
+                }
+            </div>
+        }
+        <p class="hint">Drawn: @DrawnTriangles.ToString("N0") triangles.</p>
+    </Section>
+
+    <Section Title="Mesh statistics" Note="@($"{st.Tetrahedra:N0} tets · min q {st.MinQuality:F2}")" Open="false">
+        <table class="stats">
+            <tr><td>Vertices</td><td>@st.Vertices.ToString("N0")</td></tr>
+            <tr><td>Tetrahedra</td><td>@st.Tetrahedra.ToString("N0")</td></tr>
+            <tr><td>Boundary faces</td><td>@st.BoundaryFaces.ToString("N0")</td></tr>
+            <tr><td>Vertices on edges / corners</td><td>@st.EdgeVertices / @st.CornerVertices</td></tr>
+            <tr><td>Quality (mean ratio) min / mean</td><td>@st.MinQuality.ToString("F3") / @st.MeanQuality.ToString("F3")</td></tr>
+            <tr><td>Tetrahedra below 0.1 / 0.3</td><td>@st.BelowQuality01 / @st.BelowQuality03</td></tr>
+            <tr><td>Dihedral angles</td><td>@st.MinDihedralDegrees.ToString("F1")° … @st.MaxDihedralDegrees.ToString("F1")°</td></tr>
+            <tr><td>Dihedral &lt; 10° / &gt; 165° (tetrahedra)</td><td>@st.DihedralBelow10 / @st.DihedralAbove165</td></tr>
+            <tr><td>Boundary triangles quality min / mean</td><td>@st.MinBoundaryTriangleQuality.ToString("F3") / @st.MeanBoundaryTriangleQuality.ToString("F3")</td></tr>
+            <tr><td>Boundary triangles min angle, &lt; 20° / &lt; 30°</td><td>@st.MinBoundaryAngleDegrees.ToString("F1")°, @st.BoundaryAngleBelow20 / @st.BoundaryAngleBelow30</td></tr>
+            @if (st.Inverted > 0)
+            {
+                <tr><td>Inverted</td><td>@st.Inverted</td></tr>
+            }
+            <tr><td>Pruned / snapped / cut points / repairs</td><td>@st.PrunedTetrahedra / @st.Snapped / @st.CutPoints / @st.RepairSplits</td></tr>
+            <tr><td>Flips 2-3 / 3-2 / edge removals / boundary / collapses</td><td>@st.Flips23 / @st.Flips32 / @st.EdgeRemovals / @st.BoundaryFlips / @st.Collapses</td></tr>
+            <tr><td>Time</td><td>@((st.Milliseconds / 1000).ToString("F2")) s</td></tr>
+            @if (st.RefineRounds > 0)
+            {
+                <tr><td>Refinement: splits / rounds / time</td><td>@st.RefineSplits.ToString("N0") / @st.RefineRounds / @((st.RefineMilliseconds / 1000).ToString("F2")) s</td></tr>
+                <tr><td>Worst δ/L surfaces / curves</td><td>@Fmt.F3(st.MaxSurfaceDeviation) / @Fmt.F3(st.MaxCurveDeviation)</td></tr>
+            }
+        </table>
+    </Section>
+}
+
+@code {
+    [Parameter] public TetMesh? Mesh { get; set; }
+    [Parameter, EditorRequired] public ViewOptions Options { get; set; } = default!;
+
+    /// <summary>Boundary faces per surface id (64).</summary>
+    [Parameter, EditorRequired] public int[] FaceCounts { get; set; } = default!;
+
+    [Parameter] public int DrawnTriangles { get; set; }
+
+    /// <summary>Options changed: draw again (events while drawing are merged by the shell).</summary>
+    [Parameter] public EventCallback OnRedraw { get; set; }
+
+    [Parameter] public EventCallback OnWireframeChanged { get; set; }
+    [Parameter] public EventCallback OnResetView { get; set; }
+
+    private Task Change(Action set)
+    {
+        set();
+        return OnRedraw.InvokeAsync();
+    }
+
+    /// <summary>A new clip axis; along y the other side is kept by default.</summary>
+    private Task OnClipAxis(ChangeEventArgs e) => Change(() =>
+    {
+        Options.ClipAxis = Enum.Parse<ClipAxis>((string)e.Value!);
+        Options.ClipFlip = Options.ClipAxis == ClipAxis.Y;
+    });
+
+    private Task OnWireframe(ChangeEventArgs e)
+    {
+        Options.Wireframe = (bool)e.Value!;
+        return OnWireframeChanged.InvokeAsync();
+    }
+}

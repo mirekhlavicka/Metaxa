@@ -1,0 +1,90 @@
+@* The Refine panel: curvature refinement of the current mesh. It edits Inputs; the shell checks, refines and goes back. *@
+<p class="hint">Refines a built mesh where its boundary does not follow curved surfaces and curves closely enough:
+    the midpoint of every boundary edge is projected onto the exact surface, and edges whose deviation δ is above
+    the tolerance × their length L are split. Run it again to refine further.</p>
+@if (Mesh is null)
+{
+    <p class="hint">Build a mesh first.</p>
+}
+else
+{
+    <Section Title="Settings">
+        <div class="row2">
+            <NumberInput Label="Tolerance δ/L" Title="Largest allowed chord deviation as a fraction of the edge length"
+                         @bind-Value="Inputs.Tolerance" @bind-Value:after="SettingsChanged" min="0.001" max="0.49" step="0.005" />
+            <NumberInput Label="Rounds" Title="Each round measures again and halves the edges that are still too coarse"
+                         @bind-Value="Inputs.Rounds" min="1" max="6" />
+        </div>
+        <NumberInput Label="Smallest edge (cells)" Title="Edges shorter than this (in cells) are not split: it stops the refinement at a cone apex or a rounded crease"
+                     @bind-Value="Inputs.MinEdgeFraction" @bind-Value:after="SettingsChanged" min="0.05" max="1" step="0.05" />
+        <p class="hint">δ/L = @Inputs.Tolerance.ToString(CultureInfo.InvariantCulture): the surface normal turns about @(Inputs.ToleranceAngle)° along one edge.
+            Smaller tolerance = more vertices.</p>
+    </Section>
+
+    <Section Title="Current mesh">
+        @if (Deviation is not null)
+        {
+            <table class="stats">
+                <tr><td>Worst δ/L on surfaces</td><td>@Fmt.F3(Deviation.MaxSurface)</td></tr>
+                <tr><td>Worst δ/L on curves</td><td>@Fmt.F3(Deviation.MaxCurve)</td></tr>
+                <tr><td>Edges above the tolerance</td><td>@Deviation.EdgesAboveTolerance.ToString("N0") of @Deviation.EdgesMeasured.ToString("N0")</td></tr>
+            </table>
+        }
+        else if (Mesh.Statistics.MaxSurfaceDeviation is not null)
+        {
+            <table class="stats">
+                <tr><td>Worst δ/L on surfaces</td><td>@Fmt.F3(Mesh.Statistics.MaxSurfaceDeviation)</td></tr>
+                <tr><td>Worst δ/L on curves</td><td>@Fmt.F3(Mesh.Statistics.MaxCurveDeviation)</td></tr>
+            </table>
+        }
+        <button @onclick="OnCheck" disabled="@Building" title="Measure the deviation of the boundary edges (does not change the mesh)">Check the deviation</button>
+        @if (Info is not null)
+        {
+            <p class="hint">@Info</p>
+        }
+    </Section>
+
+    <div class="panel-foot">
+        @if (Building)
+        {
+            <button class="primary" @onclick="OnCancel">Cancel</button>
+        }
+        else
+        {
+            <button class="primary" @onclick="OnRefine">Refine the mesh</button>
+            @if (CanUndo)
+            {
+                <button @onclick="OnUndo">Back to the unrefined mesh</button>
+            }
+        }
+        @if (Error is not null)
+        {
+            <div class="msg error">@Error</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public RefineInputs Inputs { get; set; } = default!;
+    [Parameter] public TetMesh? Mesh { get; set; }
+
+    /// <summary>The last check of the current mesh, or null.</summary>
+    [Parameter] public DeviationReport? Deviation { get; set; }
+
+    /// <summary>What the last refinement did, or null.</summary>
+    [Parameter] public string? Info { get; set; }
+
+    [Parameter] public bool CanUndo { get; set; }
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    /// <summary>The tolerance or the smallest edge changed: the last check no longer applies.</summary>
+    [Parameter] public EventCallback OnSettingsChanged { get; set; }
+
+    [Parameter] public EventCallback OnCheck { get; set; }
+    [Parameter] public EventCallback OnRefine { get; set; }
+    [Parameter] public EventCallback OnUndo { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Task SettingsChanged() => OnSettingsChanged.InvokeAsync();
+}

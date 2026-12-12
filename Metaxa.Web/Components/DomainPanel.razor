@@ -1,0 +1,108 @@
+@* The Domain panel: inequalities, box and divisions, options. It edits Inputs; the shell builds. *@
+<p class="hint">Domain given by inequalities in x, y, z inside a box. Each inequality is a surface;
+    <code>and</code> / <code>or</code> combine them.</p>
+
+<Section Title="Inequalities">
+    <label>
+        Example
+        <select value="@Inputs.ExampleName" @onchange="OnExampleSelected">
+            <option value="">(custom)</option>
+            @foreach (var ex in Examples.All)
+            {
+                <option value="@ex.Name">@ex.Name</option>
+            }
+        </select>
+    </label>
+    <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" autocapitalize="off" autocomplete="off"
+              @bind="Inputs.Constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
+              placeholder="(empty: the whole box is meshed)" aria-label="Inequalities"></textarea>
+    @if (Inputs.FieldError is { Field: SettingsField.Constraints })
+    {
+        <div class="field-error">@Inputs.FieldError.Message</div>
+    }
+    <details class="help">
+        <summary>Syntax</summary>
+        <p class="hint">E.g. <code>x*x + y*y &lt; 0.5 and abs(z) &lt; 0.7</code>. Powers: <code>pow(x, 2)</code> or <code>x ** 2</code>
+            (<code>^</code> is not a power). Functions: sin, cos, tan, exp, ln, log, sqrt, abs, min, max, pow, sinh, cosh, tanh, if(c, a, b)…
+            Empty = the whole box. <code>min</code>, <code>max</code> and <code>abs</code> forming a whole side keep sharp edges;
+            elsewhere (<code>abs(x) + y &lt; 1</code>) their edges get rounded.</p>
+    </details>
+</Section>
+
+<Section Title="Box and divisions" Note="@Inputs.DivisionsNote">
+    <div class="axis-head"><span></span><span>min</span><span>max</span><span>divisions</span></div>
+    @for (int axis = 0; axis < 3; axis++)
+    {
+        int a = axis;
+        char name = "xyz"[a];
+        <div class="axis-row">
+            <span class="axis">@name</span>
+            <NumberInput @bind-Value="Inputs.Min[a]" @bind-Value:after="() => Inputs.ClearError(SettingsField.Box)"
+                         class="@Invalid(SettingsField.Box)" aria-label="@($"{name} min")" />
+            <NumberInput @bind-Value="Inputs.Max[a]" @bind-Value:after="() => Inputs.ClearError(SettingsField.Box)"
+                         class="@Invalid(SettingsField.Box)" aria-label="@($"{name} max")" />
+            <NumberInput @bind-Value="Inputs.Divisions[a]" @bind-Value:after="() => Inputs.ClearError(SettingsField.Divisions)"
+                         min="1" class="@Invalid(SettingsField.Divisions)" aria-label="@($"{name} divisions")" />
+        </div>
+    }
+    @if (Inputs.FieldError is { Field: SettingsField.Box or SettingsField.Divisions })
+    {
+        <div class="field-error">@Inputs.FieldError.Message</div>
+    }
+    <button @onclick="Inputs.MakeCellsCubic" title="Set y and z divisions so that the cells are (nearly) cubes, like x">Cubic cells (from x)</button>
+    <p class="hint">Cells close to cubes give the best tetrahedra. @Inputs.CellInfo</p>
+</Section>
+
+<Section Title="Options">
+    <label class="check" title="Also improves the boundary triangles (better for FEM, about 1.3-1.5× slower)">
+        <input type="checkbox" @bind="Inputs.QualityMesh" disabled="@Building" /> quality mesh
+    </label>
+    <p class="hint">Off: a fast first look at the domain. On: better boundary triangles, slower.</p>
+</Section>
+
+<div class="panel-foot">
+    @if (Building)
+    {
+        <button class="primary" @onclick="OnCancel">Cancel</button>
+    }
+    else
+    {
+        <button class="primary" @onclick="OnBuild">Build mesh</button>
+    }
+    @if (Error is not null)
+    {
+        <div class="msg error">@Error</div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public DomainInputs Inputs { get; set; } = default!;
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public EventCallback OnBuild { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    /// <summary>An example was picked from the list (Inputs already hold it).</summary>
+    [Parameter] public EventCallback<Example> OnExamplePicked { get; set; }
+
+    /// <summary>Typing made the constraints match another example, or none (""): for the address.</summary>
+    [Parameter] public EventCallback<string> OnExampleNameChanged { get; set; }
+
+    private string Invalid(SettingsField field) => Inputs.FieldError?.Field == field ? "invalid" : "";
+
+    private async Task OnExampleSelected(ChangeEventArgs e)
+    {
+        if (Examples.All.FirstOrDefault(x => x.Name == (string?)e.Value) is not Example ex) return;
+        Inputs.Apply(ex);
+        await OnExamplePicked.InvokeAsync(ex);
+    }
+
+    private async Task OnConstraintsEdited()
+    {
+        Inputs.ClearError(SettingsField.Constraints);
+        string name = Examples.NameOf(Inputs.Constraints);
+        if (name == Inputs.ExampleName) return;          // runs on every keystroke
+        Inputs.ExampleName = name;
+        await OnExampleNameChanged.InvokeAsync(name);
+    }
+}

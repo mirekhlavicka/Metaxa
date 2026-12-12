@@ -1,0 +1,148 @@
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
+
+namespace Metaxa.Web.Services;
+
+/// <summary>
+/// The only place that calls wwwroot/js/scene.js. Every call catches <see cref="JSException"/> (the .NET 11 analyzer
+/// BL0016 requires it): drawing calls return the error message (null = done), the others fall back quietly.
+/// Calls before <see cref="InitAsync"/> succeeded do nothing.
+/// </summary>
+public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
+{
+    private IJSObjectReference? _module;
+
+    public bool Ready => _module is not null;
+
+    /// <summary>Loads the module and creates the 3D view in the host element; returns the error, or null.</summary>
+    public async Task<string?> InitAsync(ElementReference host)
+    {
+        try
+        {
+            _module = await js.InvokeAsync<IJSObjectReference>("import", "./js/scene.js");
+            await _module.InvokeVoidAsync("init", host);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            _module = null;
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Phone-sized screen (the panel becomes a bottom sheet).</summary>
+    public async Task<bool> IsNarrowAsync()
+    {
+        if (_module is null) return false;
+        try
+        {
+            return await _module.InvokeAsync<bool>("isNarrow");
+        }
+        catch (JSException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The box (min/max x, y, z); refit aims the camera again.</summary>
+    public async Task<string?> SetBoxAsync(double[] box, bool refit)
+    {
+        if (_module is null) return null;
+        try
+        {
+            await _module.InvokeVoidAsync("setBox", box, refit);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Non-indexed triangles: 9 floats of positions and 9 of colours per triangle.</summary>
+    public async Task<string?> SetTrianglesAsync(byte[] positions, byte[] colors)
+    {
+        if (_module is null) return null;
+        try
+        {
+            await _module.InvokeVoidAsync("setTriangles", positions, colors);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    public async Task<string?> SetWireframeAsync(bool visible)
+    {
+        if (_module is null) return null;
+        try
+        {
+            await _module.InvokeVoidAsync("setWireframe", visible);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    public async Task<string?> ResetViewAsync()
+    {
+        if (_module is null) return null;
+        try
+        {
+            await _module.InvokeVoidAsync("resetView");
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>A query string parameter of the address, or null.</summary>
+    public async Task<string?> GetQueryParamAsync(string name)
+    {
+        if (_module is null) return null;
+        try
+        {
+            return await _module.InvokeAsync<string?>("getQueryParam", name);
+        }
+        catch (JSException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Sets a query string parameter (no reload, no history entry); empty removes it. Only the address bar: errors are ignored.</summary>
+    public async Task SetQueryParamAsync(string name, string value)
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("setQueryParam", name, value);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("dispose");
+            await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+        catch (JSException)
+        {
+        }
+        _module = null;
+    }
+}
