@@ -1,4 +1,5 @@
 using Metaxa.Meshing.Expressions;
+using Metaxa.Meshing.Sdf;
 
 namespace Metaxa.Meshing;
 
@@ -18,12 +19,16 @@ public sealed class DomainExpression
 
     private readonly Node _root;
     private readonly Function3[] _leaves;
+    private readonly GradientFunction3?[] _gradients;
+    private readonly bool[] _distance;
     private readonly string[] _labels;
 
-    private DomainExpression(Node root, Function3[] leaves, string[] labels)
+    private DomainExpression(Node root, CompiledLeaf[] leaves, string[] labels)
     {
         _root = root;
-        _leaves = leaves;
+        _leaves = leaves.Select(l => l.F).ToArray();
+        _gradients = leaves.Select(l => l.Gradient).ToArray();
+        _distance = leaves.Select(l => l.IsDistance).ToArray();
         _labels = labels;
     }
 
@@ -34,6 +39,15 @@ public sealed class DomainExpression
 
     /// <summary>The compiled leaf function g_k.</summary>
     public Function3 Leaf(int k) => _leaves[k];
+
+    /// <summary>Has g_k an exact gradient (a formula with sdf)? Others are differentiated numerically by the mesher.</summary>
+    public bool HasGradient(int k) => _gradients[k] is not null;
+
+    /// <summary>g_k and its exact gradient in one evaluation (only where <see cref="HasGradient"/>).</summary>
+    public Dual EvaluateLeafGradient(int k, double x, double y, double z) => _gradients[k]!(x, y, z);
+
+    /// <summary>Is |g_k| the distance to its surface (sdf of a mesh plus a constant)?</summary>
+    public bool IsDistanceLeaf(int k) => _distance[k];
 
     /// <summary>The surface g_k = 0 as the user wrote it, e.g. "x*x + y*y + z*z = 1".</summary>
     public string LeafLabel(int k) => _labels[k];
@@ -65,7 +79,8 @@ public sealed class DomainExpression
     }
 
     /// <summary>Parses the text. Throws <see cref="FormatException"/> with a readable message on errors.</summary>
-    public static DomainExpression Parse(string text)
+    /// <param name="meshes">Meshes for <c>sdf(name, ...)</c> (see <see cref="ExpressionCompiler"/>).</param>
+    public static DomainExpression Parse(string text, IReadOnlyDictionary<string, TriangleMeshDistance>? meshes = null)
     {
         if (string.IsNullOrWhiteSpace(text)) throw new FormatException("No inequality given.");
         CheckBrackets(text);
@@ -78,12 +93,12 @@ public sealed class DomainExpression
         if (leafTexts.Count > MaxLeaves)
             throw new FormatException($"At most {MaxLeaves} different inequalities are supported.");
 
-        var leaves = new Function3[leafTexts.Count];
+        var leaves = new CompiledLeaf[leafTexts.Count];
         for (int i = 0; i < leaves.Length; i++)
         {
             try
             {
-                leaves[i] = ExpressionCompiler.Compile(leafTexts[i]);
+                leaves[i] = ExpressionCompiler.CompileLeaf(leafTexts[i], meshes);
             }
             catch (FormatException ex)
             {

@@ -91,6 +91,23 @@ public sealed record MeshStatistics
     public int PrunedTetrahedra { get; init; }
 
     /// <summary>
+    /// Reveal small features: tetrahedra checked closer (near a surface), tetrahedra marked for refinement (a hidden
+    /// surface, a feature with too few vertices, or, with the curvature criterion, a bending surface: RevealBent), edges
+    /// split, time.
+    /// </summary>
+    public int RevealCandidates { get; init; }
+    public int RevealConfirmed { get; init; }
+    public int RevealBent { get; init; }
+    public int RevealSplits { get; init; }
+    public double RevealMilliseconds { get; init; }
+
+    /// <summary>Leaf evaluations made by revealing small features (a gradient counts 3): the cost for an expensive leaf.</summary>
+    public long RevealEvaluations { get; init; }
+
+    /// <summary>Background vertices far from a distance leaf's surface (sdf of a mesh) that got a bound instead of an evaluation.</summary>
+    public int FarSkipped { get; init; }
+
+    /// <summary>
     /// Worst chord deviation δ/L of the boundary edges (distance of the edge midpoint from the exact surface divided by the
     /// edge length), on one surface and on curves where two surfaces meet. Measured by the refinement only (it costs about as
     /// much as a smoothing pass); null otherwise. See <see cref="TetMesher.MeasureDeviationAsync"/>.

@@ -101,7 +101,7 @@ internal static class MeshChecks
     /// </summary>
     public static double MaxSurfaceDistance(TetMesh m, MeshSettings s)
     {
-        var dom = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints);
+        var dom = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints, s.Meshes);
         double max = 0, h = 1e-6;
         for (int v = 0; v < m.VertexCount; v++)
         {

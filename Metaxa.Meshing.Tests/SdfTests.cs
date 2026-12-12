@@ -1,0 +1,265 @@
+using Metaxa.Meshing.Expressions;
+using Metaxa.Meshing.Sdf;
+
+namespace Metaxa.Meshing.Tests;
+
+/// <summary>
+/// The C# port of TriangleMeshDistance: the tree query against brute force, the sign against analytic shapes, the box
+/// (whose mesh is exact) against its exact signed distance, STL reading and writing, and sdf(name, x, y, z) in domains.
+/// </summary>
+public class SdfTests
+{
+    private static IEnumerable<(double X, double Y, double Z)> Points(int n, double half, int seed)
+    {
+        var rnd = new Random(seed);
+        for (int i = 0; i < n; i++) yield return ((rnd.NextDouble() * 2 - 1) * half, (rnd.NextDouble() * 2 - 1) * half, (rnd.NextDouble() * 2 - 1) * half);
+    }
+
+    private static double BoxSdf(double x, double y, double z, double sx, double sy, double sz)
+    {
+        double qx = Math.Abs(x) - sx, qy = Math.Abs(y) - sy, qz = Math.Abs(z) - sz;
+        double outside = Math.Sqrt(Math.Pow(Math.Max(qx, 0), 2) + Math.Pow(Math.Max(qy, 0), 2) + Math.Pow(Math.Max(qz, 0), 2));
+        return outside + Math.Min(Math.Max(qx, Math.Max(qy, qz)), 0);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void Box_distance_is_exact_everywhere(int k)
+    {
+        var sdf = new TriangleMeshDistance(TriangleMeshes.Box(0.5, 0.3, 0.2, k).Vertices, TriangleMeshes.Box(0.5, 0.3, 0.2, k).Triangles);
+        Assert.True(sdf.IsClosed);
+        foreach (var (x, y, z) in Points(20000, 0.8, 1))
+            Assert.Equal(BoxSdf(x, y, z, 0.5, 0.3, 0.2), sdf.Signed(x, y, z), 1e-12);
+        // near edges and corners, where the sign comes from edge and vertex pseudonormals
+        foreach (var (x, y, z) in Points(20000, 0.02, 2))
+            foreach (var (cx, cy, cz) in new[] { (0.5, 0.3, 0.2), (-0.5, 0.3, 0.0), (0.5, 0.0, -0.2), (0.1, -0.3, 0.2) })
+                Assert.Equal(BoxSdf(cx + x, cy + y, cz + z, 0.5, 0.3, 0.2), sdf.Signed(cx + x, cy + y, cz + z), 1e-12);
+    }
+
+    [Theory]
+    [InlineData("sphere")]
+    [InlineData("torus")]
+    public void Tree_query_matches_brute_force_and_the_sign_matches_the_shape(string shape)
+    {
+        var mesh = shape == "sphere" ? TriangleMeshes.Sphere(0.7, 3) : TriangleMeshes.Torus(0.6, 0.25, 48, 24);
+        var sdf = new TriangleMeshDistance(mesh.Vertices, mesh.Triangles);
+        Assert.True(sdf.IsClosed);
+        Func<double, double, double, double> exact = shape == "sphere"
+            ? (x, y, z) => Math.Sqrt(x * x + y * y + z * z) - 0.7
+            : (x, y, z) => Math.Sqrt(Math.Pow(Math.Sqrt(x * x + y * y) - 0.6, 2) + z * z) - 0.25;
+        foreach (var (x, y, z) in Points(3000, 1, 3))
+        {
+            double d = sdf.Signed(x, y, z, out double qx, out double qy, out double qz);
+            Assert.Equal(sdf.UnsignedBruteForce(x, y, z), Math.Abs(d), 1e-12);
+            Assert.Equal(Math.Abs(d), Math.Sqrt((x - qx) * (x - qx) + (y - qy) * (y - qy) + (z - qz) * (z - qz)), 1e-12);
+            double e = exact(x, y, z);
+            if (Math.Abs(e) > 0.02) Assert.Equal(Math.Sign(e), Math.Sign(d));     // away from the chord error
+            Assert.True(Math.Abs(d - e) < 0.02, $"{d} vs {e}");
+        }
+    }
+
+    [Fact]
+    public void An_open_mesh_is_reported()
+    {
+        var mesh = TriangleMeshes.Sphere(1, 2);
+        var open = new TriangleMesh(mesh.Vertices, mesh.Triangles[3..]);
+        Assert.False(new TriangleMeshDistance(open.Vertices, open.Triangles).IsClosed);
+    }
+
+    [Fact]
+    public void Stl_binary_and_ascii_round_trip()
+    {
+        var mesh = TriangleMeshes.Torus(0.6, 0.25, 32, 16);
+        var binary = Stl.Read(Stl.WriteBinary(mesh));
+        var ascii = Stl.Read(System.Text.Encoding.ASCII.GetBytes(Stl.WriteAscii(mesh)));
+        foreach (var m in new[] { binary, ascii })
+        {
+            Assert.Equal(mesh.VertexCount, m.VertexCount);         // shared corners are merged again
+            Assert.Equal(mesh.TriangleCount, m.TriangleCount);
+            Assert.True(new TriangleMeshDistance(m.Vertices, m.Triangles).IsClosed);
+        }
+        var a = new TriangleMeshDistance(mesh.Vertices, mesh.Triangles);
+        var b = new TriangleMeshDistance(binary.Vertices, binary.Triangles);
+        var c = new TriangleMeshDistance(ascii.Vertices, ascii.Triangles);
+        foreach (var (x, y, z) in Points(500, 1, 4))
+        {
+            Assert.Equal(a.Signed(x, y, z), b.Signed(x, y, z), 1e-6);   // binary: single precision
+            Assert.Equal(a.Signed(x, y, z), c.Signed(x, y, z), 1e-14);  // ASCII: full precision (vertices renumbered)
+        }
+    }
+
+    [Fact]
+    public void Bad_stl_is_rejected()
+    {
+        Assert.Throws<FormatException>(() => Stl.Read(System.Text.Encoding.ASCII.GetBytes("solid x\nendsolid x\n")));
+        Assert.Throws<FormatException>(() => Stl.Read(System.Text.Encoding.ASCII.GetBytes("solid x\nvertex 1 2 3\nvertex 1 2\n")));
+    }
+
+    private static Dictionary<string, TriangleMeshDistance> Ball()
+    {
+        var m = TriangleMeshes.Sphere(0.7, 4);
+        return new() { ["ball"] = new TriangleMeshDistance(m.Vertices, m.Triangles) };
+    }
+
+    [Fact]
+    public void The_sdf_function_evaluates_the_mesh()
+    {
+        var meshes = Ball();
+        var sdf = meshes["ball"];
+        foreach (var formula in new[] { "sdf(ball)", "sdf(ball, x, y, z)", "sdf('ball', x, y, z)", "SDF(Ball)" })
+            Assert.Equal(sdf.Signed(0.3, -0.2, 0.5), ExpressionCompiler.Compile(formula, meshes)(0.3, -0.2, 0.5));
+        Assert.Equal(sdf.Signed(0.1, -0.2, 1.0) - 0.1, ExpressionCompiler.Compile("sdf(ball, x - 0.2, y, 2*z) - 0.1", meshes)(0.3, -0.2, 0.5), 1e-15);
+    }
+
+    [Theory]
+    [InlineData("sdf(other) < 0", "not loaded")]
+    [InlineData("sdf(ball, x) < 0", "needs 1 argument")]
+    [InlineData("sdf(1, x, y, z) < 0", "name of a mesh")]
+    public void Bad_sdf_calls_are_rejected(string constraints, string message)
+    {
+        var e = Assert.Throws<FormatException>(() => DomainExpression.Parse(constraints, Ball()));
+        Assert.Contains(message, e.Message);
+        Assert.Contains("not loaded", Assert.Throws<FormatException>(() => DomainExpression.Parse("sdf(ball) < 0")).Message);
+    }
+
+    [Theory]
+    [InlineData("sdf(ball) < 0", false)]
+    [InlineData("sdf(ball) < 0", true)]
+    [InlineData("sdf(ball, x - 0.1, y, z) < 0.1 and z < 0.3", false)]
+    public async Task Domains_with_sdf_are_meshed(string constraints, bool quality)
+    {
+        var meshes = Ball();
+        var s = new MeshSettings { Constraints = constraints, Meshes = meshes, QualityMesh = quality };
+        var m = await TetMesher.BuildAsync(s);
+        RevealTests.AssertValid(m);
+        if (constraints == "sdf(ball) < 0")
+        {
+            var tri = TriangleMeshes.Sphere(0.7, 4);
+            double exact = 0;           // volume enclosed by the triangle mesh
+            for (int t = 0; t < tri.TriangleCount; t++)
+            {
+                var v = tri.Vertices; int a = tri.Triangles[t * 3] * 3, b = tri.Triangles[t * 3 + 1] * 3, c = tri.Triangles[t * 3 + 2] * 3;
+                exact += (v[a] * (v[b + 1] * v[c + 2] - v[b + 2] * v[c + 1]) - v[a + 1] * (v[b] * v[c + 2] - v[b + 2] * v[c]) + v[a + 2] * (v[b] * v[c + 1] - v[b + 1] * v[c])) / 6;
+            }
+            Assert.True(Math.Abs(MeshChecks.Volume(m) / exact - 1) < 0.015, $"{MeshChecks.Volume(m)} vs {exact}");
+        }
+    }
+
+    [Theory]
+    [InlineData("sdf(ball)")]
+    [InlineData("sdf(ball, x - 0.1, 2*y, z + 0.3*x) - 0.05")]
+    [InlineData("sdf(ball) * sdf(ball, x + 0.2, y, z) + sin(x) * y**2 - pow(z, 3)")]
+    [InlineData("min(sdf(ball), z - 0.2) / (1 + x*x) + sqrt(2 + y) - atan2(y, 2 + x) + if(x > 0, exp(x), cosh(x))")]
+    public void The_exact_gradient_matches_differences(string formula)
+    {
+        var leaf = ExpressionCompiler.CompileLeaf(formula, Ball());
+        Assert.NotNull(leaf.Gradient);
+        const double h = 1e-6;
+        int compared = 0;
+        foreach (var (x, y, z) in Points(400, 0.9, 5))
+        {
+            var d = leaf.Gradient!(x, y, z);
+            Assert.Equal(leaf.F(x, y, z), d.V, 1e-12);
+            double fx = (leaf.F(x + h, y, z) - leaf.F(x - h, y, z)) / (2 * h);
+            double fy = (leaf.F(x, y + h, z) - leaf.F(x, y - h, z)) / (2 * h);
+            double fz = (leaf.F(x, y, z + h) - leaf.F(x, y, z - h)) / (2 * h);
+            // skip points where the nearest triangle feature changes within h (creases, kinks of min): differences fail there
+            if (Math.Abs(fx - d.X) + Math.Abs(fy - d.Y) + Math.Abs(fz - d.Z) > 1e-4) continue;
+            compared++;
+        }
+        Assert.True(compared > 380, $"only {compared} of 400 points agree");
+    }
+
+    [Fact]
+    public void The_sdf_gradient_points_away_from_the_nearest_point_and_has_unit_length()
+    {
+        var meshes = Ball();
+        var leaf = ExpressionCompiler.CompileLeaf("sdf(ball) - 0.1", meshes);
+        Assert.True(leaf.IsDistance);
+        Assert.False(ExpressionCompiler.CompileLeaf("sdf(ball, 2*x, y, z)", meshes).IsDistance);
+        Assert.Null(ExpressionCompiler.CompileLeaf("x*x + y*y - 1").Gradient);   // formulas keep numerical derivatives
+        foreach (var (x, y, z) in Points(2000, 1, 6))
+        {
+            var d = leaf.Gradient!(x, y, z);
+            Assert.Equal(1, Math.Sqrt(d.X * d.X + d.Y * d.Y + d.Z * d.Z), 1e-9);
+            double r = Math.Sqrt(x * x + y * y + z * z);
+            if (r > 0.2) Assert.True((d.X * x + d.Y * y + d.Z * z) / r > 0.98);   // about radial (a polyhedron, not a sphere)
+        }
+        // on the surface itself: the face normal, not noise
+        var m = TriangleMeshes.Sphere(0.7, 4);
+        for (int t = 0; t < 50; t++)
+        {
+            int a = m.Triangles[t * 3], b = m.Triangles[t * 3 + 1], c = m.Triangles[t * 3 + 2];
+            double px = (m.Vertices[a * 3] + m.Vertices[b * 3] + m.Vertices[c * 3]) / 3, py = (m.Vertices[a * 3 + 1] + m.Vertices[b * 3 + 1] + m.Vertices[c * 3 + 1]) / 3, pz = (m.Vertices[a * 3 + 2] + m.Vertices[b * 3 + 2] + m.Vertices[c * 3 + 2]) / 3;
+            var d = leaf.Gradient!(px, py, pz);
+            Assert.True((d.X * px + d.Y * py + d.Z * pz) / Math.Sqrt(px * px + py * py + pz * pz) > 0.99);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Far_vertices_of_a_distance_leaf_are_skipped_without_changing_the_mesh(bool quality)
+    {
+        var meshes = Ball();
+        // the same values, but not recognised as a distance (+ 0*x): every background vertex is evaluated
+        var plain = await TetMesher.BuildAsync(new MeshSettings { Constraints = "sdf(ball) + 0*x < 0", Meshes = meshes, QualityMesh = quality, DivisionsX = 24, DivisionsY = 24, DivisionsZ = 24 });
+        var skip = await TetMesher.BuildAsync(new MeshSettings { Constraints = "sdf(ball) < 0", Meshes = meshes, QualityMesh = quality, DivisionsX = 24, DivisionsY = 24, DivisionsZ = 24 });
+        Assert.Equal(0, plain.Statistics.FarSkipped);
+        Assert.True(skip.Statistics.FarSkipped > 1000, $"{skip.Statistics.FarSkipped} skipped");
+        Assert.Equal(plain.X, skip.X);
+        Assert.Equal(plain.Y, skip.Y);
+        Assert.Equal(plain.Z, skip.Z);
+        Assert.Equal(plain.Tetrahedra, skip.Tetrahedra);
+    }
+
+    [Fact]
+    public async Task Reveal_works_on_sdf_domains()
+    {
+        // a small mesh ball (r 0.04) on a big analytic one, as the UI example: lost without reveal
+        var small = TriangleMeshes.Sphere(0.04, 3, 0.62, 0.55, 0.58);
+        var meshes = new Dictionary<string, TriangleMeshDistance> { ["bump"] = new TriangleMeshDistance(small.Vertices, small.Triangles) };
+        var s = new MeshSettings { Constraints = "x*x + y*y + z*z < 0.98 or sdf(bump) < 0", Meshes = meshes, RevealSmallFeatures = true, RevealCurvature = true };
+        var m = await TetMesher.BuildAsync(s);
+        RevealTests.AssertValid(m);
+        Assert.True(m.Statistics.RevealSplits > 0);
+        Assert.True(m.Statistics.EdgeVertices > 0);       // the curve where the two balls meet
+        Assert.True(m.Statistics.FarSkipped > 0);
+    }
+
+    [Fact]
+    public void Fit_to_cube_centres_and_scales_uniformly()
+    {
+        var box = TriangleMeshes.Box(5, 2, 1);                 // [-5, 5] × [-2, 2] × [-1, 1]
+        var moved = box with { Vertices = box.Vertices.Select((c, i) => c + (i % 3 == 0 ? 10 : i % 3 == 1 ? -3 : 7)).ToArray() };
+        var fit = moved.FitToCube();
+        var sdf = new TriangleMeshDistance(fit.Vertices, fit.Triangles);
+        Assert.Equal((-1, -0.4, -0.2), (Math.Round(sdf.Min.X, 12), Math.Round(sdf.Min.Y, 12), Math.Round(sdf.Min.Z, 12)));
+        Assert.Equal((1, 0.4, 0.2), (Math.Round(sdf.Max.X, 12), Math.Round(sdf.Max.Y, 12), Math.Round(sdf.Max.Z, 12)));
+        Assert.Equal(box.Triangles, fit.Triangles);
+    }
+
+    [Theory]
+    [InlineData("sdf(ball)", true)]
+    [InlineData("sdf(ball, x - 0.2, y + 0.1, z) - 0.05", true)]
+    [InlineData("sdf(ball, cos(0.5)*x - sin(0.5)*y + 0.1, sin(0.5)*x + cos(0.5)*y, z - 0.3)", true)]
+    [InlineData("sdf(ball, z, x, y)", true)]
+    [InlineData("-sdf(ball, 0.6*x + 0.8*z, y, -0.8*x + 0.6*z)", true)]
+    [InlineData("sdf(ball, 2*x, y, z)", false)]
+    [InlineData("sdf(ball, 0.707*x - 0.707*y, 0.707*x + 0.707*y, z)", false)]     // rounded: not orthogonal
+    [InlineData("sdf(ball, x*y, y, z)", false)]
+    [InlineData("sdf(ball, if(x > 0, x, x), y, z)", false)]
+    [InlineData("sdf(ball, sin(x), y, z)", false)]
+    [InlineData("2*sdf(ball)", false)]
+    public void Distance_leaves_are_recognised(string formula, bool distance)
+        => Assert.Equal(distance, ExpressionCompiler.CompileLeaf(formula, Ball()).IsDistance);
+
+    [Fact]
+    public async Task A_moved_mesh_also_skips_far_vertices()
+    {
+        var m = await TetMesher.BuildAsync(new MeshSettings { Constraints = "sdf(ball, x - 0.1, y, z) < 0", Meshes = Ball() });
+        RevealTests.AssertValid(m);
+        Assert.True(m.Statistics.FarSkipped > 0);
+    }
+}

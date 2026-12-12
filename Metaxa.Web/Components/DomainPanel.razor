@@ -1,3 +1,5 @@
+@using System.Globalization
+@inject MeshLibrary Meshes
 @* The Domain panel: inequalities, box and divisions, options. It edits Inputs; the shell builds. *@
 <p class="hint">Domain given by inequalities in x, y, z inside a box. Each inequality is a surface;
     <code>and</code> / <code>or</code> combine them.</p>
@@ -25,8 +27,41 @@
         <p class="hint">E.g. <code>x*x + y*y &lt; 0.5 and abs(z) &lt; 0.7</code>. Powers: <code>pow(x, 2)</code> or <code>x ** 2</code>
             (<code>^</code> is not a power). Functions: sin, cos, tan, exp, ln, log, sqrt, abs, min, max, pow, sinh, cosh, tanh, if(c, a, b)…
             Empty = the whole box. <code>min</code>, <code>max</code> and <code>abs</code> forming a whole side keep sharp edges;
-            elsewhere (<code>abs(x) + y &lt; 1</code>) their edges get rounded.</p>
+            elsewhere (<code>abs(x) + y &lt; 1</code>) their edges get rounded.
+            <code>sdf(name)</code>: a triangle mesh (see Meshes).</p>
     </details>
+</Section>
+
+<Section Title="Meshes" Note="sdf" Open="false">
+    <p class="hint"><code>sdf(name)</code> is the signed distance to a triangle mesh, negative inside: <code>sdf(bunny) &lt; 0</code>.
+        It combines with other inequalities (<code>sdf(bear) &lt; 0 and z &gt; -0.5</code>);
+        <code>sdf(bunny, x - 0.2, y, z) &lt; 0.05</code> moves the mesh and thickens it by 0.05;
+        <code>sdf(bear, cos(0.5)*x + sin(0.5)*y, -sin(0.5)*x + cos(0.5)*y, z)</code> turns it about z.
+        Several meshes can be combined: <code>sdf(bunny) &lt; 0 or sdf(bear, x - 1, y, z) &lt; 0</code>.</p>
+    <label class="check" title="Move and scale every mesh so that its bounding box is centred and its longest side spans [-1, 1] (proportions kept)">
+        <input type="checkbox" checked="@Inputs.ScaleMeshes" disabled="@Building" @onchange="OnScaleChanged" /> scale to the cube [-1, 1]³
+    </label>
+    <label>
+        Mesh
+        <select value="@Inputs.MeshName" disabled="@Building" @onchange="OnMeshChanged">
+            @foreach (var m in MeshLibrary.All)
+            {
+                <option value="@m.Name">@m.Name: @m.Description</option>
+            }
+        </select>
+    </label>
+    <div class="row2">
+        <button @onclick="ShowMeshInfoAsync" disabled="@(Building || _loading)" title="Load the mesh and show its size">Info</button>
+        <button @onclick="BoxFromMeshAsync" disabled="@(Building || _loading)" title="Set the box around the mesh (5 % margin), with cubic cells">Box from mesh</button>
+    </div>
+    @if (_loading)
+    {
+        <p class="hint">Loading…</p>
+    }
+    else if (_meshInfo is not null)
+    {
+        <p class="hint">@_meshInfo</p>
+    }
 </Section>
 
 <Section Title="Box and divisions" Note="@Inputs.DivisionsNote">
@@ -58,6 +93,28 @@
         <input type="checkbox" @bind="Inputs.QualityMesh" disabled="@Building" /> quality mesh
     </label>
     <p class="hint">Off: a fast first look at the domain. On: better boundary triangles, slower.</p>
+    <label class="check" title="Refines the background mesh where a surface hides inside a cell (a small ball, a thin plate or rod), so it is not lost">
+        <input type="checkbox" @bind="Inputs.RevealSmallFeatures" disabled="@Building" /> reveal small features
+    </label>
+    @if (Inputs.RevealSmallFeatures)
+    {
+        <div class="sub">
+            <label title="How far the background cells may be refined (bisection of the longest edge)">
+                smallest cell
+                <select value="@Inputs.RevealHalvings" disabled="@Building"
+                        @onchange="e => Inputs.RevealHalvings = int.Parse((string)e.Value!, CultureInfo.InvariantCulture)">
+                    <option value="1">h / 2</option>
+                    <option value="2">h / 4</option>
+                    <option value="3">h / 8</option>
+                    <option value="4">h / 16</option>
+                </select>
+            </label>
+            <label class="check" title="Also refines where a surface bends strongly for the cell size (thin rings, small holes)">
+                <input type="checkbox" @bind="Inputs.RevealCurvature" disabled="@Building" /> also strongly curved surfaces
+            </label>
+        </div>
+    }
+    <p class="hint">Reveal: features smaller than a cell would vanish without it. Off by default: it costs time.</p>
 </Section>
 
 <div class="panel-foot">
@@ -89,6 +146,48 @@
     [Parameter] public EventCallback<string> OnExampleNameChanged { get; set; }
 
     private string Invalid(SettingsField field) => Inputs.FieldError?.Field == field ? "invalid" : "";
+
+    private bool _loading;
+    private string? _meshInfo;
+
+    private void OnScaleChanged(ChangeEventArgs e)
+    {
+        Inputs.ScaleMeshes = e.Value is true;
+        _meshInfo = null;
+    }
+
+    private void OnMeshChanged(ChangeEventArgs e)
+    {
+        Inputs.MeshName = (string?)e.Value ?? Inputs.MeshName;
+        _meshInfo = null;
+    }
+
+    private async Task<LoadedMesh?> LoadAsync()
+    {
+        _loading = true;
+        try
+        {
+            var mesh = await Meshes.GetAsync(Inputs.MeshName, Inputs.ScaleMeshes);
+            _meshInfo = $"{mesh.Entry.Name}{(mesh.Fitted ? " (scaled)" : "")}: {mesh.Info}";
+            return mesh;
+        }
+        catch (Exception ex) when (ex is FormatException or InvalidOperationException)
+        {
+            _meshInfo = ex.Message;
+            return null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task ShowMeshInfoAsync() => await LoadAsync();
+
+    private async Task BoxFromMeshAsync()
+    {
+        if (await LoadAsync() is LoadedMesh mesh) Inputs.SetBoxAround(mesh);
+    }
 
     private async Task OnExampleSelected(ChangeEventArgs e)
     {

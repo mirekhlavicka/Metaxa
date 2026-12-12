@@ -25,6 +25,7 @@ public static partial class TetMesher
         {
             for (int k = 0; k < _leafCount; k++)
             {
+                if (_distanceLeaf is { } dl && dl[k]) { await EvaluateDistanceAsync(k); continue; }
                 var gk = _g[k];
                 var leaf = _domain!.Leaf(k);
                 for (int v = 0; v < _nv; v++)
@@ -36,6 +37,63 @@ public static partial class TetMesher
                 }
             }
         }
+
+        /// <summary>
+        /// A distance leaf (|g(p) − g(q)| ≤ |p − q|, e.g. sdf of a mesh, whose evaluation is expensive) on the background
+        /// grid: a vertex takes the best bound |g(u)| − |p − u| over its already known neighbours u (the previous corner in
+        /// x, y and z; for a cell centre the 8 corners of its cell). If that bound exceeds <see cref="FarMargin"/> edges the
+        /// vertex keeps it, with u's sign, without an evaluation; such a lower bound of |g| changes no decision: edges with
+        /// a sign change and tetrahedra the surface may cross have their vertices within one edge of the surface (exact),
+        /// and the reveal prefilter discards vertices more than 2 edges away (the margin is 2 edges with reveal). A bound of a bound is still a bound.
+        /// So _g of a distance leaf at a background vertex far from its surface is a lower bound with the right sign.
+        /// </summary>
+        private async Task EvaluateDistanceAsync(int k)
+        {
+            var gk = _g[k];
+            var leaf = _domain!.Leaf(k);
+            double hx = (_x1 - _x0) / _nx, hy = (_y1 - _y0) / _ny, hz = (_z1 - _z0) / _nz;
+            // longer than every background edge (the corner-centre edges are half a cell diagonal, shorter than the longest side)
+            double margin = (_s.RevealSmallFeatures ? RevealFarMargin : FarMargin) * Math.Max(hx, Math.Max(hy, hz));
+            int corners = (_nx + 1) * (_ny + 1) * (_nz + 1);
+            for (int v = 0; v < _nv; v++)
+            {
+                double bound = 0, sign = 0;
+                void From(int u)
+                {
+                    double gu = gk[u];
+                    if (!double.IsFinite(gu)) return;
+                    double b = Math.Abs(gu) - Math.Sqrt(Dist2(u, v));
+                    if (b > bound) { bound = b; sign = Math.Sign(gu); }
+                }
+                if (v < corners)
+                {
+                    int i = v % (_nx + 1), j = v / (_nx + 1) % (_ny + 1), l = v / ((_nx + 1) * (_ny + 1));
+                    if (i > 0) From(v - 1);
+                    if (j > 0) From(v - (_nx + 1));
+                    if (l > 0) From(v - (_nx + 1) * (_ny + 1));
+                }
+                else
+                {
+                    int c = v - corners, i = c % _nx, j = c / _nx % _ny, l = c / (_nx * _ny);
+                    for (int o = 0; o < 8; o++) From(Corner(i + (o & 1), j + (o >> 1 & 1), l + (o >> 2)));
+                    if (i > 0) From(v - 1);
+                }
+                double val;
+                if (bound > margin) { val = sign * bound; _farSkipped++; }
+                else val = leaf(_x[v], _y[v], _z[v]);
+                gk[v] = val;
+                if (val == 0) _flags[v] |= Bit(k);
+                if ((v & 4095) == 0) await ReportAsync("Evaluating", (k + (double)v / _nv) / _leafCount);
+            }
+        }
+
+        /// <summary>
+        /// Background vertices farther than this many longest edges from a distance leaf's surface are not evaluated: 1 is
+        /// enough for the cut (no sign change on their edges), reveal's prefilter looks 2 edges far.
+        /// </summary>
+        private const double FarMargin = 1.0, RevealFarMargin = 2.0;
+
+        private int _farSkipped;
 
         /// <summary>
         /// Sign of each leaf on tetrahedron t: -1 / +1 when all its vertices off the surface agree (vertices on the surface

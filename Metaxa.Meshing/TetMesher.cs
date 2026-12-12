@@ -31,7 +31,7 @@ public static partial class TetMesher
     public static async Task<TetMesh> BuildAsync(MeshSettings settings, MeshProgress? progress = null, CancellationToken ct = default)
     {
         settings.Validate();
-        var domain = string.IsNullOrWhiteSpace(settings.Constraints) ? null : DomainExpression.Parse(settings.Constraints);
+        var domain = string.IsNullOrWhiteSpace(settings.Constraints) ? null : DomainExpression.Parse(settings.Constraints, settings.Meshes);
         var builder = new Builder(domain, settings, progress, ct);
         return await builder.BuildAsync();
     }
@@ -59,6 +59,7 @@ public static partial class TetMesher
         private double[] _x = [], _y = [], _z = [];
         private ulong[] _flags = [];
         private readonly double[][] _g;    // _g[k][v] = g_k at vertex v (0 when v lies on surface k)
+        private readonly bool[] _exact;    // leaves with an exact gradient (formulas with sdf)
         private int _nv;
 
         // Tetrahedra: 4 vertex ids each, positively oriented
@@ -80,6 +81,10 @@ public static partial class TetMesher
             _ct = ct;
             _g = new double[_leafCount][];
             for (int k = 0; k < _leafCount; k++) _g[k] = [];
+            _exact = new bool[_leafCount];
+            for (int k = 0; k < _leafCount; k++) _exact[k] = domain!.HasGradient(k);
+            if (Enumerable.Range(0, _leafCount).Any(k => domain!.IsDistanceLeaf(k)))
+                _distanceLeaf = Enumerable.Range(0, _leafCount).Select(k => domain!.IsDistanceLeaf(k)).ToArray();
         }
 
         public async Task<TetMesh> BuildAsync()
@@ -89,6 +94,7 @@ public static partial class TetMesher
             if (_leafCount > 0)
             {
                 await EvaluateAllAsync();
+                if (_s.RevealSmallFeatures) await RevealAsync();     // before pruning: it would delete hidden features
                 await PruneOutsideAsync();
             }
 
@@ -164,8 +170,26 @@ public static partial class TetMesher
             _ => _domain!.EvaluateLeaf(s, x, y, z),
         };
 
+        /// <summary>Is surface s a leaf with an exact gradient (a formula with sdf)?</summary>
+        private bool Exact(int s) => s < _leafCount && _exact[s];
+
+        /// <summary>The value of surface s and its gradient: exact in one evaluation where the leaf has it, else forward differences.</summary>
+        private double ValueGradient(int s, double x, double y, double z, out double gx, out double gy, out double gz)
+        {
+            if (Exact(s))
+            {
+                var d = _domain!.EvaluateLeafGradient(s, x, y, z);
+                (gx, gy, gz) = (d.X, d.Y, d.Z);
+                return d.V;
+            }
+            double g = SurfaceValue(s, x, y, z);
+            (gx, gy, gz) = double.IsFinite(g) ? ForwardGradient(s, x, y, z, g) : (double.NaN, double.NaN, double.NaN);
+            return g;
+        }
+
         private (double Gx, double Gy, double Gz) Gradient(int s, double x, double y, double z)
         {
+            if (Exact(s)) { var d = _domain!.EvaluateLeafGradient(s, x, y, z); return (d.X, d.Y, d.Z); }
             double h = _diff, inv = 1 / (2 * h);
             return ((SurfaceValue(s, x + h, y, z) - SurfaceValue(s, x - h, y, z)) * inv,
                     (SurfaceValue(s, x, y + h, z) - SurfaceValue(s, x, y - h, z)) * inv,
@@ -175,6 +199,7 @@ public static partial class TetMesher
         /// <summary>Forward differences from the known value g at the point: 3 evaluations instead of 6 (enough for Newton).</summary>
         private (double Gx, double Gy, double Gz) ForwardGradient(int s, double x, double y, double z, double g)
         {
+            if (Exact(s)) { var d = _domain!.EvaluateLeafGradient(s, x, y, z); return (d.X, d.Y, d.Z); }
             double h = _diff, inv = 1 / h;
             return ((SurfaceValue(s, x + h, y, z) - g) * inv,
                     (SurfaceValue(s, x, y + h, z) - g) * inv,
@@ -184,8 +209,9 @@ public static partial class TetMesher
         /// <summary>Approximate distance of the point from surface s: |g| / |∇g|.</summary>
         private double DistanceTo(int s, double x, double y, double z)
         {
-            double g = SurfaceValue(s, x, y, z);
-            var (gx, gy, gz) = Gradient(s, x, y, z);
+            double g, gx, gy, gz;
+            if (Exact(s)) g = ValueGradient(s, x, y, z, out gx, out gy, out gz);
+            else { g = SurfaceValue(s, x, y, z); (gx, gy, gz) = Gradient(s, x, y, z); }
             double n = Math.Sqrt(gx * gx + gy * gy + gz * gz);
             return double.IsFinite(g) && n > 0 ? Math.Abs(g) / n : double.PositiveInfinity;
         }
@@ -209,10 +235,9 @@ public static partial class TetMesher
                 bool zero = true;
                 for (int i = 0; i < n; i++)
                 {
-                    g[i] = SurfaceValue(surfaces[i], px, py, pz);
+                    g[i] = ValueGradient(surfaces[i], px, py, pz, out double gx, out double gy, out double gz);
                     if (!double.IsFinite(g[i])) return false;
                     if (g[i] != 0) zero = false;
-                    var (gx, gy, gz) = ForwardGradient(surfaces[i], px, py, pz, g[i]);
                     j[i * 3] = gx; j[i * 3 + 1] = gy; j[i * 3 + 2] = gz;
                 }
                 if (zero) break;
@@ -231,9 +256,8 @@ public static partial class TetMesher
         {
             for (int i = 0; i < surfaces.Length; i++)
             {
-                double g = SurfaceValue(surfaces[i], x, y, z);
+                double g = ValueGradient(surfaces[i], x, y, z, out double gx, out double gy, out double gz);
                 if (!double.IsFinite(g)) return false;
-                var (gx, gy, gz) = ForwardGradient(surfaces[i], x, y, z, g);
                 if (!double.IsFinite(gx) || !double.IsFinite(gy) || !double.IsFinite(gz)) return false;
                 j[i * 3] = gx; j[i * 3 + 1] = gy; j[i * 3 + 2] = gz;
             }

@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @inject SceneInterop Scene
+@inject MeshLibrary Meshes
 
 @* The shell. A tool rail (left; a bottom bar on phones) chooses the panel; the panel can be closed so the view fills
    the screen. Each panel is a component (Components/*Panel.razor) made of collapsible sections; it edits its input
@@ -203,6 +204,9 @@
 
         await RunAsync(async (progress, ct) =>
         {
+            // the meshes named in sdf(...), fetched on first use
+            await progress("Loading meshes", 0);
+            settings = settings with { Meshes = await Meshes.ForConstraintsAsync(settings.Constraints, _domain.ScaleMeshes, ct) };
             var mesh = await TetMesher.BuildAsync(settings, progress, ct);
             _unrefined = null;
             _deviation = null;

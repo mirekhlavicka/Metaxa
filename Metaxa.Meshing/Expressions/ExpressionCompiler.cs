@@ -2,6 +2,7 @@ using System.Globalization;
 using NCalc;
 using NCalc.Exceptions;
 using NCalc.Factories;
+using Metaxa.Meshing.Sdf;
 
 namespace Metaxa.Meshing.Expressions;
 
@@ -24,15 +25,50 @@ internal delegate bool Condition3(double x, double y, double z);
 ///    <c>if(cond, a, b)</c> or <c>cond ? a : b</c>;
 ///  - functions (case-insensitive): abs, sign, sqrt, cbrt, exp, ln, log (1 argument = natural, 2 = base),
 ///    log10, pow, sin, cos, tan, asin, acos, atan, atan2, sinh, cosh, tanh, floor, ceiling, round, truncate,
-///    min, max (2 or more arguments), ieeeremainder, if.
+///    min, max (2 or more arguments), ieeeremainder, if;
+///  - sdf(name, x, y, z): the signed distance to a loaded triangle mesh (negative inside); name is the mesh's name,
+///    bare or in quotes; the coordinates may be expressions (sdf(m, x - 0.2, y, z) moves the shape); sdf(name) is
+///    sdf(name, x, y, z).
 /// <c>^</c> is rejected with a hint, because NCalc reads it as bitwise xor.
 /// </summary>
-public static class ExpressionCompiler
+public static partial class ExpressionCompiler
 {
     private readonly record struct Compiled(Function3 F, bool IsConstant, double Value);
 
+    // the meshes sdf(...) may name, during one Compile call; whether sdf was used
+    [ThreadStatic] private static IReadOnlyDictionary<string, TriangleMeshDistance>? _meshes;
+    [ThreadStatic] private static bool _usesSdf;
+
     /// <summary>Parses and compiles <paramref name="formula"/>. Throws <see cref="FormatException"/> on errors.</summary>
-    public static Function3 Compile(string formula)
+    /// <param name="meshes">Meshes for <c>sdf(name, ...)</c>, by name (case-insensitive).</param>
+    public static Function3 Compile(string formula, IReadOnlyDictionary<string, TriangleMeshDistance>? meshes = null)
+        => CompileLeaf(formula, meshes).F;
+
+    /// <summary>
+    /// Compiles <paramref name="formula"/> and, when it uses sdf(...), also its exact gradient (forward differentiation of
+    /// the same tree; for sdf the gradient is (p − q) / d with q the nearest point of the mesh). Formulas without sdf get
+    /// no gradient: their leaves keep the numerical derivatives of the mesher. <see cref="CompiledLeaf.IsDistance"/>:
+    /// the formula is sdf(name) (or sdf(name, x, y, z)) plus or minus a constant, so |g| is the distance to its zero set.
+    /// </summary>
+    public static CompiledLeaf CompileLeaf(string formula, IReadOnlyDictionary<string, TriangleMeshDistance>? meshes = null)
+    {
+        var (savedMeshes, savedUses) = (_meshes, _usesSdf);
+        _meshes = meshes;
+        _usesSdf = false;
+        try
+        {
+            var tree = ParseTree(formula);
+            var f = Number(tree).F;
+            if (!_usesSdf) return new CompiledLeaf(f, null, false);
+            return new CompiledLeaf(f, Gradient(tree), IsDistance(tree));
+        }
+        finally
+        {
+            (_meshes, _usesSdf) = (savedMeshes, savedUses);
+        }
+    }
+
+    private static LogicalExpression ParseTree(string formula)
     {
         if (string.IsNullOrWhiteSpace(formula))
             throw new FormatException("Empty formula.");
@@ -51,7 +87,7 @@ public static class ExpressionCompiler
             throw new FormatException(ex.Message, ex);
         }
 
-        return Number(tree).F;
+        return tree;
     }
 
     // ------------------------------------------------------------------ numeric expressions
@@ -216,6 +252,7 @@ public static class ExpressionCompiler
             Arity(name, n, 3);
             return If(Condition(fn.Parameters[0]), Number(fn.Parameters[1]), Number(fn.Parameters[2]));
         }
+        if (name == "sdf") return Sdf(fn);
 
         var args = new Compiled[n];
         for (int i = 0; i < n; i++) args[i] = Number(fn.Parameters[i]);
@@ -255,6 +292,29 @@ public static class ExpressionCompiler
             default:
                 throw new FormatException($"Unknown function '{fn.Identifier.Name}'.");
         }
+    }
+
+    private static Compiled Sdf(Function fn)
+    {
+        var sdf = SdfMesh(fn);
+        if (SdfAtPoint(fn)) return new((x, y, z) => sdf.Signed(x, y, z), false, 0);
+        var (fx, fy, fz) = (Number(fn.Parameters[1]).F, Number(fn.Parameters[2]).F, Number(fn.Parameters[3]).F);
+        return new((x, y, z) => sdf.Signed(fx(x, y, z), fy(x, y, z), fz(x, y, z)), false, 0);
+    }
+
+    private static bool IsVariable(LogicalExpression e, string name) => e is Identifier id && string.Equals(id.Name, name, StringComparison.OrdinalIgnoreCase);
+
+    private static TriangleMeshDistance FindMesh(string name)
+    {
+        if (_meshes is { } meshes)
+        {
+            if (meshes.TryGetValue(name, out var m)) return m;
+            foreach (var (key, value) in meshes)
+                if (string.Equals(key, name, StringComparison.OrdinalIgnoreCase)) return value;
+        }
+        throw new FormatException(_meshes is null || _meshes.Count == 0
+            ? $"Mesh '{name}' is not loaded (no meshes are loaded)."
+            : $"Mesh '{name}' is not loaded: use one of {string.Join(", ", _meshes.Keys)}.");
     }
 
     private static bool Arity(string name, int n, int expected)

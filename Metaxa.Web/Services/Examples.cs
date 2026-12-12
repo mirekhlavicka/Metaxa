@@ -1,7 +1,11 @@
 namespace Metaxa.Web.Services;
 
-/// <summary>A domain example: its constraints, the divisions of the cube [-Half, Half]³.</summary>
-public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1);
+/// <summary>
+/// A domain example: its constraints, the divisions of the cube [-Half, Half]³; Reveal: it has features smaller than a
+/// cell, and picking it turns on "reveal small features"; Mesh: it uses sdf of that mesh, fitted to [-1, 1]³ (picking it
+/// turns on "scale to the cube").
+/// </summary>
+public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null);
 
 /// <summary>The examples offered in the Domain panel (and by name in the address: ?example=Torus).</summary>
 public static class Examples
@@ -29,6 +33,15 @@ public static class Examples
         new("Sphere with a narrow bore (refine)", "x*x + y*y + z*z < 0.64 and x*x + y*y > 0.04", 16),
         new("Ellipsoid with a slanted bore (refine)", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03", 20),
         new("Cylinder with a wavy top (refine)", "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)", 20),
+        new("Ball with a small ball on its surface (reveal)", "x*x + y*y + z*z < 0.98 or (x - 0.62)**2 + (y - 0.55)**2 + (z - 0.58)**2 < 0.0016", 16, Reveal: true),
+        new("Tiny balls (reveal)", "(x - 0.33)**2 + (y - 0.21)**2 + (z - 0.17)**2 < 0.0025 or (x + 0.41)**2 + (y - 0.37)**2 + (z + 0.29)**2 < 0.0016", 16, Reveal: true),
+        new("Thin plate with a thin rod (reveal)", "((z - 0.03)**2 < 0.000625 and abs(x) < 0.7 and abs(y) < 0.7) or ((x - 0.03)**2 + (y - 0.02)**2 < 0.0009 and abs(z) < 0.7)", 16, Reveal: true),
+        new("Bunny (mesh)", "sdf(bunny) < 0", 24, 1.05, Mesh: "bunny"),
+        new("Bear (mesh)", "sdf(bear) < 0", 24, 1.05, Mesh: "bear"),
+        new("Bunny with a spherical bite (mesh)", "sdf(bunny) < 0 and (x - 0.1)**2 + (y + 0.55)**2 + (z + 0.3)**2 > 0.16", 24, 1.05, Mesh: "bunny"),
+        new("Bear in a hollow ball, cut open (mesh)", "(sdf(bear) < 0 or (x*x + y*y + z*z < 1.1 and x*x + y*y + z*z > 0.9)) and y > -0.3", 32, 1.1, Mesh: "bear"),
+        new("Bunny and bear (mesh)", "sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0", 28, 1.3, Mesh: "bunny"),
+        new("Thick bunny shell (mesh)", "abs(sdf(bunny)) < 0.03 and z < 0.4", 32, 1.05, Mesh: "bunny"),
         new("Whole box", "", 8),
     ];
 

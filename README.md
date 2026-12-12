@@ -2,6 +2,7 @@
 
 Type a domain such as `x*x + y*y + z*z < 0.8 and z < 0.3` and get a conforming, good-quality
 tetrahedral mesh of it, fully in the browser (Blazor WebAssembly + ThreeJS), hostable on any static web server.
+Triangle meshes (STL) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
 It is the 3D step towards FEM (heat and wave equations) on tetrahedral meshes; nothing is solved yet.
 
 **Live demo: https://mirekhlavicka.github.io/Metaxa/**
@@ -19,7 +20,7 @@ It is the 3D step towards FEM (heat and wave equations) on tetrahedral meshes; n
 ```bash
 dotnet run --project Metaxa.Web --launch-profile http                 # http://localhost:5151
 dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish    # AOT, needs: dotnet workload install wasm-tools
-dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 10 s
+dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 20 s
 ```
 
 Debug runs interpreted and meshing is many times slower; use the published (Release, AOT) app for big meshes.
@@ -30,15 +31,29 @@ Debug runs interpreted and meshing is many times slower; use the published (Rele
 
 ## Using the app
 
-* **Box** X/Y/Z min and max and the **divisions** per axis. "Cubic cells (from x)" sets the Y and Z divisions
-  so that the cells are cubes.
-* **Inequalities** - one domain expression, see below. Empty = the whole box. "Examples" fills in ready-made
-  domains (sphere, cylinder, torus, union of spheres, cone, hollow sphere, pipe tee, bracket with a hole, gyroid...).
-* **Build mesh** / **Cancel**, with progress of each phase.
-* **View**: clip plane along x, y or z (by tetrahedron centroid, so the inside of the mesh is visible), colours by
-  surface (with legend) or by quality, wireframe. Mouse: rotate, zoom, pan.
-* **Statistics**: vertices, tetrahedra, boundary faces, vertices on curves and corners, min / mean quality,
-  dihedral angles, and counts of the individual operations (snaps, cuts, flips, collapses), time.
+The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, **Refine** and **View**;
+**Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view.
+
+* **Domain**
+  * **Inequalities** - one domain expression, see below. Empty = the whole box. "Example" fills in ready-made
+    domains (sphere, torus, unions, pipe tee, bracket with a hole, gyroid, small features, meshes...).
+    Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
+  * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
+    pear. "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
+    longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
+    cube. "Info" shows a mesh's size and box, "Box from mesh" sets the box around it.
+  * **Box and divisions** - X/Y/Z min and max and the divisions per axis. "Cubic cells (from x)" sets the Y and Z
+    divisions so that the cells are cubes.
+  * **Options** - *quality mesh* (better boundary triangles for FEM, about 1.3× slower; off = a fast first look);
+    *reveal small features* (features smaller than a cell, such as a small ball or a thin plate, are found and the
+    background mesh is refined around them; smallest cell h/2 to h/16; optionally also strongly curved surfaces).
+* **Refine** - curvature refinement of the built mesh: boundary edges whose chord deviates from the exact surface or
+  curve by more than a relative tolerance are split, then the mesh is improved around them. "Check the deviation"
+  measures it first, "Back to the unrefined mesh" undoes all refinements.
+* **View** - clip plane along x, y or z (by tetrahedron centroid, so the inside of the mesh is visible), colours by
+  surface (with legend) or by quality, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
+  curves and corners, min / mean quality, dihedral angles, boundary triangle angles, counts of the individual
+  operations, time. Mouse: rotate, zoom, pan.
 
 ## Domain expressions
 
@@ -49,6 +64,10 @@ Debug runs interpreted and meshing is many times slower; use the published (Rele
   sinh cosh tanh floor ceiling round truncate min max ieeeremainder if(cond, a, b)`, `cond ? a : b`, constants `pi`, `e`.
   Comparisons are allowed only inside `if` / `?:`.
 * Where an expression is undefined (NaN, e.g. `sqrt` of a negative number) the point is outside.
+* `sdf(name, x, y, z)` - the signed distance to a triangle mesh (negative inside); `sdf(name)` is short for
+  `sdf(name, x, y, z)`. The coordinates may be expressions: `sdf(bunny, x - 0.2, y, z) < 0.05` moves the mesh and
+  thickens it by 0.05, `sdf(bear, cos(0.5)*x + sin(0.5)*y, -sin(0.5)*x + cos(0.5)*y, z) < 0` turns it about z,
+  `abs(sdf(bunny)) < 0.03` is a shell. Meshes combine with each other and with formulas like any inequality.
 
 Examples:
 
@@ -57,6 +76,7 @@ x*x + y*y < 0.6 and abs(z) < 0.7                                  cylinder with 
 (x - 0.35)**2 + y*y + z*z < 0.36 or (x + 0.35)**2 + y*y + z*z < 0.36    two spheres
 x*x + y*y + z*z < 0.81 and x*x + y*y + z*z > 0.49                 hollow sphere
 abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4    gyroid
+sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0                  a moved, thickened bunny and a bear
 ```
 
 ## Using the library
@@ -78,7 +98,28 @@ var mesh = await TetMesher.BuildAsync(new MeshSettings
 // mesh.SurfaceLabels             text of each surface; mesh.Statistics = numbers of the run
 ```
 
+Options: `QualityMesh`, `RevealSmallFeatures` (with `RevealHalvings`, `RevealCurvature`).
 Tuning (defaults are fine): `SnapFraction`, `SmoothingPasses`, `FlipRounds`, `ImproveBelow`, `RepairRounds`.
+
+Curvature refinement of a finished mesh:
+
+```csharp
+var refined = await TetMesher.RefineAsync(mesh, new RefineSettings { Tolerance = 0.02 }, progress: null, CancellationToken.None);
+```
+
+Triangle meshes for `sdf(name)`:
+
+```csharp
+using Metaxa.Meshing.Sdf;
+
+var bunny = Stl.Read(File.ReadAllBytes("bunny.stl")).FitToCube();      // binary or ASCII STL; FitToCube is optional
+var settings = new MeshSettings
+{
+    XMin = -1.05, XMax = 1.05, YMin = -1.05, YMax = 1.05, ZMin = -1.05, ZMax = 1.05,
+    Constraints = "sdf(bunny) < 0 and z > -0.5",
+    Meshes = new Dictionary<string, TriangleMeshDistance> { ["bunny"] = new(bunny.Vertices, bunny.Triangles) },
+};
+```
 
 ## Algorithm
 
@@ -101,6 +142,24 @@ Tuning (defaults are fine): `SnapFraction`, `SmoothingPasses`, `FlipRounds`, `Im
    nearly flat surface, and edge collapse (only towards the same or a more constrained vertex, with the link
    condition). Each operation is done only if the worst replaced tetrahedron improves; then smoothing again.
 
+Options and extras:
+
+* **Reveal small features** (option) - before cutting, tetrahedra that may hide a surface (all vertices on one side,
+  e.g. a ball smaller than a cell) are found with few evaluations (stored values, one gradient, Newton steps inside
+  the tetrahedron), and the background mesh is refined there by longest-edge bisection with closure; optionally also
+  where a surface bends strongly for the cell size.
+* **Quality mesh** (option) - smoothing and flips also improve the boundary triangles.
+* **Curvature refinement** (Refine tool) - a post-processing step: boundary edges whose chord deviates from the exact
+  surface or curve are bisected, the new vertices are projected exactly, and the mesh is improved around them without
+  losing the approximation.
+* **Triangle meshes as leaves** - `sdf(...)` uses a C# port of
+  [TriangleMeshDistance](https://github.com/InteractiveComputerGraphics/TriangleMeshDistance) (sphere hierarchy,
+  angle-weighted pseudonormals for the sign). Formulas with `sdf` get exact gradients by forward differentiation
+  (value and gradient in one distance query). When a leaf is a true distance (`sdf` of a shifted or rotated point,
+  plus a constant), background vertices far from its surface get a bound from their neighbours instead of a query,
+  without changing the mesh. Builds of 20k-50k triangle meshes take about 0.1 s at 16 and 0.2-0.5 s at 32 divisions
+  in the browser.
+
 Quality is the mean ratio (1 = regular tetrahedron). Typical results: minimum 0.55-0.6, mean about 0.92, no inverted
 tetrahedra, boundary vertices on their surfaces to about 1e-16.
 
@@ -111,3 +170,13 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
   the edge they make is rounded; write it as separate inequalities.
 * An edge whose function changes sign twice along it is not detected (use more divisions).
 * Faces at the border of an undefined (NaN) region have no surface and their vertices are not moved.
+* Triangle meshes for `sdf` must be closed and consistently oriented; for an open mesh the inside / outside sign is
+  unreliable near the holes (the Info shows it). Creases of a triangle mesh are not sharp features of the tetrahedral
+  mesh (only curves between different inequalities are); they are resolved at the cell size.
+
+## Third-party code
+
+* ThreeJS 0.186.0 (MIT), in `Metaxa.Web/wwwroot/lib/three`.
+* `Metaxa.Meshing/Sdf/TriangleMeshDistance.cs` is a C# port of
+  [TriangleMeshDistance](https://github.com/InteractiveComputerGraphics/TriangleMeshDistance)
+  by José Antonio Fernández Fernández (MIT licence; the notice is in the file).

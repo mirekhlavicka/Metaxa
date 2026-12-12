@@ -18,6 +18,25 @@ public sealed record MeshSettings
     /// <summary>Inequalities with and / or (see <see cref="DomainExpression"/>). Empty = the whole box.</summary>
     public string Constraints { get; init; } = "";
 
+    /// <summary>Triangle meshes the inequalities may use as <c>sdf(name, x, y, z)</c> (signed distance, negative inside), by name.</summary>
+    public IReadOnlyDictionary<string, Sdf.TriangleMeshDistance>? Meshes { get; init; }
+
+    /// <summary>
+    /// Reveal small features: before cutting, the background mesh is searched for surfaces hidden inside a tetrahedron
+    /// (all its vertices on one side, e.g. a ball smaller than a cell), and such tetrahedra are refined by bisection of
+    /// the longest edge, so the cut sees the feature. Off by default: the fast mesh stays as it is.
+    /// </summary>
+    public bool RevealSmallFeatures { get; init; }
+
+    /// <summary>How many times the background edges may be halved there (1: h/2, 2: h/4, 3: h/8, 4: h/16).</summary>
+    public int RevealHalvings { get; init; } = 2;
+
+    /// <summary>
+    /// With <see cref="RevealSmallFeatures"/>: also refine tetrahedra the surface crosses where it bends too much for
+    /// their size (the leaf at the edge midpoints against the linear interpolation of the ends).
+    /// </summary>
+    public bool RevealCurvature { get; init; }
+
     // ---- tuning (defaults are fine for normal use) ----
 
     /// <summary>A root closer than this fraction of the edge to an end vertex moves (snaps) that vertex instead of cutting.</summary>
@@ -62,6 +81,8 @@ public sealed record MeshSettings
             throw new ArgumentException("Too many cells (at most 4 000 000).");
         if (!(SnapFraction >= 0 && SnapFraction < 0.5))
             throw new ArgumentException("SnapFraction must be in [0, 0.5).");
+        if (RevealHalvings < 1 || RevealHalvings > 4)
+            throw new ArgumentException("RevealHalvings must be 1 to 4.");
         if (!(ImproveBelow >= 0 && ImproveBelow <= 1))
             throw new ArgumentException("ImproveBelow must be in [0, 1].");
     }

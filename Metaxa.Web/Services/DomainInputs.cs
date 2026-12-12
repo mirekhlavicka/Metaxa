@@ -21,6 +21,17 @@ public sealed class DomainInputs
     public string ExampleName { get; set; } = Examples.All[0].Name;
     public bool QualityMesh { get; set; }
 
+    /// <summary>Reveal features smaller than a cell (refines the background mesh before cutting), with its sub-options.</summary>
+    public bool RevealSmallFeatures { get; set; }
+    public int RevealHalvings { get; set; } = 2;
+    public bool RevealCurvature { get; set; }
+
+    /// <summary>Meshes for sdf(name) are moved and scaled to the cube [-1, 1]³ (their proportions kept).</summary>
+    public bool ScaleMeshes { get; set; } = true;
+
+    /// <summary>The mesh chosen in the Meshes section (for its information and "Box from mesh").</summary>
+    public string MeshName { get; set; } = MeshLibrary.All[0].Name;
+
     /// <summary>Set by a rejected build, cleared when that input is edited.</summary>
     public FieldError? FieldError { get; set; }
 
@@ -28,6 +39,8 @@ public sealed class DomainInputs
     {
         ExampleName = ex.Name;
         Constraints = ex.Constraints;
+        if (ex.Reveal) RevealSmallFeatures = true;      // the example needs it; other examples leave the choice alone
+        if (ex.Mesh is { } mesh) { ScaleMeshes = true; MeshName = mesh; }   // written for the fitted mesh
         for (int a = 0; a < 3; a++)
         {
             Min[a] = -ex.Half;
@@ -40,6 +53,34 @@ public sealed class DomainInputs
     public void ClearError(SettingsField field)
     {
         if (FieldError?.Field == field) FieldError = null;
+    }
+
+    /// <summary>
+    /// The box around the mesh with a margin of 5 % of its longest side; the longest axis keeps the largest of the current
+    /// divisions and the others get (nearly) cubic cells.
+    /// </summary>
+    public void SetBoxAround(LoadedMesh mesh)
+    {
+        var (lo, hi) = (mesh.Sdf.Min, mesh.Sdf.Max);
+        double[] min = [lo.X, lo.Y, lo.Z], max = [hi.X, hi.Y, hi.Z];
+        double size = Math.Max(max[0] - min[0], Math.Max(max[1] - min[1], max[2] - min[2])), margin = 0.05 * size;
+        double h = (size + 2 * margin) / Math.Max(1, Divisions.Max());
+        for (int a = 0; a < 3; a++)
+        {
+            Min[a] = Nice(min[a] - margin, size);
+            Max[a] = Nice(max[a] + margin, size);
+            Divisions[a] = Math.Max(1, (int)Math.Round((Max[a] - Min[a]) / h));
+        }
+        FieldError = null;
+    }
+
+    /// <summary>Rounded to 3 significant digits of the size (readable box inputs).</summary>
+    private static double Nice(double v, double size)
+    {
+        int e = (int)Math.Floor(Math.Log10(size)) - 2;
+        if (e < 0) return Math.Round(v, Math.Min(15, -e));       // decimal digits: no 32.300000000000004
+        double step = Math.Pow(10, e);
+        return Math.Round(v / step) * step;
     }
 
     /// <summary>Sets the y and z divisions so that the cells are (nearly) cubes, like x.</summary>
@@ -86,6 +127,9 @@ public sealed class DomainInputs
             DivisionsX = Divisions[0], DivisionsY = Divisions[1], DivisionsZ = Divisions[2],
             Constraints = Constraints ?? "",
             QualityMesh = QualityMesh,
+            RevealSmallFeatures = RevealSmallFeatures,
+            RevealHalvings = Math.Clamp(RevealHalvings, 1, 4),
+            RevealCurvature = RevealCurvature,
         };
     }
 }

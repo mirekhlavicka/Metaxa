@@ -287,6 +287,13 @@ public static partial class TetMesher
                 BoundaryFlips = _boundaryFlips,
                 Collapses = _collapses,
                 PrunedTetrahedra = _pruned,
+                RevealCandidates = _revealCandidates,
+                RevealConfirmed = _revealConfirmed,
+                RevealBent = _revealBent,
+                RevealSplits = _revealSplits,
+                RevealMilliseconds = _revealMilliseconds,
+                RevealEvaluations = _revealEvaluations,
+                FarSkipped = _farSkipped,
                 Milliseconds = _clock.Elapsed.TotalMilliseconds,
             };
         }

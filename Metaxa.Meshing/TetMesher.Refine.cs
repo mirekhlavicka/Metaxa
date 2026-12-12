@@ -25,7 +25,7 @@ public static partial class TetMesher
     {
         refine.Validate();
         var s = mesh.Settings;
-        var domain = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints);
+        var domain = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints, s.Meshes);
         var builder = new Builder(domain, s, progress, ct);
         return await builder.RefineAsync(mesh, refine);
     }
@@ -38,7 +38,7 @@ public static partial class TetMesher
     {
         refine.Validate();
         var s = mesh.Settings;
-        var domain = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints);
+        var domain = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints, s.Meshes);
         var builder = new Builder(domain, s, progress, ct);
         return await builder.DeviationAsync(mesh.X, mesh.Y, mesh.Z, mesh.BoundaryFaces, mesh.FaceSurface, refine);
     }

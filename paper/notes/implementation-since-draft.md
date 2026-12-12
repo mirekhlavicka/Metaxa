@@ -1,0 +1,331 @@
+# Implementation since the paper draft (2026-12-11)
+
+Working notes for a later paper session. The sections in `paper/sections/` were drafted on 2026-12-11 and describe
+the build pipeline as it was then. Since then three features were added to the code. None of them is in the paper yet.
+This file states exactly what the code does (with file names), the parameter values and the measured numbers, so the
+paper can be updated from it. Read the code before writing: the root `CLAUDE.md` has the same facts in short form,
+and the code comments are authoritative.
+
+Timing conventions: "native" = desktop .NET JIT, warm (as `scripts/Experiments`); "AOT" = the published
+Blazor WebAssembly app (AOT + SIMD) in Edge. The interpreted dev server is 10–50× slower and was never used for numbers.
+
+Contents:
+1. Curvature refinement (a posteriori, a post-processing step) — `TetMesher.Refine.cs`
+2. Reveal small features (a priori refinement of the background mesh) — `TetMesher.Reveal.cs`
+3. SDF leaves: signed distance to a triangle mesh — `Sdf/`, `Expressions/GradientCompiler.cs`, `TetMesher.Apriori.cs`
+4. Where it could go in the paper, and references to check
+
+---
+
+## 1. Curvature refinement (a posteriori)
+
+`TetMesher.RefineAsync(mesh, RefineSettings)`, `TetMesher.Refine.cs`. A separate step on a finished mesh (the UI's
+Refine tool), not part of the build. `TetMesh.Settings` keeps the build settings, so the leaves are available again.
+`MeasureDeviationAsync` only measures (worst chord deviation δ/L on surfaces and on curves, and the number of edges
+a refinement would split).
+
+- **Measure.** Each boundary edge gets the surfaces of its two boundary triangles: the same surface = a surface edge,
+  different surfaces = a curve edge. Its midpoint is projected exactly (`Project`, the same min-norm Newton method as
+  in the build: one surface, or the curve of two). The edge is split if
+  - δ > `Tolerance` · L (relative tolerance, δ = distance of the midpoint from its projection, L = edge length),
+  - L > `MinEdgeFraction` · h,
+  - and δ < L/2.
+
+  A triangle whose edges are all fine but whose centre deviates by more than 4/3 · tolerance · L gets its longest
+  edge split.
+- **Split.** Edge bisection in all tetrahedra around the edge (conforming by itself), with longest-edge propagation
+  only to edges at least `PropagateRatio` = 1.25× longer. Strict LEPP gave about 2× the vertices, spread into the
+  regular interior, and 1.5× worse worst tetrahedra. The new vertex is projected onto the edge's surface(s). A split
+  that would invert a tetrahedron is skipped.
+- **Improvement with the approximation protected.** Smoothing and flips run around the new vertices, always
+  triangle-aware (boundary triangle quality counts, as in quality mode, also in fast mode):
+  - boundary 2-2 flips only if the new edge is within the tolerance;
+  - collapses only if each new boundary edge deviates by less than half the tolerance, or by no more than the edges it
+    replaces (`CollapseKeepsChords`; with only "within the tolerance" the cylinder lost volume accuracy);
+  - curve vertices move only if their curve edges stay within the tolerance or do not get worse (checked moves, not
+    fixed vertices);
+  - move limits follow the local edge length.
+
+  The flips start only in the refined region (the new vertices and their neighbours, growing with what each flip
+  round touched). Last in each round come angle flips: the 2-2 flip of a boundary edge on one surface, if the smallest
+  angle of its two triangles rises by ≥ 1° and the tetrahedra do not get worse.
+- **Results** (tolerance 0.02, 3 rounds, fast / quality mode):
+
+  | | worst tet | smallest boundary angle | triangles < 30° |
+  |---|---|---|---|
+  | torus | 0.52 / 0.49 | 23.2° / 22.7° | 265 / 376 |
+  | gyroid | – | 22.3° / 21.4° | 568 / 481 |
+
+  Before the triangle-aware stage the torus in fast mode had 18.4° and 565 triangles below 30°; the gyroid 15.7° and
+  1758. The remaining weak spot: bisection halves equilateral triangles into 30-60-90 triangles, so angles of 22–30°
+  remain.
+- **Cost** (tolerance 0.03, 2 rounds): torus native 0.38 s against a 0.09 s build; AOT about 1 s against 0.21 s.
+- **Volume error is not a fair measure** when convex and concave surfaces cancel. The hollow hemisphere ("bowl") and
+  the sphere with a bore get a larger net volume error after refinement, because only the strongly curved surface is
+  refined. For the bowl the inner surface gap goes 8.1e-3 → 4.4e-3, while the outer stays at −8e-3.
+- **Examples** (tests and UI, marked "refine"): plate with a small hole, cube with two crossing holes of different radii
+  (equal radii give two ellipses crossing at 4 singular points: a degenerate curve, where refinement made 5° triangles),
+  pipe with a small side hole, half of a thin ring (6 % volume error before refinement), ring cut by a sphere, sphere
+  with a narrow bore, ellipsoid with a slanted bore, cylinder with a wavy top.
+- Tests: `RefineTests`.
+
+## 2. Reveal small features (a priori refinement of the background mesh)
+
+`MeshSettings.RevealSmallFeatures` (off by default), `RevealHalvings` (1–4: smallest edge h/2 … h/16, default 2 =
+h/4), `RevealCurvature` (sub-option). Code: `TetMesher.Reveal.cs`. Runs after the leaves are evaluated at the
+background vertices and **before pruning**, which would otherwise delete the tetrahedra around a hidden feature.
+
+**Problem.** A feature that lies inside one cell without crossing any edge (a ball smaller than a cell, a thin plate
+or rod between grid planes) has the same leaf sign at all vertices, so the lattice method never sees it.
+
+**Refinement.** Bisection of the longest edge with closure (Rivara):
+- a tetrahedron around the edge whose own longest edge is a different one gets that edge split first;
+- edge lengths are rounded to a fixed grid (quantum h² · 1e-9) and ties are broken by the edge key, so the order is
+  strict and the result deterministic;
+- no edge shorter than h / 2^`RevealHalvings` is split.
+
+It runs on a dynamic mesh: flat linked lists of the tetrahedra around each vertex. (A `List<int>` per vertex was slow and
+kept the WebAssembly GC busy.) A worklist checks every tetrahedron once and new ones as they appear. Global levels
+instead made a thin rod refine one band per level: 51 levels, 1.9 s → 0.17 s with the worklist.
+
+**Marks** (a tetrahedron is refined if one of them holds):
+- **Hidden surface.** A leaf has the same sign at all 4 vertices, and it would matter if it were undecided there
+  (three-valued `Classify` with that leaf set to "unknown"). Then:
+  1. a filter without evaluation: |g| / slope < 2 L, with the slope from the stored values along the vertex's edges;
+  2. at the most promising vertex only, the gradient (cached), requiring |g|/|∇g| < L;
+  3. up to 4 Newton steps from it, each going 1.5× the Newton step and kept inside the tetrahedron. Plain Newton from
+     outside a convex g never crosses the zero; the 1.5× overshoot does. A predicted zero outside the tetrahedron
+     ends the search without an evaluation.
+
+  The tetrahedron is marked if a sign change is found.
+- **Unresolved feature** (a global pass when the worklist is empty, stored values only). Take the components of
+  same-sign vertices. A component is unresolved if it has no "deep" vertex (one whose linear edge roots are all at least
+  0.5 of the edge away) or is a single vertex: the cut's snapping would remove it. Without this mark the hidden ball
+  first got 2 inside vertices and then vanished. |g|/|∇g| does not work here: the gradient vanishes at the centre of
+  g = d² − r²; at the middle of a 0.05 plate it said 0.25.
+- **Curvature** (sub-option; tetrahedra the surface crosses). The 6 edge-midpoint second differences give the Hessian
+  (a 6×6 solve). Its tangential part, divided by the gradient of the linear interpolation, is the surface curvature κ.
+  Refine if κ L / 8 > 0.05. The second difference of g itself is not usable: it flagged flat plates of (z − c)² < t²
+  (23k vertices). Midpoint values are kept per edge and reused when that edge is split.
+
+**Evaluations are kept low on purpose**, so that an expensive leaf (an SDF, section 3) stays affordable. They are
+counted (`RevealEvaluations`; a finite-difference gradient counts 3).
+
+**Results** (16 divisions; "curvature" = with the sub-option):
+
+| Case | Without reveal | With reveal | With curvature |
+|---|---|---|---|
+| hidden ball r = 0.04 (cell 0.125) | lost | 82 % of the volume | 89 % |
+| tiny balls (volume error) | – | −41 % | −10 % |
+| thin rod (volume error) | – | −12 % | −7.6 % |
+| plate thinner than a cell | – | exact | – |
+| half thin ring, thin torus (volume error) | 6.3 % | – | 0.8 % |
+| plate with a small hole (volume error) | 1.6e-3 | – | 2.4e-4 |
+
+- Sphere, gyroid, unions and a thin shell: unchanged (bit-identical, no splits).
+- A small ball (r 0.04) sticking 0.06 out of a ball of r 0.99: lost without reveal. With it, the intersection curve is
+  meshed and the volume grows by 2.8e-4 (the exact bump is 2.33e-4; the rest is the big sphere refined around it).
+- Worst tetrahedron ≥ 0.46; mean quality drops to about 0.75 in strongly graded meshes.
+
+**Cost** (AOT):
+- gyroid 1.4 → 1.75 s;
+- hidden ball 0.03 → 0.12 s;
+- torus with curvature 0.09 → 0.21 s;
+- plate with a rod, with curvature: 1.5 s (20k vertices);
+- natively 10–30 % of the build when nothing is found.
+
+**Known limit.** Smoothing still uses the global h for its move limits (0.5 h). That is safe, because moves are kept
+only if quality improves, but the limits are loose in refined regions.
+
+Tests: `RevealTests`.
+
+## 3. SDF leaves: signed distance to a triangle mesh
+
+A leaf may contain `sdf(name, x, y, z)`: the signed distance to a closed triangle mesh, negative inside. `sdf(name)`
+is short for `sdf(name, x, y, z)`. The coordinates may be any expressions, so the mesh can be moved, rotated or
+scaled. Each sdf inequality is an ordinary leaf:
+- meshes and formulas combine with and / or, e.g. `sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0`;
+- `abs(sdf(bunny)) < 0.03` is a shell around the surface;
+- the curve between two different leaves is an exact sharp feature, as for formula leaves.
+
+The meshes come from `MeshSettings.Meshes` (name → `TriangleMeshDistance`).
+
+### 3.1 Distance query: a C# port of TriangleMeshDistance
+
+`Metaxa.Meshing/Sdf/TriangleMeshDistance.cs` ports the header-only C++ library TriangleMeshDistance (José Antonio
+Fernández Fernández, MIT licence, the notice is kept; github.com/InteractiveComputerGraphics/TriangleMeshDistance).
+
+The algorithm is unchanged:
+- **Tree:** a bounding-sphere hierarchy. Each split sorts the triangles by the coordinate of their first vertex along
+  the longest axis of their bounding box and splits at the median. A node's sphere: centre = mean of the triangle
+  vertices, radius = distance to the farthest vertex.
+- **Distance to a triangle:** Ericson's closest-point routine, which also gives the nearest entity (a vertex, an edge or
+  the face).
+- **Sign:** the sign of (p − q) · n, where q is the nearest point and n the angle-weighted pseudonormal of the nearest
+  entity (Bærentzen and Aanæs). It is correct for a closed, consistently oriented mesh.
+
+Changes in the port:
+- flat arrays instead of objects, with the triangle coordinates copied in leaf order;
+- an iterative traversal with an explicit stack, visiting the nearer child first;
+- the nearest point is returned;
+- **warm start:** each query first measures the triangle that was nearest in the previous query. Queries come in
+  spatially coherent sequences (grid rows, one vertex during smoothing), so this bounds the search tightly from the
+  start. Results are identical; build time −30 %.
+
+**Gradient** (`SignedGradient`): ∇d = (p − q)/d, from the same query.
+- If q lies inside a face, the gradient is the face normal (exact even at d ≈ 0).
+- On an edge or a vertex it is (p − q)/d, or the pseudonormal when d < 1e-9 × the mesh size (the direction is only
+  rounding noise there).
+- At the medial axis the gradient jumps, as it should.
+
+**Platform.** The original C++ cannot be used through C++/CLI in WebAssembly, which is how the author's earlier .NET
+Framework project used it. It can, however, be compiled into the .NET WebAssembly runtime (Emscripten, through
+`NativeFileReference`, called by P/Invoke). Measured in the same AOT app with both versions on the same points, with
+identical results:
+
+| Mesh | Triangles | C# port, near / anywhere (µs) | C++ in WebAssembly, near / anywhere (µs) |
+|---|---|---|---|
+| sphere | 1,280 | 0.68 / 1.64 | 0.58 / 1.43 |
+| sphere | 20,480 | 1.29 / 5.5 | 1.10 / 4.9 |
+| torus | 20,480 | 1.25 / 4.6 | 1.08 / 3.9 |
+| sphere | 327,680 | 4.8 / 26.8 | 4.3 / 25.0 |
+
+"Near" = within 0.05 of the surface, "anywhere" = uniform in [−1, 1]³. So the port is 10–17 % slower per query. The
+P/Invoke call per point costs nothing measurable. Native .NET (JIT) gives the same times as AOT WebAssembly. The
+port was chosen: one code base for the browser, tests and desktop, and the gradient comes for free.
+
+### 3.2 Exact gradients by forward differentiation
+
+`Expressions/GradientCompiler.cs` (partial of `ExpressionCompiler`). `CompileLeaf(formula, meshes)` returns
+`CompiledLeaf(F, Gradient, IsDistance)`. For a formula that uses sdf, the same parsed tree is also compiled into
+closures that carry the value and its gradient (`Dual`: value, ∂x, ∂y, ∂z). This covers all operators and built-in
+functions, with the chain rule through the sdf arguments.
+
+Formulas without sdf get no gradient and keep the mesher's finite differences. This is deliberate: exact gradients for
+them would change today's meshes (and the paper's numbers).
+
+In the mesher (`TetMesher.cs`), a leaf with an exact gradient gives the value and the gradient in one evaluation. This
+is used by Newton projection (`Project`), `SurfaceGradients` (the chord method in smoothing), `DistanceTo` and reveal's
+Newton steps. Otherwise a forward-difference gradient costs 3 extra evaluations.
+
+Measured on the bunny at 32 divisions: queries 285k → 193k, but the build only −8 % (AOT). Smoothing already used the
+chord method, which takes one gradient per vertex visit and then one evaluation per step.
+
+### 3.3 Distance leaves and the far-vertex bound
+
+**Distance leaves** (`IsDistance`): the leaf is sdf of the point itself, or of a rigid motion of it, plus or minus
+constants, possibly negated. Then |g| is the distance to g = 0 and g is 1-Lipschitz: |g(p) − g(q)| ≤ |p − q|.
+
+A **rigid motion** is recognised when:
+- the three sdf arguments use only + − × ÷, numbers, x, y, z and functions of constants (no `if`, no function of a
+  variable); and
+- at 6 fixed points they form one and the same affine map whose matrix is orthogonal (tolerance 1e-12).
+
+That covers shifts (`x - 0.2`), rotations (`cos(0.5)*x - sin(0.5)*y`, …) and axis swaps. Scaling (`2*x`) and rounded
+coefficients (`0.707*x`) are not recognised. That is safe: such leaves are only treated as ordinary leaves.
+
+**Far-vertex bound** (`EvaluateDistanceAsync`, `TetMesher.Apriori.cs`, distance leaves only):
+1. The background vertices are visited in grid order.
+2. A vertex p takes the best lower bound |g(u)| − |p − u| over its already known neighbours u: the previous corner in
+   x, y and z; for a cell centre, the 8 corners of its cell and the previous centre.
+3. If the bound exceeds `FarMargin` × the longest cell side, p keeps the bound, with u's sign, and is not evaluated.
+   `FarMargin` is 1, or 2 (`RevealFarMargin`) with reveal, whose prefilter looks 2 edges far.
+
+A bound computed from a bound is still a bound. So `_g` of a distance leaf at a far background vertex is a lower bound
+of |g| with the correct sign.
+
+**Why no decision changes:**
+- an edge with a sign change has both ends within one edge length of the surface, so their values are exact;
+- the same holds for every tetrahedron the surface may cross;
+- classification and pruning use signs only;
+- reveal's prefilter discards vertices more than 2 edges away anyway.
+
+Test: the mesh of `sdf(ball) < 0` is bit-identical to that of `sdf(ball) + 0*x < 0` (the same values, but not
+recognised as a distance, so every vertex is evaluated), in both modes. The skipped count is in
+`MeshStatistics.FarSkipped`.
+
+Measured (native, both variants alternated in one process, median of 5):
+
+| Mesh | 16 divisions | 32 divisions |
+|---|---|---|
+| bunny | −13 % | −35 % |
+| bear | −31 % | −50 % |
+| ball (STL) | −14 % | −23 % |
+| hippopotamus | −8 % | −27 % |
+
+A moved bunny recognised as a distance (the bunny-and-bear union): −23 %.
+
+### 3.4 Input: STL, fitting to the unit cube
+
+- `Sdf/Stl.cs` reads binary and ASCII STL. A file is binary if 84 + 50 n equals its size (ASCII files start with
+  "solid", but so do some binary ones).
+- Identical corner coordinates are merged into one vertex, which the pseudonormals need. Degenerate triangles are
+  dropped. The facet normals are ignored: the orientation is the vertex order.
+- `TriangleMesh.FitToCube()` centres the bounding box at the origin and scales uniformly so that the longest side spans
+  [−1, 1]. The UI's "scale to the cube [-1, 1]³" applies it to every mesh used in a formula, each by its own box.
+  This lets meshes combine with formulas written for the unit cube.
+
+### 3.5 Where the time goes, and results
+
+Query distribution (bunny, 23k triangles, 32 divisions, before the far-vertex bound and the exact gradients):
+
+| Phase | Queries | Build time |
+|---|---|---|
+| evaluating the background vertices (mostly far points, about 4.6 µs each) | 14 % | 37 % |
+| cutting | 13 % | – |
+| placement and smoothing | 72 % | – |
+
+Builds in AOT now (meshes fitted to [−1, 1]³; the box is the bounding box plus 5 %):
+
+| Mesh | Triangles | 16 divisions | 32 divisions |
+|---|---|---|---|
+| bunny | 23,220 | 0.09 s | 0.31 s |
+| bear | 39,186 | 0.07 s | 0.29 s |
+| ball (STL) | 7,170 | 0.10 s | 0.48 s |
+| hippopotamus | 50,000 | 0.05 s | 0.20 s |
+| icosphere | 20,480 | 0.05 s | 0.27 s |
+| analytic sphere (same radius) | – | 0.03 s | 0.21 s |
+
+With 24 divisions and a box of ±1.05 (first build, AOT, excluding the download): polar bear (4.5k triangles) 0.33 s,
+teddy bear (17k) 0.30 s, cat (91k) 0.35 s, penguin (225k) 0.66 s, Shrek head (4.9k) 0.45 s, pear (139k) 0.73 s.
+
+- Mesh quality is as for formula domains: worst tetrahedron 0.52–0.64.
+- The volume approaches the STL's own volume as the divisions grow. For the bunny: 23,334 at 16 divisions and 23,771
+  at 32, against 23,911 for the STL (unscaled units).
+
+### 3.6 Limits
+
+- The mesh surface is polyhedral. Its creases are not features: only curves between different leaves are. They are
+  resolved at the cell size.
+- Open meshes: the distance is right, but the sign is unreliable near the holes. `IsClosed` reports this.
+- Parts thinner than a cell need reveal, as for any leaf.
+
+Tests: `SdfTests` (Metaxa.Meshing.Tests).
+
+---
+
+## 4. For the paper
+
+Possible places:
+- **Domain section:** sdf as a leaf type (meshes combined with formulas by the same Boolean tree).
+- **Implementation:** the port, warm start, and forward-mode gradients for sdf leaves only.
+- **Results:** a mesh example, the timing table, the far-vertex bound.
+- **Background / cutting section:** reveal, as a pre-step of the lattice. It belongs before pruning in the pipeline
+  figure.
+- **A new subsection or a "post-processing" paragraph:** curvature refinement. The conclusion currently names local
+  refinement as future work: update it.
+- **Conclusion:** the paper names "browser (WebAssembly) timing factor" as an open `\todo`. Native JIT and AOT
+  WebAssembly were close for the SDF queries (1.1 µs both), but whole builds were not compared systematically.
+
+References to verify and add (none invented here; check them before citing):
+- **TriangleMeshDistance** (software, GitHub, InteractiveComputerGraphics, José Antonio Fernández Fernández, 2021,
+  MIT).
+- **Bærentzen and Aanæs**, "Signed distance computation using the angle weighted pseudonormal", IEEE TVCG 11(3),
+  2005, pp. 243–253: the sign test.
+- **Ericson**, *Real-Time Collision Detection*, 2005: the closest-point routine.
+- **Rivara**, longest-edge bisection, e.g. "Mesh refinement processes based on the generalized bisection of simplices",
+  SIAM J. Numer. Anal. 1984, and the LEPP papers: reveal and curvature refinement.
+- **Forward-mode automatic differentiation** (dual numbers): a standard reference, e.g. Griewank and Walther,
+  *Evaluating Derivatives*, 2008.
+- **Lipschitz bounds of distance functions:** the same idea as sphere tracing (Hart 1996, "Sphere tracing", The Visual
+  Computer): the far-vertex bound is the grid analogue.

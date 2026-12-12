@@ -80,6 +80,10 @@ LaTeX source of a scientific article describing it.
   Open `\todo`s: browser (WebAssembly) timing factor; code availability and licence; default
   snapping threshold (0.35 vs 0.40, data in `data/alpha2.csv`). Bibliography: 28 entries still
   marked `% UNVERIFIED` in `references.bib`; see `notes/related-work.md`, "Open items".
+- **The code has moved on since the draft (2026-12-11):** curvature refinement (a posteriori), reveal small
+  features (a priori refinement of the lattice) and SDF leaves (`sdf(name, x, y, z)`, signed distance to an STL
+  triangle mesh, with exact gradients and a far-vertex bound) are not in the paper yet. Exact facts, parameters,
+  numbers, suggested places and references to verify: `notes/implementation-since-draft.md` (read the code too).
 
 ## Writing content
 
