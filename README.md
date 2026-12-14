@@ -36,12 +36,17 @@ The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, 
 
 * **Domain**
   * **Inequalities** - one domain expression, see below. Empty = the whole box. "Example" fills in ready-made
-    domains (sphere, torus, unions, pipe tee, bracket with a hole, gyroid, small features, meshes...).
+    domains: general ones (sphere, torus, unions, pipe tee, bracket with a hole, gyroid, a cube with bores cut by
+    `not`...) at the top of the menu, and submenus with examples for curvature refinement, small features (reveal)
+    and triangle meshes (sdf).
     Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
   * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
     pear. "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
     longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
     cube. "Info" shows a mesh's size and box, "Box from mesh" sets the box around it.
+    Your own STL file (binary or ASCII) can be dropped onto the Meshes section or chosen with a click: it is read in
+    the browser only (nothing is uploaded), gets a name from its file name (renamable) and stays in the list until the
+    page is reloaded.
   * **Box and divisions** - X/Y/Z min and max and the divisions per axis. "Cubic cells (from x)" sets the Y and Z
     divisions so that the cells are cubes.
   * **Options** - *quality mesh* (better boundary triangles for FEM, about 1.3× slower; off = a fast first look);
@@ -57,8 +62,11 @@ The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, 
 
 ## Domain expressions
 
-* Inequalities `<`, `>`, `<=`, `>=` between expressions of x, y, z, combined with `and`, `or` and brackets
-  (`&&`, `||` also work). There is no `not`: write the opposite inequality instead. Each inequality `L < R` is one **surface** of the domain (a leaf), at most 58.
+* Inequalities `<`, `>`, `<=`, `>=` between expressions of x, y, z, combined with `and`, `or`, `not` and brackets
+  (`&&`, `||`, `!` also work). `not` binds stronger than `and`, `and` stronger than `or`. Each inequality `L < R` is
+  one **surface** of the domain (a leaf), at most 58; `not` does not add surfaces: `not (A and B)` is read as
+  `not A or not B`, and `not L < R` as `L > R`. Where a formula is undefined the point stays outside, with or without
+  `not` (the complement is taken within the region where the formulas are defined).
 * Operators `+ - * / %`, power `pow(a, b)` or `a ** b`. `^` is not power (NCalc reads it as xor) and is rejected.
 * Functions (case-insensitive): `abs sign sqrt cbrt exp ln log log10 pow sin cos tan asin acos atan atan2
   sinh cosh tanh floor ceiling round truncate min max ieeeremainder if(cond, a, b)`, `cond ? a : b`, constants `pi`, `e`.
@@ -75,6 +83,9 @@ Examples:
 x*x + y*y < 0.6 and abs(z) < 0.7                                  cylinder with flat ends
 (x - 0.35)**2 + y*y + z*z < 0.36 or (x + 0.35)**2 + y*y + z*z < 0.36    two spheres
 x*x + y*y + z*z < 0.81 and x*x + y*y + z*z > 0.49                 hollow sphere
+max(abs(x), abs(y), abs(z)) < 0.8 and not (x*x + y*y < 0.1 or z < 0)   half cube with a bore
+max(abs(x), abs(y), abs(z)) < 0.7 and not (x*x + y*y < 0.12 or y*y + z*z < 0.07 or x*x + z*z < 0.04)
+                                                                  cube with three crossing bores
 abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4    gyroid
 sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0                  a moved, thickened bunny and a bear
 ```

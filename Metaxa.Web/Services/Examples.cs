@@ -5,7 +5,20 @@ namespace Metaxa.Web.Services;
 /// cell, and picking it turns on "reveal small features"; Mesh: it uses sdf of that mesh, fitted to [-1, 1]³ (picking it
 /// turns on "scale to the cube").
 /// </summary>
-public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null);
+public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null)
+{
+    /// <summary>Where the example menu shows it: general examples at the top level, the others in a submenu.</summary>
+    public ExampleGroup Group => Mesh is not null ? ExampleGroup.Mesh
+        : Reveal ? ExampleGroup.Reveal
+        : Name.EndsWith("(refine)", StringComparison.Ordinal) ? ExampleGroup.Refine
+        : ExampleGroup.General;
+
+    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)"), for the submenu, which already says it.</summary>
+    public string ShortName => Group == ExampleGroup.General ? Name : Name[..Name.LastIndexOf(" (", StringComparison.Ordinal)];
+}
+
+/// <summary>The groups of the example menu; all but General are submenus.</summary>
+public enum ExampleGroup { General, Refine, Reveal, Mesh }
 
 /// <summary>The examples offered in the Domain panel (and by name in the address: ?example=Torus).</summary>
 public static class Examples
@@ -24,6 +37,7 @@ public static class Examples
         new("Bracket with a hole", "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7", 24),
         new("Gyroid (heavy)", "abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4", 32),
         new("Cube with sharp edges (max, abs)", "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5", 20),
+        new("Cube with three crossing bores (not)", "max(abs(x), abs(y), abs(z)) < 0.7 and not (x*x + y*y < 0.12 or y*y + z*z < 0.07 or x*x + z*z < 0.04)", 20),
         new("Sphere cut by a curved surface, with a rod", "(\n    x**2 + y**2 + z**2 < 1 &&\n    x + y < z**2\n) ||\n(\n    x**2 + z**2 < 0.25\n)", 24),
         new("Plate with a small hole (refine)", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x + y*y > 0.02", 16),
         new("Cube with two small crossing holes (refine)", "max(abs(x), abs(y), abs(z)) < 0.6 and y*y + z*z > 0.04 and x*x + z*z > 0.02", 16),
@@ -39,10 +53,18 @@ public static class Examples
         new("Bunny (mesh)", "sdf(bunny) < 0", 24, 1.05, Mesh: "bunny"),
         new("Bear (mesh)", "sdf(bear) < 0", 24, 1.05, Mesh: "bear"),
         new("Bunny with a spherical bite (mesh)", "sdf(bunny) < 0 and (x - 0.1)**2 + (y + 0.55)**2 + (z + 0.3)**2 > 0.16", 24, 1.05, Mesh: "bunny"),
-        new("Bear in a hollow ball, cut open (mesh)", "(sdf(bear) < 0 or (x*x + y*y + z*z < 1.1 and x*x + y*y + z*z > 0.9)) and y > -0.3", 32, 1.1, Mesh: "bear"),
+        new("Bear in a hollow ball, cut open (mesh)", "(sdf(bear, x, y+0.2, z) < 0 or (x*x + y*y + z*z < 1.1 and x*x + y*y + z*z > 0.9 and y > -0.3))", 32, 1.1, Mesh: "bear"),
         new("Bunny and bear (mesh)", "sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0", 28, 1.3, Mesh: "bunny"),
         new("Thick bunny shell (mesh)", "abs(sdf(bunny)) < 0.03 and z < 0.4", 32, 1.05, Mesh: "bunny"),
         new("Whole box", "", 8),
+    ];
+
+    /// <summary>The submenus, in menu order, with their titles.</summary>
+    public static readonly (ExampleGroup Group, string Title)[] Submenus =
+    [
+        (ExampleGroup.Refine, "For curvature refinement"),
+        (ExampleGroup.Reveal, "Small features (reveal)"),
+        (ExampleGroup.Mesh, "Triangle meshes (sdf)"),
     ];
 
     /// <summary>The example of this name (case-insensitive), or null.</summary>

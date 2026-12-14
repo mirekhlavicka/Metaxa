@@ -83,6 +83,8 @@ LaTeX source of a scientific article describing it.
   snapping threshold (0.35 vs 0.40, data in `data/alpha2.csv`); source and licence of the bunny STL.
   Bibliography: the 7 entries added 2026-12-14 (Rivara1984/1997, Baerentzen2005, Ericson2005, Griewank2008,
   Hart1996, TriangleMeshDistance) are marked `% UNVERIFIED` like the 28 older ones.
+- Code ahead of the paper: `not` / `!` in the domain grammar (2026-12-14); `domain.tex` still says "there is no
+  negation". Facts in `notes/implementation-since-draft.md`, section 5.
 - FEM (next code step): the conclusion announces adaptation to initial/boundary data and error indicators with
   new boundary vertices projected onto the exact leaves (not implemented yet); update when it exists.
 

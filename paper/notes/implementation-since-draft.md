@@ -14,6 +14,8 @@ Contents:
 2. Reveal small features (a priori refinement of the background mesh) — `TetMesher.Reveal.cs`
 3. SDF leaves: signed distance to a triangle mesh — `Sdf/`, `Expressions/GradientCompiler.cs`, `TetMesher.Apriori.cs`
 4. Where it could go in the paper, and references to check
+5. Negation `not` / `!` in the domain text (2026-12-14, **not yet in the paper**: `domain.tex` still says "there is no
+   negation") — `DomainExpression.cs`
 
 ---
 
@@ -329,3 +331,33 @@ References to verify and add (none invented here; check them before citing):
   *Evaluating Derivatives*, 2008.
 - **Lipschitz bounds of distance functions:** the same idea as sphere tracing (Hart 1996, "Sphere tracing", The Visual
   Computer): the far-vertex bound is the grid analogue.
+
+---
+
+## 5. Negation `not` / `!` (added 2026-12-14, after the paper update)
+
+**Paper differs:** `sections/domain.tex` (around line 18) says that there is no negation because ¬(L < R) is L > R. The
+grammar now has `not` (also `!`). It adds no node type and no leaf, so the tree $\Tree$, the classification and
+everything after parsing are unchanged; only the grammar paragraph needs updating.
+
+- **Grammar.** `not` binds more strongly than `and` (`&&`), and `and` more strongly than `or` (`||`): `A or not B and C`
+  = `A or ((not B) and C)`. Forms: `not A`, `!A`, `not (A or B)`, `!!A`, `NOT(...)` (case-insensitive). After the
+  text is split at the top-level `or`s and then `and`s, a part that starts with `!` (but not `!=`) or the whole word
+  `not` (not `nothing`) is negated. A `!` inside brackets of a formula (`if(!(x < 0), x, -x)`) is NCalc's logical not
+  and is left alone. `x != 1` is still rejected.
+- **No new node:** `Node.Negate()` returns the negated subtree: and ↔ or with negated children (De Morgan), and a leaf
+  flips its direction δ (`<` ↔ `>`). The leaf function g is **not** negated. Negating g would make −g a different
+  leaf with the same zero set: a second copy of the surface, with its own label and bit. Flipping δ keeps one shared
+  leaf, as `<` and `>` already did. (The author's earlier project negated the function instead.)
+- **Undefined points.** A leaf is false wherever g is NaN, for either direction. So `not` is the complement within the
+  region where the leaves are defined: `not sqrt(x) < 0.5` is x > 0.25, and x < 0 stays outside.
+- **Boundaries.** ¬(g < 0) is g ≥ 0. `<=` and `>=` were already read as `<` and `>`, and the zero set is the surface
+  itself, so nothing changes.
+- **Tests** (`ExpressionTests`, `MeshTests`):
+  - 12 forms agree with their text rewritten without `not`, at 4000 random points away from the surfaces;
+  - `not` shares the leaf and its label;
+  - NaN behaviour;
+  - rejected forms (`not`, `x < 1 and !`, `x != 1`, `!x`);
+  - two domains give bit-identical meshes with and without `not`
+    (`not x*x+y*y+z*z < 0.49` against `x*x+y*y+z*z > 0.49`, and a cube with `!(bore or z < -0.3)`).
+

@@ -141,6 +141,20 @@ public class MeshTests
         Assert.Equal(a.X, b.X);
     }
 
+    /// <summary>"not" only flips leaf directions: the same leaves, the same mesh as the rewritten text.</summary>
+    [Theory]
+    [InlineData("not x*x+y*y+z*z < 0.49", "x*x+y*y+z*z > 0.49")]
+    [InlineData("max(abs(x), abs(y), abs(z)) < 0.8 and !(x*x+y*y < 0.09 or z < -0.3)", "max(abs(x), abs(y), abs(z)) < 0.8 and x*x+y*y > 0.09 and z > -0.3")]
+    public async Task Not_gives_the_same_mesh_as_the_rewritten_domain(string withNot, string rewritten)
+    {
+        var a = await TetMesher.BuildAsync(new MeshSettings { Constraints = withNot, DivisionsX = 16, DivisionsY = 16, DivisionsZ = 16 }, null, CancellationToken.None);
+        var b = await TetMesher.BuildAsync(new MeshSettings { Constraints = rewritten, DivisionsX = 16, DivisionsY = 16, DivisionsZ = 16 }, null, CancellationToken.None);
+        RevealTests.AssertValid(a);
+        Assert.Equal(b.Tetrahedra, a.Tetrahedra);
+        Assert.Equal(b.X, a.X);
+        Assert.Equal(b.SurfaceLabels, a.SurfaceLabels);
+    }
+
     [Fact]
     public async Task Cancellation_stops_the_build()
     {

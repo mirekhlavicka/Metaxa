@@ -2,19 +2,13 @@
 @inject MeshLibrary Meshes
 @* The Domain panel: inequalities, box and divisions, options. It edits Inputs; the shell builds. *@
 <p class="hint">Domain given by inequalities in x, y, z inside a box. Each inequality is a surface;
-    <code>and</code> / <code>or</code> combine them.</p>
+    <code>and</code> / <code>or</code> / <code>not</code> combine them.</p>
 
 <Section Title="Inequalities">
-    <label>
-        Example
-        <select value="@Inputs.ExampleName" @onchange="OnExampleSelected">
-            <option value="">(custom)</option>
-            @foreach (var ex in Examples.All)
-            {
-                <option value="@ex.Name">@ex.Name</option>
-            }
-        </select>
-    </label>
+    <div class="field">
+        <span class="field-label">Example</span>
+        <ExampleMenu Selected="@Inputs.ExampleName" OnPick="OnExampleSelected" />
+    </div>
     <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" autocapitalize="off" autocomplete="off"
               @bind="Inputs.Constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
               placeholder="(empty: the whole box is meshed)" aria-label="Inequalities"></textarea>
@@ -28,6 +22,8 @@
             (<code>^</code> is not a power). Functions: sin, cos, tan, exp, ln, log, sqrt, abs, min, max, pow, sinh, cosh, tanh, if(c, a, b)…
             Empty = the whole box. <code>min</code>, <code>max</code> and <code>abs</code> forming a whole side keep sharp edges;
             elsewhere (<code>abs(x) + y &lt; 1</code>) their edges get rounded.
+            <code>not</code> (or <code>!</code>) negates an inequality or a bracket: <code>max(abs(x), abs(y), abs(z)) &lt; 0.8 and not (x*x + y*y &lt; 0.1 or z &lt; 0)</code>;
+            it binds stronger than <code>and</code>, <code>and</code> stronger than <code>or</code>. Where a formula is undefined (e.g. <code>sqrt</code> of a negative number) the point is outside, with or without <code>not</code>.
             <code>sdf(name)</code>: a triangle mesh (see Meshes).</p>
     </details>
 </Section>
@@ -44,12 +40,21 @@
     <label>
         Mesh
         <select value="@Inputs.MeshName" disabled="@Building" @onchange="OnMeshChanged">
-            @foreach (var m in MeshLibrary.All)
+            @foreach (var m in Meshes.Entries)
             {
                 <option value="@m.Name">@m.Name: @m.Description</option>
             }
         </select>
     </label>
+    @if (Meshes.Find(Inputs.MeshName) is { IsUser: true } own)
+    {
+        <div class="rowname">
+            <input type="text" @bind="_newName" disabled="@Building" aria-label="Name of your mesh" spellcheck="false"
+                   placeholder="@own.Name" title="The name to use in sdf(name)" />
+            <button @onclick="RenameMesh" disabled="@(Building || _loading)">Rename</button>
+            <button @onclick="RemoveMesh" disabled="@(Building || _loading)" title="Remove your mesh from the list">Remove</button>
+        </div>
+    }
     <div class="row2">
         <button @onclick="ShowMeshInfoAsync" disabled="@(Building || _loading)" title="Load the mesh and show its size">Info</button>
         <button @onclick="BoxFromMeshAsync" disabled="@(Building || _loading)" title="Set the box around the mesh (5 % margin), with cubic cells">Box from mesh</button>
@@ -62,6 +67,22 @@
     {
         <p class="hint">@_meshInfo</p>
     }
+    <div class="drop @(_dragOver ? "over" : "") @(_fileStatus is null ? "" : "busy")" @ondragenter="() => _dragOver = true" @ondragleave="() => _dragOver = false" @ondrop="() => _dragOver = false">
+        <InputFile @key="_fileKey" OnChange="OnFileChosen" accept=".stl" disabled="@(Building || _loading)" title="Choose an STL file, or drop one here" />
+        @if (_fileStatus is null)
+        {
+            <span>Drop your STL file here, or click to choose one</span>
+        }
+        else
+        {
+            <div class="drop-status" role="status">
+                <span>@_fileStatus</span>
+                <div class="progress"><div style="width:@((_fileProgress * 100).ToString("0.#", CultureInfo.InvariantCulture))%"></div></div>
+            </div>
+        }
+    </div>
+    <p class="hint">Your file is read in the browser only, nothing is uploaded; it stays in the list until the page is reloaded.
+        Binary or ASCII STL, closed and consistently oriented, up to @(MeshLibrary.MaxUserFileBytes >> 20) MB.</p>
 </Section>
 
 <Section Title="Box and divisions" Note="@Inputs.DivisionsNote">
@@ -160,6 +181,98 @@
     {
         Inputs.MeshName = (string?)e.Value ?? Inputs.MeshName;
         _meshInfo = null;
+        _newName = Inputs.MeshName;
+    }
+
+    private bool _dragOver;
+    private int _fileKey;           // a new input after each file is read: the browser sends no change for the same file chosen again
+    private string? _fileStatus;    // while a dropped file is read, parsed and its tree built
+    private double _fileProgress;
+    private string _newName = "";
+
+    private async Task OnFileChosen(InputFileChangeEventArgs e)
+    {
+        _dragOver = false;
+        var file = e.File;
+        if (file.Size > MeshLibrary.MaxUserFileBytes)
+        {
+            _fileKey++;
+            _meshInfo = $"{file.Name} is too large ({file.Size >> 20} MB; at most {MeshLibrary.MaxUserFileBytes >> 20} MB).";
+            return;
+        }
+        _loading = true;
+        _meshInfo = null;
+        string size = file.Size >= 1 << 20 ? $"{file.Size / 1048576.0:0.#} MB" : $"{file.Size / 1024.0:0} kB";
+        try
+        {
+            // 1. read in chunks, showing how far (the browser hands the file over piece by piece)
+            byte[] data = new byte[file.Size];
+            await Status($"Reading {file.Name} ({size})…", 0);
+            await using (var stream = file.OpenReadStream(MeshLibrary.MaxUserFileBytes))
+            {
+                int read = 0, shown = 0;
+                while (read < data.Length)
+                {
+                    int n = await stream.ReadAsync(data.AsMemory(read, Math.Min(1 << 20, data.Length - read)));
+                    if (n == 0) break;
+                    read += n;
+                    if (read - shown >= data.Length / 50 || read == data.Length)   // at most about 50 updates
+                    {
+                        shown = read;
+                        await Status(_fileStatus!, (double)read / data.Length * 0.6);
+                    }
+                }
+            }
+            // A new input element only now: the file belongs to the old one, which must live until it is read.
+            _fileKey++;
+            // 2. parse (one step; it cannot report progress)
+            await Status($"Reading the triangles of {file.Name}…", 0.7, blocking: true);
+            var entry = Meshes.AddUser(file.Name, data);
+            Inputs.MeshName = _newName = entry.Name;
+            // 3. the distance tree, in LoadAsync
+            await Status("Building the distance tree…", 0.85, blocking: true);
+        }
+        catch (Exception ex) when (ex is FormatException or IOException or InvalidOperationException)
+        {
+            _meshInfo = $"{file.Name}: {ex.Message}";
+            _loading = false;
+            _fileStatus = null;
+            _fileKey++;
+            return;
+        }
+        _loading = false;
+        var mesh = await LoadAsync();   // builds the tree, shows the size and whether it is closed
+        _fileStatus = null;
+        if (mesh is not null) _meshInfo = $"Added as sdf({mesh.Entry.Name}). {_meshInfo}";
+    }
+
+    /// <summary>
+    /// Shows the file's progress. Before a step that blocks the page (parsing, the tree) it waits about two frames,
+    /// so the browser paints it first: a 1 ms delay often returned before the next frame.
+    /// </summary>
+    private async Task Status(string text, double progress, bool blocking = false)
+    {
+        _fileStatus = text;
+        _fileProgress = progress;
+        StateHasChanged();
+        await Task.Delay(blocking ? 35 : 1);
+    }
+
+    private void RenameMesh()
+    {
+        _meshInfo = Meshes.RenameUser(Inputs.MeshName, _newName);
+        if (_meshInfo is null)
+        {
+            Inputs.MeshName = _newName.Trim();
+            _meshInfo = $"Renamed: use sdf({Inputs.MeshName}).";
+        }
+    }
+
+    private void RemoveMesh()
+    {
+        Meshes.RemoveUser(Inputs.MeshName);
+        Inputs.MeshName = _newName = MeshLibrary.All[0].Name;
+        _meshInfo = null;
     }
 
     private async Task<LoadedMesh?> LoadAsync()
@@ -167,6 +280,7 @@
         _loading = true;
         try
         {
+            await Task.Delay(1);   // let "Loading…" show: building the tree of a large mesh takes a moment
             var mesh = await Meshes.GetAsync(Inputs.MeshName, Inputs.ScaleMeshes);
             _meshInfo = $"{mesh.Entry.Name}{(mesh.Fitted ? " (scaled)" : "")}: {mesh.Info}";
             return mesh;
@@ -189,9 +303,8 @@
         if (await LoadAsync() is LoadedMesh mesh) Inputs.SetBoxAround(mesh);
     }
 
-    private async Task OnExampleSelected(ChangeEventArgs e)
+    private async Task OnExampleSelected(Example ex)
     {
-        if (Examples.All.FirstOrDefault(x => x.Name == (string?)e.Value) is not Example ex) return;
         Inputs.Apply(ex);
         await OnExamplePicked.InvokeAsync(ex);
     }

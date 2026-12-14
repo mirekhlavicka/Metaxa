@@ -53,6 +53,11 @@ during all later mesh improvement. The same holds for vertices added later: when
 refined where it does not follow the curvature, every new boundary vertex is projected onto the exact
 surface or curve, so refinement improves the geometry and not only the resolution.
 
+We do not aim at the best attainable element quality, which aggressive improvement
+methods~\cite{Klingner2007} push further at a higher cost. The goal is meshes of quality sufficient for
+finite element computations, built fast enough for interactive use, whose boundary can be projected onto
+the exact geometry at any stage: during meshing, improvement, refinement, and later adaptation.
+
 \paragraph{Contributions.}
 \begin{enumerate}
   \item A volume-first tetrahedral mesher for \emph{and}/\emph{or} trees of inequalities with

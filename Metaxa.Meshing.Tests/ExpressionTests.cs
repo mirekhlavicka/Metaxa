@@ -131,4 +131,62 @@ public class ExpressionTests
             Assert.Equal(greater ? v > 0 : v < 0, d.IsInside(x, y, z));
         }
     }
+
+    /// <summary>not / ! (De Morgan down to the leaves) describes the same set as the text written without it.</summary>
+    [Theory]
+    [InlineData("not x*x + y*y + z*z < 0.5", "x*x + y*y + z*z > 0.5")]
+    [InlineData("!(x < 0.2 and y > -0.1)", "x > 0.2 or y < -0.1")]
+    [InlineData("not (x < 0.2 or y > -0.1) or z > 0.5", "x > 0.2 and y < -0.1 or z > 0.5")]
+    [InlineData("x < 0.5 and not y < 0 and z < 0.3", "x < 0.5 and y > 0 and z < 0.3")]          // not binds stronger than and
+    [InlineData("not x < 0 or y < 0 and not z < 0", "x > 0 or y < 0 and z > 0")]
+    [InlineData("!!(x < 0.3)", "x < 0.3")]
+    [InlineData("not not x < 0.3", "x < 0.3")]
+    [InlineData("NOT(x<0.1)", "x > 0.1")]
+    [InlineData("! (x < 0.1 && !(y < 0.2 || z > 0))", "x > 0.1 || y < 0.2 || z > 0")]
+    [InlineData("not max(abs(x), abs(y), abs(z)) < 0.5", "max(abs(x), abs(y), abs(z)) > 0.5")]
+    [InlineData("(not x < 0) and y < 0", "x > 0 and y < 0")]
+    [InlineData("if(!(x < 0), x, -x) < 0.5", "abs(x) < 0.5")]                                     // a ! inside a formula is NCalc's
+    public void Not_matches_the_rewritten_domain(string withNot, string rewritten)
+    {
+        var a = DomainExpression.Parse(withNot);
+        var b = DomainExpression.Parse(rewritten);
+        var rnd = new Random(5);
+        for (int i = 0; i < 4000; i++)
+        {
+            double x = rnd.NextDouble() * 2 - 1, y = rnd.NextDouble() * 2 - 1, z = rnd.NextDouble() * 2 - 1;
+            bool onSurface = false;
+            for (int k = 0; k < b.LeafCount; k++) onSurface |= Math.Abs(b.EvaluateLeaf(k, x, y, z)) < 1e-9;
+            if (!onSurface) Assert.Equal(b.IsInside(x, y, z), a.IsInside(x, y, z));
+        }
+    }
+
+    [Fact]
+    public void Not_keeps_the_leaf_and_its_surface()
+    {
+        var d = DomainExpression.Parse("x*x + y*y < 0.5 and z < 0 or not x*x + y*y < 0.5 and z > 0.3");
+        Assert.Equal(3, d.LeafCount);                       // the cylinder once, not also its negation
+        Assert.Equal("x*x + y*y = 0.5", d.LeafLabel(0));
+        Assert.Equal(-0.5, d.EvaluateLeaf(0, 0, 0, 0), 1e-15);   // g itself is not negated
+    }
+
+    [Fact]
+    public void Not_is_the_complement_where_the_formula_is_defined()
+    {
+        var d = DomainExpression.Parse("not sqrt(x) < 0.5");
+        Assert.True(d.IsInside(0.5, 0, 0));                 // sqrt = 0.71
+        Assert.False(d.IsInside(0.1, 0, 0));                // sqrt = 0.32
+        Assert.False(d.IsInside(-0.5, 0, 0));               // undefined: outside, with or without not
+        Assert.False(DomainExpression.Parse("sqrt(x) < 0.5").IsInside(-0.5, 0, 0));
+    }
+
+    [Theory]
+    [InlineData("not")]
+    [InlineData("x < 1 and !")]
+    [InlineData("not (x < 1) and")]
+    [InlineData("x != 1")]
+    [InlineData("!x")]
+    public void Bad_negations_are_rejected(string text)
+    {
+        Assert.Throws<FormatException>(() => DomainExpression.Parse(text));
+    }
 }

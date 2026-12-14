@@ -69,7 +69,38 @@ input.invalid, textarea.invalid { border-color:var(--err); box-shadow:0 0 0 1px 
 .axis-row { display:grid; grid-template-columns:20px repeat(3, minmax(0, 1fr)); gap:6px; align-items:center; }
 .axis-row .axis { font-family:Consolas, monospace; color:var(--text); font-size:14px; text-align:center; }
 .axis-head { display:grid; grid-template-columns:20px repeat(3, minmax(0, 1fr)); gap:6px; font-size:11px; color:var(--muted); }
+/* example menu: general examples, then submenus that open in place */
+.field { display:flex; flex-direction:column; gap:4px; }
+.field-label { font-size:12px; color:var(--muted); }
+.exmenu { position:relative; }
+.exmenu-btn { width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; min-height:32px; background:var(--bg); text-align:left; }
+.exmenu-current { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.exmenu-caret { width:6px; height:6px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); transform:rotate(45deg); margin:0 4px 3px; flex:0 0 auto; transition:transform .15s; }
+.exmenu-backdrop { position:fixed; inset:0; z-index:20; }
+.exmenu-list { position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:21; margin:0; padding:4px; list-style:none; background:var(--panel2); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0009; max-height:min(70vh, 560px); overflow:auto; overscroll-behavior:contain; }
+.exmenu-list ul { list-style:none; margin:0; padding:0; }
+.exmenu-list button { width:100%; display:flex; align-items:center; gap:8px; text-align:left; background:none; border:none; border-radius:5px; padding:6px 8px; min-height:30px; color:var(--text); }
+.exmenu-list button:hover, .exmenu-list button:focus-visible { background:#2b3948; outline:none; }
+.exmenu-list button.sel { color:var(--accent2); font-weight:600; }
+.exmenu-sep { height:1px; margin:4px 2px; background:var(--line); }
+.exmenu-group > button { font-weight:600; }
+.exmenu-group > button > span:first-child, .exmenu-back > span:last-child { flex:1; }
+.exmenu-count { font-weight:400; font-size:12px; color:var(--muted); }
+.exmenu-caret.right { transform:rotate(-45deg); margin:0 4px 0 0; }
+.exmenu-caret.back { transform:rotate(135deg); margin:0 2px 0 4px; }
+.exmenu-list button.exmenu-back { color:var(--muted); }
+.exmenu-title { padding:6px 8px 4px; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; border-top:1px solid var(--line); margin-top:2px; }
+@media (max-width:760px) { .exmenu-list button { min-height:38px; } }
 .row2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; align-items:end; }
+.rowname { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:8px; align-items:center; }
+input[type=text] { width:100%; padding:6px 8px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; font:inherit; min-height:32px; }
+.drop { position:relative; display:flex; align-items:center; justify-content:center; min-height:56px; padding:8px 12px; border:1px dashed var(--muted); border-radius:8px; color:var(--muted); font-size:12px; text-align:center; }
+.drop:hover, .drop.over { border-color:var(--accent); color:var(--text); background:#1d2a38; }
+.drop input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.drop input[type=file]:disabled { cursor:default; }
+.drop.busy, .drop.busy input[type=file] { cursor:progress; border-style:solid; border-color:var(--accent); color:var(--text); }
+.drop-status { display:flex; flex-direction:column; gap:6px; width:100%; }
+.drop:has(input:focus-visible) { outline:2px solid var(--accent); outline-offset:1px; }
 
 button { font:inherit; cursor:pointer; border-radius:6px; border:1px solid var(--line); background:#222d3a; color:var(--text); padding:7px 12px; }
 button:hover:not(:disabled) { background:#2b3948; }

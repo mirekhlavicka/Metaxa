@@ -1,0 +1,121 @@
+@* The example menu: general examples at the top level, the special ones (refinement, reveal, meshes) in submenus.
+   A submenu replaces the list, with a way back (a flyout would be clipped by the scrolling panel and needs hover, which
+   phones lack; opening in place below its title put it out of sight at the bottom of the list). *@
+<div class="exmenu" @onkeydown="OnKeyDown">
+    <button type="button" class="exmenu-btn" @ref="_trigger" aria-haspopup="menu" aria-expanded="@(_open ? "true" : "false")" @onclick="Toggle"
+            title="Ready-made domains">
+        <span class="exmenu-current">@(Selected is { Length: > 0 } ? Selected : "(custom)")</span>
+        <span class="exmenu-caret" aria-hidden="true"></span>
+    </button>
+    @if (_open)
+    {
+        <div class="exmenu-backdrop" @onclick="Close"></div>
+        <ul class="exmenu-list" role="menu" aria-label="Examples">
+            @if (_group is { } open)
+            {
+                <li role="none">
+                    <button type="button" role="menuitem" class="exmenu-back" @ref="_back" @onclick="Back">
+                        <span class="exmenu-caret back" aria-hidden="true"></span><span>All examples</span>
+                    </button>
+                </li>
+                <li role="presentation" class="exmenu-title">@Examples.Submenus.First(s => s.Group == open).Title</li>
+                @foreach (var ex in Examples.All.Where(e => e.Group == open))
+                {
+                    <li role="none">@Item(ex, ex.ShortName)</li>
+                }
+            }
+            else
+            {
+                @foreach (var ex in Examples.All.Where(e => e.Group == ExampleGroup.General))
+                {
+                    <li role="none">@Item(ex, ex.Name)</li>
+                }
+                <li role="separator" class="exmenu-sep"></li>
+                @foreach (var (group, title) in Examples.Submenus)
+                {
+                    var g = group;
+                    <li role="none" class="exmenu-group">
+                        <button type="button" role="menuitem" aria-haspopup="menu" class="@(CurrentGroup == g ? "sel" : "")"
+                                @ref="_groupButtons[(int)g]" @onclick="() => Open(g)">
+                            <span>@title</span>
+                            <span class="exmenu-count">@Examples.All.Count(e => e.Group == g)</span>
+                            <span class="exmenu-caret right" aria-hidden="true"></span>
+                        </button>
+                    </li>
+                }
+            }
+        </ul>
+    }
+</div>
+
+@code {
+    /// <summary>The name of the current example, or "" when the constraints are custom.</summary>
+    [Parameter] public string? Selected { get; set; }
+
+    [Parameter] public EventCallback<Example> OnPick { get; set; }
+
+    private bool _open;
+    private ExampleGroup? _group;   // the open submenu, null = the top level
+
+    private ExampleGroup? CurrentGroup => Examples.ByName(Selected)?.Group;
+
+    // Switching levels removes the focused button; focus moves to the new level (else Escape and Tab start from the page).
+    private ElementReference _back, _trigger;
+    private readonly ElementReference[] _groupButtons = new ElementReference[Enum.GetValues<ExampleGroup>().Length];
+    private Func<ElementReference>? _focusNext;
+
+    private void Open(ExampleGroup g)
+    {
+        _group = g;
+        _focusNext = () => _back;
+    }
+
+    private void Back()
+    {
+        var g = _group;
+        _group = null;
+        if (g is { } old) _focusNext = () => _groupButtons[(int)old];
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusNext is not { } next) return;
+        _focusNext = null;
+        try { await next().FocusAsync(); }
+        catch (Exception) { }   // the element is gone (menu closed meanwhile): nothing to focus
+    }
+
+    private RenderFragment Item(Example ex, string label) => __builder =>
+    {
+        <button type="button" role="menuitem" class="@(ex.Name == Selected ? "sel" : "")" title="@ex.Constraints"
+                @onclick="() => Pick(ex)">@label</button>
+    };
+
+    private void Toggle()
+    {
+        _open = !_open;
+        _group = null;   // always the top level; the submenu with the current example is marked
+    }
+
+    private void Close() => _open = false;
+
+    /// <summary>Closes and gives the focus back to the menu button (the focused item disappears with the list).</summary>
+    private void CloseToButton()
+    {
+        _open = false;
+        _focusNext = () => _trigger;
+    }
+
+    private async Task Pick(Example ex)
+    {
+        CloseToButton();
+        await OnPick.InvokeAsync(ex);
+    }
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key != "Escape") return;
+        if (_group is not null) Back();          // first back to the top level, then closed
+        else CloseToButton();
+    }
+}

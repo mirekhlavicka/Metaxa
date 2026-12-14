@@ -4,8 +4,14 @@ using Metaxa.Meshing.Sdf;
 namespace Metaxa.Meshing;
 
 /// <summary>
-/// A domain in 3D given by inequalities combined with <c>and</c> / <c>or</c> and brackets, e.g.
-/// <c>(x*x + y*y + z*z &lt; 1 and z &lt; 0.5) or abs(x) &lt; 0.2</c>. <c>and</c> binds stronger than <c>or</c>.
+/// A domain in 3D given by inequalities combined with <c>and</c> / <c>or</c> / <c>not</c> and brackets, e.g.
+/// <c>(x*x + y*y + z*z &lt; 1 and z &lt; 0.5) or abs(x) &lt; 0.2</c>. <c>not</c> (or <c>!</c>) binds stronger than
+/// <c>and</c>, <c>and</c> (<c>&amp;&amp;</c>) stronger than <c>or</c> (<c>||</c>).
+///
+/// <c>not</c> adds no node to the tree: it is pushed down to the leaves while parsing (De Morgan: <c>and</c> ↔ <c>or</c>),
+/// and a leaf only changes its direction (<c>&lt;</c> ↔ <c>&gt;</c>), so it keeps its function and its surface. Where a
+/// leaf is undefined (NaN) the point stays outside either way: <c>not</c> is the complement within the region where the
+/// formulas are defined.
 ///
 /// Every inequality <c>L &lt; R</c> becomes a "leaf" function g = (L) - (R); the inequality holds where g &lt; 0.
 /// <c>L &gt; R</c> uses the same leaf, negated (it holds where g &gt; 0). <c>&lt;=</c> / <c>&gt;=</c> are the same as
@@ -114,7 +120,7 @@ public sealed class DomainExpression
     {
         s = s.Trim();
         if (s.Length == 0)
-            throw new FormatException("Empty condition: check 'and' / 'or' and the brackets.");
+            throw new FormatException("Empty condition: check 'and' / 'or' / 'not' and the brackets.");
 
         var parts = SplitTopLevel(s, "or", "||");
         if (parts.Count > 1)
@@ -123,6 +129,13 @@ public sealed class DomainExpression
         parts = SplitTopLevel(s, "and", "&&");
         if (parts.Count > 1)
             return new AndNode(parts.Select(p => ParseNode(p, leafTexts, leafKeys, leafLabels)).ToArray());
+
+        if (NegationLength(s) is int n and > 0)
+        {
+            string rest = s[n..];
+            if (rest.Trim().Length == 0) throw new FormatException($"'{s}': nothing to negate after '{s[..n].Trim()}'.");
+            return ParseNode(rest, leafTexts, leafKeys, leafLabels).Negate();
+        }
 
         var comparisons = FindComparisons(s);
         if (comparisons.Count == 0)
@@ -220,6 +233,18 @@ public sealed class DomainExpression
         return true;
     }
 
+    /// <summary>
+    /// The length of a leading negation: "!" (not "!=") or the word "not" (not the start of a longer name such as
+    /// "nothing"); 0 if there is none. A "!" inside brackets, such as in if(!(x &lt; 0), ...), is NCalc's and stays.
+    /// </summary>
+    private static int NegationLength(string s)
+    {
+        if (s.StartsWith('!')) return s.Length > 1 && s[1] == '=' ? 0 : 1;
+        if (s.Length > 3 && string.Compare(s, 0, "not", 0, 3, StringComparison.OrdinalIgnoreCase) == 0 && !IsIdentifierChar(s[3]))
+            return 3;
+        return 0;
+    }
+
     /// <summary>Splits at the operator (a word like "and", or a symbol like "&amp;&amp;") outside brackets.</summary>
     private static List<string> SplitTopLevel(string s, string word, string symbol)
     {
@@ -309,10 +334,15 @@ public sealed class DomainExpression
 
         /// <summary>Three-valued: +1 inside, -1 outside, 0 undecided; <paramref name="relevant"/> = leaves that decide it.</summary>
         public abstract int Classify(ReadOnlySpan<sbyte> state, out ulong relevant);
+
+        /// <summary>The negation, without a new kind of node: De Morgan down to the leaves, which flip their direction.</summary>
+        public abstract Node Negate();
     }
 
     private sealed class LeafNode(int index, bool greater) : Node
     {
+        public override Node Negate() => new LeafNode(index, !greater);
+
         public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
         {
             int s = state[index];
@@ -330,6 +360,8 @@ public sealed class DomainExpression
 
     private sealed class AndNode(Node[] children) : Node
     {
+        public override Node Negate() => new OrNode(children.Select(c => c.Negate()).ToArray());
+
         public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
         {
             ulong mask = 0;
@@ -354,6 +386,8 @@ public sealed class DomainExpression
 
     private sealed class OrNode(Node[] children) : Node
     {
+        public override Node Negate() => new AndNode(children.Select(c => c.Negate()).ToArray());
+
         public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
         {
             ulong mask = 0;
