@@ -80,3 +80,29 @@ boundary vertices move on a polyhedral surface~\cite{Gao2012,Misztal2009}. In ou
 and corner vertices take part in the same loop and are projected back onto their exact surfaces, curves
 and corners after each move. We measure quality by the mean ratio~\cite{Liu1994,Knupp2001}, and report
 extreme dihedral angles, which bound interpolation and conditioning errors~\cite{Babuska1976,Krizek1992,Shewchuk2002b}.
+
+\paragraph{Refinement and curved boundaries.}
+Bisection of the longest edge with conforming closure is due to Rivara~\cite{Rivara1984,Rivara1997};
+our a priori pass uses it on the lattice, and our curvature refinement uses a weakened form of it.
+Refinement that only bisects a fixed polyhedral boundary cannot improve the approximation of a curved
+domain; the new boundary vertices have to be moved onto the true geometry. CAD-based and CSG meshers do
+this with their geometry kernel: Netgen projects the midpoint of a refined edge onto its primitive
+surface or onto the intersection of two of them~\cite{Schoberl1997}. Delaunay refinement of implicit domains inserts its
+surface points on the exact surface by construction, but on curves only where these were given as
+input~\cite{Rineau2007,Jamin2015}. Lattice-based methods such as isosurface stuffing and lattice cleaving
+produce a mesh at the resolution of the lattice, graded before the cut if at all~\cite{Labelle2007}. Since our mesher
+keeps every leaf and every vertex's surface set, a new vertex on a surface, on a curve between two
+arbitrary leaves, or on a box face is projected exactly by the same Newton step as during meshing
+(Section~\ref{sec:refinement}).
+
+\paragraph{Signed distances to triangle meshes.}
+The signed distance to a closed triangle mesh, with the sign from the angle-weighted pseudonormal of the
+closest feature~\cite{Baerentzen2005} and the closest point by Ericson's
+routine~\cite{Ericson2005}, is a standard way to turn a polygonal model into an implicit one; we use it as
+a leaf like any other, so models and formulas combine in one Boolean tree, and the curves where a model
+meets an analytic surface are exact curves of the mesh. Distance bounds from the 1-Lipschitz property are
+the basis of sphere tracing~\cite{Hart1996}; we use them to skip distance queries far from the surface.
+Exact gradients by automatic differentiation~\cite{Griewank2008} are standard; we use them only for
+these leaves, where finite differences would cost three tree searches and would be wrong across the
+edges of the model.
+

@@ -1,7 +1,7 @@
 # Implementation since the paper draft (2026-12-11)
 
 Working notes for a later paper session. The sections in `paper/sections/` were drafted on 2026-12-11 and describe
-the build pipeline as it was then. Since then three features were added to the code. None of them is in the paper yet.
+the build pipeline as it was then. Since then three features were added to the code. **Incorporated into the paper on 2026-12-14** (see `paper/CLAUDE.md`, Status); keep this file as the fact sheet.
 This file states exactly what the code does (with file names), the parameter values and the measured numbers, so the
 paper can be updated from it. Read the code before writing: the root `CLAUDE.md` has the same facts in short form,
 and the code comments are authoritative.

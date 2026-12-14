@@ -42,13 +42,16 @@ curves, however, lie only on the intersection of two surface meshes, not on the 
 
 \paragraph{Main idea.}
 The domain is kept as what the user wrote: a tree whose inner nodes are \emph{and}/\emph{or}
-and whose leaves are single inequalities with arbitrary closed-form functions. Each leaf $g_k$
+and whose leaves are single inequalities with arbitrary closed-form functions or signed distances to
+triangle meshes. Each leaf $g_k$
 defines its own surface $\surf{k}=\{g_k=0\}$. The mesher never merges the leaves into one function;
 it cuts a background lattice by the leaves one at a time and records, for every vertex, the set of
 surfaces it lies on. Sharp edges and corners of the domain are then not something that has to be
 detected or supplied: they are vertices lying on two or three surfaces. Because the leaf functions
 remain available, such vertices are placed exactly on their curves and corners and stay there
-during all later mesh improvement.
+during all later mesh improvement. The same holds for vertices added later: when a finished mesh is
+refined where it does not follow the curvature, every new boundary vertex is projected onto the exact
+surface or curve, so refinement improves the geometry and not only the resolution.
 
 \paragraph{Contributions.}
 \begin{enumerate}
@@ -73,9 +76,20 @@ during all later mesh improvement.
         decide which operations are admissible (Section~\ref{sec:improvement}). To our knowledge,
         previous methods keep boundary vertices fixed during volume improvement or constrain them
         to a single implicit or polyhedral surface.
+  \item Curvature refinement of a finished mesh in which every new boundary vertex is projected onto
+        the exact surface, or onto the exact intersection curve of two surfaces, for arbitrary leaf
+        functions; the improvement after it is restricted so that it keeps the approximation
+        (Section~\ref{sec:refinement}). Netgen~\cite{Schoberl1997} projects new vertices onto its
+        primitives in the same way; here it is done for any formula or mesh, and for curves that
+        were never given as input.
+  \item Leaves given by signed distances to triangle meshes~\cite{Baerentzen2005}, with exact
+        gradients by forward-mode differentiation~\cite{Griewank2008} and a bound that skips distance
+        queries far from the surface, and an a priori refinement of the lattice that reveals features
+        smaller than a cell (Sections~\ref{sec:sdf}, \ref{sec:reveal}).
   \item A single-threaded implementation that runs in a web browser, and an evaluation on
         17 domains with measured (not guaranteed) dihedral-angle and boundary-angle
-        statistics (Section~\ref{sec:results}).
+        statistics, and on further domains for refinement, small features and mesh leaves
+        (Section~\ref{sec:results}).
 \end{enumerate}
 
 \paragraph{Outline.}

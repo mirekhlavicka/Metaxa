@@ -36,7 +36,8 @@ functions $x-x_0$, $x-x_1$, \dots, $z-z_1$. Every vertex $v$ carries its \emph{s
 $\flags(v)$, a 64-bit mask in which bits $0,\dots,57$ stand for leaves and bits $58,\dots,63$ for box
 faces. Lattice vertices on the boundary of the box start with the bits of their box faces, so a box
 edge is a curve (two surfaces) and a box corner a corner (three surfaces) from the beginning, and they
-are treated exactly like the curves and corners created by the leaves.
+are treated exactly like the curves and corners created by the leaves. The operations on surface sets
+used throughout the mesher are collected in Section~\ref{sec:sigma}.
 
 \subsection{Evaluation and a priori pruning}\label{sec:prune}
 
@@ -53,3 +54,68 @@ classification is repeated with the new positions. Pruning is done once, before 
 that are found to be outside later are removed at the end (Section~\ref{sec:boundary}). On the test domains of Section~\ref{sec:results},
 pruning removes 0--94\,\% of the background tetrahedra (median 45\,\%): the more of the box lies
 outside the domain, the more.
+
+\paragraph{Far vertices of a distance leaf.}
+Evaluating a signed distance to a triangle mesh costs about a microsecond near its surface and four to
+five times more far from it, so the background vertices far from the surface dominate the cost of the
+evaluation. For a distance leaf (Section~\ref{sec:sdf}) the 1-Lipschitz property, the same that lets sphere
+tracing step safely along a ray~\cite{Hart1996}, gives a bound without a query: if $u$ is a vertex with a known value, then $|g(\vx)|\ge|g(u)|-|\vx-u|$ and, when this is
+positive, $g(\vx)$ has the sign of $g(u)$. The vertices are visited in lattice order; a vertex takes the
+largest such bound over its already visited neighbours (the previous corner along each axis; for a cell
+centre, the eight corners of its cell and the previous centre), and if the bound exceeds the longest cell
+side, it stores the bound with that sign instead of the value. A bound obtained from a bound is again a
+bound. No decision of the mesher changes: an edge with a sign change, and every tetrahedron the surface
+may cross, have all their vertices within one edge length of the surface, where the values are exact;
+classification and pruning use only signs; and the search for hidden features
+(Section~\ref{sec:reveal}) looks at most two edge lengths far, for which the margin is doubled. The test
+suite checks that the meshes are bit-identical to those of the same leaf written so that it is not
+recognised as a distance. The saving is reported in Section~\ref{sec:results}.
+
+\subsection{Revealing small features}\label{sec:reveal}
+% Code: TetMesher.Reveal.cs (RevealAsync, Bends, UnresolvedVertices), MeshSettings.RevealSmallFeatures
+
+A surface that lies inside one tetrahedron of the lattice without crossing any of its edges---a ball
+smaller than a cell, a plate or a rod thinner than a cell between two lattice planes---gives the same sign
+at all vertices, and the lattice method never sees it. Since the leaf functions are available, the mesher
+can look for such surfaces before cutting. This optional pass (off by default, so that the default mesh
+stays fast) runs after the evaluation of the lattice and before pruning, which would otherwise delete the
+tetrahedra around a hidden feature. It refines the lattice by bisection of the longest edge with closure
+(Rivara~\cite{Rivara1984}): a tetrahedron around the edge to be split whose own longest edge is a different
+one gets that edge split first, which keeps the shapes bounded. In the BCC lattice many edges have equal
+length; lengths are compared rounded to a grid of $10^{-9}h^2$ and ties are broken by the edge ids, so that
+all tetrahedra see the same order, the propagation ends, and the result is deterministic. No edge shorter
+than $h/2^{r}$ is split, with $r=1,\dots,4$ (default 2). A worklist checks every tetrahedron once and
+every new tetrahedron as it appears. New vertices get the values of all leaves, as the cut needs them.
+
+A tetrahedron is refined if one of three tests marks it.
+\begin{description}
+  \item[Hidden surface.] A leaf $g_k$ has one sign at all four vertices, and the classification of the
+    tetrahedron by the tree would change if $g_k$ were undecided there (the classification of
+    Section~\ref{sec:classify} with $s_k=\Und$): only then can a hidden part of $\surf{k}$ matter. The
+    search is made cheap in three stages, each of which stops early. First, without any evaluation, the
+    distance estimate $|g_k(v)|/s$, where $s$ is the largest slope of the stored values along the edges at
+    $v$, must be below twice the longest edge $L$ for some vertex $v$. Second, at that vertex only, the
+    gradient is computed (and cached), and $|g_k(v)|/|\grad g_k(v)|<L$ is required; for a distance leaf the
+    value itself is the distance and no gradient is needed. Third, up to four Newton steps
+    $\vx\leftarrow\vx-1.5\,g_k\grad g_k/|\grad g_k|^2$ start at $v$ and must stay inside the
+    tetrahedron. The factor $1.5$ makes the steps cross the zero: plain Newton steps from outside a convex
+    function such as $g=|\vx-c|^2-r^2$ approach the surface without crossing it. A point of opposite sign
+    confirms the hidden surface; a predicted zero outside the tetrahedron ends the search without an
+    evaluation, which is the common case near ordinary, visible surfaces.
+  \item[Unresolved feature.] When the worklist is empty, the vertices of equal sign of a leaf are grouped
+    into connected components (using stored values only). A component of a single vertex, or one without a
+    vertex whose linear edge roots all lie at least half an edge away, would be removed by snapping
+    (Section~\ref{sec:snap}); its tetrahedra are refined further. Without this test, a hidden ball was
+    first found, received two vertices, and then vanished in the cut.
+  \item[Curvature] (a further option). In a tetrahedron that $\surf{k}$ crosses, the values at the six
+    edge midpoints give the second differences $g_k(m_e)-\tfrac12(g_k(a)+g_k(b))=-\tfrac18e^{\top}He$
+    along the edges $e=b-a$, from which the Hessian $H$ is solved (exactly for a quadratic). Its part in the
+    tangent plane (normal $n$: the gradient of the linear interpolation of the vertex values) divided by
+    the length of that gradient is the curvature $\kappa$ of the surface, and the tetrahedron is refined if
+    the relative chord deviation of the surface over the longest edge, $\kappa L/8$, exceeds $0.05$. The curvature of the surface, not of the function,
+    is what matters: $g=(z-c)^2-t^2$ bends along every edge, yet its surfaces are planes. Midpoint values are
+    stored by edge and reused when the edge is split.
+\end{description}
+Leaf evaluations are counted and kept low on purpose, because a leaf may be an expensive signed distance.
+On the test domains without small features (the ball, the gyroid, unions, the thin shell) the pass
+without the curvature test splits nothing, and the mesh is bit-identical to the mesh without it; results are in Section~\ref{sec:results}.

@@ -1,0 +1,38 @@
+\begin{tabular}{@{}ll rrr rrr rr@{}}
+\toprule
+domain & reveal & vertices & vol.\,err.\,\% & $\eta_{\min}$ & checked & splits & evaluations & \multicolumn{2}{c}{time [ms]}\\
+ & & & & & & & & reveal & total\\
+\midrule
+hidden ball & off & 947 & -1.47 & 0.69 & 0 & 0 & 0 & 0 & 13 \\
+ & reveal & 999 & -1.44 & 0.62 & 8\,698 & 196 & 10\,479 & 44 & 62 \\
+ & + curvature & 1\,037 & -1.43 & 0.61 & 9\,250 & 339 & 15\,420 & 21 & 43 \\
+\addlinespace
+ball with a small ball & off & 5\,485 & -0.40 & 0.60 & 0 & 0 & 0 & 0 & 65 \\
+ & reveal & 5\,627 & -0.40 & 0.53 & 18\,429 & 188 & 18\,242 & 32 & 116 \\
+ & + curvature & 5\,690 & -0.40 & 0.58 & 19\,003 & 328 & 32\,797 & 20 & 95 \\
+\addlinespace
+tiny balls & off & 0 & empty & -- & 0 & 0 & 0 & 0 & 0 \\
+ & reveal & 43 & -39.43 & 0.63 & 2\,639 & 183 & 4\,801 & 28 & 31 \\
+ & + curvature & 215 & -9.79 & 0.61 & 5\,166 & 747 & 7\,585 & 19 & 24 \\
+\addlinespace
+thin plate with a thin rod & off & 0 & empty & -- & 0 & 0 & 0 & 0 & 0 \\
+ & reveal & 4\,168 & -0.45 & 0.60 & 58\,725 & 7\,825 & 88\,926 & 121 & 247 \\
+ & + curvature & 20\,581 & -0.29 & 0.59 & 98\,000 & 25\,981 & 321\,157 & 189 & 680 \\
+\addlinespace
+half thin ring & off & 383 & -6.26 & 0.66 & 0 & 0 & 0 & 0 & 13 \\
+ & reveal & 383 & -6.26 & 0.66 & 5\,518 & 0 & 8\,007 & 18 & 29 \\
+ & + curvature & 5\,696 & -0.80 & 0.55 & 43\,343 & 7\,644 & 73\,414 & 56 & 208 \\
+\addlinespace
+plate with a small hole & off & 1\,500 & 0.16 & 0.57 & 0 & 0 & 0 & 0 & 42 \\
+ & reveal & 1\,500 & 0.16 & 0.57 & 13\,904 & 0 & 15\,414 & 28 & 70 \\
+ & + curvature & 2\,337 & 0.02 & 0.51 & 21\,030 & 1\,164 & 43\,984 & 43 & 125 \\
+\addlinespace
+sphere & off & 4\,031 & -0.50 & 0.65 & 0 & 0 & 0 & 0 & 40 \\
+ & reveal & 4\,031 & -0.50 & 0.65 & 15\,264 & 0 & 15\,240 & 10 & 49 \\
+ & + curvature & 4\,031 & -0.50 & 0.65 & 15\,264 & 0 & 26\,258 & 13 & 52 \\
+\addlinespace
+gyroid & off & 29\,649 & -- & 0.46 & 0 & 0 & 0 & 0 & 614 \\
+ & reveal & 29\,649 & -- & 0.46 & 185\,856 & 0 & 178\,350 & 110 & 677 \\
+ & + curvature & 29\,649 & -- & 0.46 & 185\,856 & 0 & 315\,562 & 245 & 814 \\
+\bottomrule
+\end{tabular}

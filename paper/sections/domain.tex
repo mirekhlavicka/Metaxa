@@ -1,5 +1,6 @@
 \section{Domain representation}\label{sec:domain}
-% Code: DomainExpression.cs (parser, tree, Classify), Expressions/ExpressionCompiler.cs
+% Code: DomainExpression.cs (parser, tree, Classify), Expressions/ExpressionCompiler.cs,
+%       Expressions/GradientCompiler.cs, Sdf/TriangleMeshDistance.cs
 
 The input of the mesher is an axis-parallel box
 $\Bbox=[x_0,x_1]\times[y_0,y_1]\times[z_0,z_1]$, the numbers of cells $n_x,n_y,n_z$ of the background
@@ -39,6 +40,25 @@ functions~\cite{Ricci1973,Pasko1995} or in DistMesh~\cite{Persson2004}; every le
 function and its own surface until the end. A tree has at most 58 different leaves, because surface sets
 are stored as 64-bit masks and six bits are reserved for the faces of the box
 (Section~\ref{sec:background}).
+
+\paragraph{What is required of a leaf function.}
+A leaf function may be any closed-form expression in $x,y,z$: polynomials, roots, trigonometric,
+exponential and hyperbolic functions, conditional expressions, and signed distances to triangle meshes
+(Section~\ref{sec:sdf}), in any combination. Nothing is assumed about its form---it need not be a
+quadric, a distance function or a member of a library of primitives. The mesher evaluates it only
+pointwise, and what it needs is a matter of smoothness, not of form:
+\begin{itemize}
+  \item $g_k$ is continuous, so that a sign change along an edge has a root (Section~\ref{sec:roots});
+  \item near $\surf{k}$, $g_k$ is differentiable with $\grad g_k\neq0$, so that $\surf{k}$ is locally a
+        smooth surface and the Newton projection of Section~\ref{sec:projection} converges; where two or
+        three surfaces meet, their gradients must be linearly independent (transversal intersection);
+  \item the lattice resolves $\surf{k}$: features smaller than a cell, and a sign change twice along one
+        edge, are not seen (but see Section~\ref{sec:reveal}).
+\end{itemize}
+Gradients are not supplied by the user. They are approximated by finite differences, or computed
+exactly where the leaf contains a signed distance (Section~\ref{sec:gradients}). Isolated singular
+points, such as the apex of a cone or the points where an $\abs$ inside a formula has a kink, are
+tolerated: there a projection may fail, and the vertex then stays where it is.
 
 \paragraph{Splitting $\min$, $\max$ and $\abs$.}
 A user who writes the cube $\max(|x|,|y|,|z|)<1$ means a domain with twelve sharp edges, but the single
@@ -128,7 +148,8 @@ it inside; a surface that enters and leaves a tetrahedron through the same edge 
 closed surface inside it, is not seen. This is the usual resolution assumption of lattice-based
 methods~\cite{Lorensen1987,Labelle2007}, and the background lattice has to be fine enough for it. Interval
 arithmetic~\cite{Duff1992,Keeter2020} would make the classification conservative, at a higher cost; we
-have not used it (Section~\ref{sec:conclusion}).
+have not used it (Section~\ref{sec:conclusion}). Instead, an optional pass refines the lattice where a
+leaf may hide a surface between the vertices of a tetrahedron (Section~\ref{sec:reveal}).
 
 \subsection{Compiling the leaf functions}\label{sec:compile}
 
@@ -142,3 +163,49 @@ same formula with NCalc itself (Table~\ref{tab:expressions}). The usual elementa
 functions are available (including $\sinh$, $\cosh$, $\tanh$, $\operatorname{cbrt}$, $\min$, $\max$,
 $\abs$, $\operatorname{sign}$, \texttt{if}); comparisons may appear only inside conditional expressions,
 and the operator \verb|^| is rejected because NCalc reads it as exclusive or.
+
+\subsection{Leaves given by a triangle mesh}\label{sec:sdf}
+
+A formula may contain \verb|sdf(name, u, v, w)|: the signed distance of the point $(u,v,w)$ from a closed,
+consistently oriented triangle mesh given by the user (an STL file), negative inside; \verb|sdf(name)| is
+short for \verb|sdf(name, x, y, z)|. The arguments are formulas themselves, so a mesh can be moved,
+rotated, mirrored or scaled, and the distance can be combined with anything else:
+\begin{equation*}
+  \texttt{sdf(bunny) < 0.03 and x*x + y*y + z*z > 0.25},\qquad
+  \texttt{abs(sdf(bunny)) < 0.02},
+\end{equation*}
+the first a slightly thickened model with a spherical cavity, the second a shell around its surface (the
+$\abs$ is split into two leaves, the offset surfaces). Such a leaf is an ordinary leaf: it is classified,
+cut, projected onto and refined like any other, and the curve where it meets another leaf is a sharp
+feature of the mesh. Meshes and formulas are thus combined by the same Boolean tree; no mesh Boolean
+operation and no remeshing of the input triangles takes place. The surface of the input mesh is
+polyhedral, and its own creases are not features of our mesh (only curves between different leaves are);
+they are resolved to the size of the cells.
+
+The distance is computed with a bounding-sphere hierarchy over the triangles and the closest-point
+routine of Ericson~\cite{Ericson2005}, which also reports whether the closest point $q$ lies inside a
+face, on an edge or at a vertex of the mesh; the sign is that of $(\vx-q)\cdot n$, where $n$ is the
+angle-weighted pseudonormal of that entity, which is correct for closed, consistently oriented
+meshes~\cite{Baerentzen2005}. We use a C\# port of the TriangleMeshDistance library~\cite{TriangleMeshDistance}
+(Section~\ref{sec:implementation}).
+
+\paragraph{Exact gradients.}
+The same query gives the gradient of the signed distance $d$: it is the face normal when $q$ lies inside a
+face, and $(\vx-q)/d$ when $q$ lies on an edge or at a vertex (the pseudonormal when $|d|$ is below
+$10^{-9}$ times the size of the mesh, where the direction of $\vx-q$ is only rounding noise). For a
+formula that contains \verb|sdf|, the parsed tree is compiled a second time, into closures that carry
+the value together with its gradient (forward-mode automatic differentiation with dual numbers~\cite{Griewank2008});
+the chain rule passes through the arguments of \verb|sdf|, so moved, rotated and scaled meshes, offsets
+and products all have exact gradients. A query then gives the value and the gradient of the leaf at once,
+where finite differences would need three more queries (Section~\ref{sec:gradients}).
+
+\paragraph{Distance leaves.}
+When a leaf is $\pm(\texttt{sdf}(\texttt{name},A\vx+\mathbf{b})+c)$ with an orthogonal matrix $A$---the
+mesh moved, rotated or mirrored, and offset by a constant---its value is the signed distance from its own
+surface, so $|g_k|$ is the distance from $\surf{k}$ and $g_k$ is 1-Lipschitz. The compiler recognises
+such leaves: the arguments may contain only $+,-,\times,\div$, numbers, $x,y,z$ and functions of constants,
+and at six fixed points they must agree with one affine map whose matrix is orthogonal to $10^{-12}$.
+(Scaling, or rounded coefficients such as \verb|0.707*x|, are not recognised; such leaves are then
+treated as ordinary leaves, which is safe.) A distance leaf allows two economies, both exact: background
+vertices far from its surface are not evaluated (Section~\ref{sec:prune}), and the search for hidden
+features needs no gradient (Section~\ref{sec:reveal}).

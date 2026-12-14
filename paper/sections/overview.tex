@@ -1,5 +1,5 @@
 \section{Overview of the algorithm}\label{sec:overview}
-% Code: TetMesher.cs (class comment, BuildAsync)
+% Code: TetMesher.cs (class comment, BuildAsync, SurfacesOf), TetMesher.Refine.cs (RefineAsync)
 
 \begin{algorithm}[t]
 \caption{Overview of the mesher.}\label{alg:overview}
@@ -7,7 +7,9 @@
 \Require box $\Bbox$, divisions $n_x,n_y,n_z$, expression tree $\Tree$ with leaves $g_1,\dots,g_m$
 \Ensure positively oriented tetrahedral mesh $\T$ of $\Dom$; boundary faces with surface ids
 \State build the BCC background mesh of $\Bbox$ \Comment{Section~\ref{sec:background}}
-\State evaluate all leaves at all vertices; prune tetrahedra that are outside with no relevant leaf nearby
+\State evaluate all leaves at all vertices \Comment{far vertices of distance leaves: a bound}
+\State optionally refine the lattice where a small feature may hide \Comment{Section~\ref{sec:reveal}}
+\State prune tetrahedra that are outside with no relevant leaf nearby
 \For{$k = 1,\dots,m$} \Comment{Section~\ref{sec:cutting}}
   \State reclassify tetrahedra; find the \emph{core} tetrahedra in which leaf $k$ is relevant
   \State compute roots of $g_k$ on core edges; snap vertices or cut edges
@@ -18,6 +20,8 @@
 \State assign surfaces to boundary faces, rebuild vertex surface sets
 \State project vertices onto their surfaces, curves and corners \Comment{Section~\ref{sec:projection}}
 \State smooth; flip rounds with edge collapse, each followed by smoothing \Comment{Section~\ref{sec:improvement}}
+\Statex \emph{on request, later, on the finished mesh:}
+\State split boundary edges whose chords deviate from the exact surface or curve; project the new vertices; improve \Comment{Section~\ref{sec:refinement}}
 \end{algorithmic}
 \end{algorithm}
 
@@ -34,13 +38,69 @@ corner. After all leaves, every tetrahedron is either inside or outside, the out
 and each boundary face gets the one surface its vertices share. The third part
 (Sections~\ref{sec:projection} and~\ref{sec:improvement}) moves every boundary vertex exactly onto its
 surface, curve or corner and then improves the mesh by smoothing, flips and edge collapses, re-projecting
-every boundary vertex it moves.
+every boundary vertex it moves. A fourth part, curvature refinement (Section~\ref{sec:refinement}), can be run on the
+finished mesh at any later time: it splits boundary edges whose chords are too far from the exact surface
+or curve, and puts every new vertex exactly onto that surface or curve. An optional pass before the
+second part refines the lattice where a feature smaller than a cell may hide (Section~\ref{sec:reveal}).
 
-The invariant that ties the parts together is the surface set $\sigma(v)$ of each vertex: the set of
+The invariant that ties the parts together is the surface set $\flags(v)$ of each vertex: the set of
 leaves and box faces on which $v$ lies. It is created by cutting, it decides which operations of the
-improvement are admissible, and, with the leaf functions, it tells the projection where a vertex
-belongs.
+improvement and the refinement are admissible, and, together with the leaf functions, which the mesher
+keeps for the whole run, it tells the projection where a vertex belongs. Both are needed: the surface set
+without the functions would give labels but no positions, as in per-surface lattice cutting where the
+vertices of a curve are intersections of two triangulated surfaces~\cite[p.~168]{Bagley2016}; the
+functions without the surface set would give positions but no way to know onto which surfaces, curve or
+corner a vertex must go.
 
-% Invariant to state explicitly: every vertex v carries a set sigma(v) of surfaces (leaves and box
-% faces) on which it lies exactly (up to the root/projection tolerance). A new vertex on edge (a,b)
-% cut by leaf k gets sigma = (sigma(a) ∩ sigma(b)) ∪ {k}.
+\subsection{The surface set as a 64-bit mask}\label{sec:sigma}
+% Code: TetMesher.Cut.cs (new vertices, snapping), TetMesher.Finish.cs (BoundaryFaces, flags from faces),
+%       TetMesher.Quality.cs (placement, smoothing), TetMesher.Flips.cs (collapse), TetMesher.Refine.cs (EdgeMask)
+
+The surface set is stored as one unsigned 64-bit integer per vertex (Figure~\ref{fig:sigma}): bit $k$ for
+leaf $k$, $k=0,\dots,57$, and bits $58,\dots,63$ for the faces $x=x_0$, $x=x_1$, \dots, $z=z_1$ of the box.
+The number of set bits is the type of a boundary vertex---one for a vertex on a surface, two for a vertex
+on a curve, three or more for a corner---and every rule of the mesher that involves surfaces is one or two
+machine instructions on these words (Table~\ref{tab:sigma}). There is no separate data structure for
+curves or corners, no feature graph and no feature search: a curve is the set of vertices and edges
+whose masks share the same two bits, and it exists because cutting by the second leaf created vertices
+with two bits. The same masks drive the projection: the set bits, extracted with a count of trailing
+zeros, are the rows of the Jacobian of the Newton step~\eqref{eq:newton}. (A vertex on more than three
+surfaces, such as the apex of a pyramid, is placed onto the three with the lowest ids and never moved
+afterwards.)
+
+\begin{figure}[tbp]
+\centering
+\input{figures/sigma}
+\caption{The surface set $\flags(v)$ as a 64-bit mask, for three vertices of the domain
+\texttt{x*x+y*y+z*z < 0.81 and z < 0.3 and x < 0.4} (leaves 0, 1, 2) in the box $[-1,1]^3$:
+a vertex on the sphere (one bit), a vertex on the circle where the sphere meets the plane $z=0.3$
+(two bits) and the corner where the sphere and the two planes meet (three bits). Bits $58$--$63$ belong to
+the box faces, so a vertex on an edge of the box is a curve vertex like any other.}\label{fig:sigma}
+\end{figure}
+
+\begin{table}[tbp]
+\centering
+\caption{Rules on surface sets ($\land$, $\lor$, $\lnot$: bitwise operations on 64-bit words,
+$|\cdot|$: number of set bits, $\mathbf{e}_k$: the word with bit $k$ only).}\label{tab:sigma}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+step & rule & section\\
+\midrule
+lattice vertex on box faces & $\flags(v)=\bigvee_{\text{faces}}\mathbf{e}_{58+i}$ & \ref{sec:bcc}\\
+value exactly zero & $\flags(v)\leftarrow\flags(v)\lor\mathbf{e}_k$ & \ref{sec:prune}\\
+cut vertex on edge $ab$ by leaf $k$ & $\flags(m)=(\flags(a)\land\flags(b))\lor\mathbf{e}_k$ & \ref{sec:surfacesets}\\
+midpoint of a passive bisection & $\flags(m)=\flags(a)\land\flags(b)\land\lnot\mathbf{e}_k$ & \ref{sec:core}\\
+snapping $v$ along edge $vw$ & allowed only if $\flags(v)\land\lnot\flags(w)=0$ & \ref{sec:snap}\\
+surface of a boundary face $abc$ & $\flags(a)\land\flags(b)\land\flags(c)$ (one bit) & \ref{sec:boundary}\\
+surface set after classification & $\flags(v)=\bigvee_{\text{faces }f\ni v}\mathbf{e}_{s(f)}$ & \ref{sec:boundary}\\
+type of a vertex & $|\flags(v)|=0,1,2,\ge3$: interior, surface, curve, corner & \ref{sec:projection}\\
+rows of the Newton step & the (up to three) set bits of $\flags(v)$ & \ref{sec:projection}\\
+smoothing neighbours of $v$ & $w$ with $\flags(w)\land\flags(v)=\flags(v)$ & \ref{sec:smoothing}\\
+boundary 2-2 flip & both triangles on one surface, $s(f_1)=s(f_2)$ & \ref{sec:flips}\\
+edge collapse $v\to w$ & allowed only if $\flags(v)\land\lnot\flags(w)=0$ & \ref{sec:collapse}\\
+surfaces of a boundary edge & $\mathbf{e}_{s(f_1)}\lor\mathbf{e}_{s(f_2)}$: one bit surface, two bits curve & \ref{sec:refinement}\\
+new vertex of a refined edge & the surfaces of the edge; projected onto them & \ref{sec:refinement}\\
+\bottomrule
+\end{tabular}
+\end{table}

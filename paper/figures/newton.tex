@@ -1,0 +1,32 @@
+% Minimum-norm Newton step onto a curve, drawn in the plane normal to the curve: the surfaces
+% g1 = x^2 + y^2 - 1 and g2 = y - 0.35 - 0.45 x^2 appear as curves, the curve as their crossing point.
+% Iterates (computed): x0 = (0.45, 1.0), x1 = (0.98523, 0.65789), x2 = (0.80254, 0.62482),
+% x3 = (0.78131, 0.62450), x* = (0.78102, 0.62450). Included by sections/projection.tex.
+\begin{tikzpicture}[scale=5.2,
+    surf/.style={black, thick},
+    lin/.style={black!55, dashed},
+    nstep/.style={-{Stealth[length=2.2mm]}, blue!70!black, thick},
+    grad/.style={-{Stealth[length=1.8mm]}, red!70!black},
+    pt/.style={circle, fill, inner sep=0.9pt},
+    lab/.style={font=\footnotesize}]
+  \clip (0.22,0.40) rectangle (1.25,1.22);
+  % the two surfaces
+  \draw[surf, domain=0.30:0.999, samples=80] plot (\x, {sqrt(1-\x*\x)});
+  \draw[surf, domain=0.28:1.12, samples=60] plot (\x, {0.35+0.45*\x*\x});
+  \node[lab, anchor=east] at (0.86,0.47) {$\Gamma_1$};
+  \node[lab, anchor=north] at (1.12,0.93) {$\Gamma_2$};
+  % linearisations at x0
+  \draw[lin, domain=0.28:1.2] plot (\x, {1-(0.2025+0.9*(\x-0.45))/2});
+  \draw[lin, domain=0.28:1.2] plot (\x, {1-0.558875+0.405*(\x-0.45)});
+  % gradients at x0 (scaled)
+  \draw[grad] (0.45,1.0) -- ++(0.9*0.06,2*0.06) node[lab, right] {$\nabla g_1$};
+  \draw[grad] (0.45,1.0) -- ++(-0.405*0.1,0.1) node[lab, left] {$\nabla g_2$};
+  % iterates
+  \draw[nstep] (0.45,1.0) -- (0.98523,0.65789);
+  \draw[nstep] (0.98523,0.65789) -- (0.80254,0.62482);
+  \draw[nstep] (0.80254,0.62482) -- (0.78131,0.62450);
+  \node[pt, label={[lab]left:$\mathbf{x}^{(0)}$}] at (0.45,1.0) {};
+  \node[pt, label={[lab]right:$\mathbf{x}^{(1)}$}] at (0.98523,0.65789) {};
+  \node[pt, label={[lab, label distance=1pt]below right:$\mathbf{x}^{(2)}$}] at (0.80254,0.62482) {};
+  \node[pt, red!70!black, label={[lab, red!70!black, label distance=3pt]left:curve $\Gamma_1\cap\Gamma_2$}] at (0.78102,0.62450) {};
+\end{tikzpicture}

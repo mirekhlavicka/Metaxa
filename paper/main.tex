@@ -12,9 +12,11 @@
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{booktabs}
+\usepackage{caption}
+\captionsetup[table]{position=top, skip=6pt}
 \usepackage[section]{placeins} % floats stay within their section
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,calc,positioning}
+\usetikzlibrary{arrows.meta,calc,positioning,decorations.pathreplacing,decorations.markings,patterns,shapes.geometric}
 \usepackage{algorithm}
 \usepackage{algpseudocode}
 \usepackage[numbers,sort&compress]{natbib}
@@ -66,6 +68,7 @@ sharp features; mesh quality; finite element method
 \input{sections/boundary}
 \input{sections/projection}
 \input{sections/improvement}
+\input{sections/refinement}
 \input{sections/implementation}
 \input{sections/results}
 \input{sections/conclusion}

@@ -1,0 +1,33 @@
+% Refinement of a boundary edge ab on a curved surface (cross-section, an arc of radius 1).
+% Left: the midpoint stays on the chord. Right: it is projected onto the exact surface.
+% Included by sections/refinement.tex.
+\begin{tikzpicture}[scale=2.0,
+    exact/.style={black!45, thick},
+    chord/.style={blue!70!black, thick},
+    new/.style={red!75!black, thick},
+    pt/.style={circle, fill, inner sep=1.1pt},
+    lab/.style={font=\footnotesize}]
+  \def\panel{%
+    \draw[exact] (90+52:1) arc[start angle=90+52, end angle=90-52, radius=1];
+    \coordinate (a) at (90+45:1); \coordinate (b) at (90-45:1);
+    \coordinate (m) at ($(a)!0.5!(b)$); \coordinate (ms) at (90:1);
+    \node[pt, label={[lab]left:$a$}] at (a) {};
+    \node[pt, label={[lab]right:$b$}] at (b) {};}
+  \begin{scope}
+    \panel
+    \draw[chord] (a) -- (b);
+    \node[pt, red!75!black, label={[lab, red!75!black]below:$m$}] at (m) {};
+    \draw[<->, black!70] ($(m)+(0.04,0.02)$) -- node[lab, right] {$\delta$} ($(ms)+(0.04,-0.01)$);
+    \node[lab, black!55, anchor=south east] at (90+28:1) {exact};
+    \node[lab, align=center] at (0,0.22) {without the surface:\\the boundary does not change};
+  \end{scope}
+  \begin{scope}[xshift=2.3cm]
+    \panel
+    \draw[chord, black!35, dashed] (a) -- (b);
+    \draw[new] (a) -- (ms) -- (b);
+    \draw[-{Stealth[length=1.6mm]}, red!75!black] (m) -- ($(ms)-(0,0.03)$);
+    \node[pt, black!45, label={[lab]below:$m$}] at (m) {};
+    \node[pt, red!75!black, label={[lab, red!75!black]above:$m^{\ast}$}] at (ms) {};
+    \node[lab, align=center] at (0,0.22) {with the leaf functions:\\$m$ projected onto the surface};
+  \end{scope}
+\end{tikzpicture}

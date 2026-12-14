@@ -1,0 +1,27 @@
+% The surface set as a 64-bit mask: bits 0..57 leaves, 58..63 box faces. Three example vertices of
+% "x*x+y*y+z*z < 0.81 and z < 0.3 and x < 0.4" (leaves 0 sphere, 1 plane z = 0.3, 2 plane x = 0.4).
+% Included by sections/overview.tex.
+\begin{tikzpicture}[x=0.52cm, y=0.52cm,
+    cell/.style={draw=black!60, minimum size=0.52cm, inner sep=0pt, font=\scriptsize},
+    on/.style={cell, fill=blue!55!black, text=white},
+    off/.style={cell, fill=white, text=black!45},
+    box/.style={cell, fill=orange!12, text=black!45},
+    lab/.style={font=\footnotesize, anchor=east}]
+  % positions: bits 0..5 at x = 0..5, dots at 6.5, bit 57 at 8, bits 58..63 at 9.6..14.6
+  \def\row#1#2#3#4{% y, label, set bits (list), set box bits (list)
+    \node[lab] at (-0.7,#1) {#2};
+    \foreach \b in {0,...,5} \node[off] at (\b,#1) {\b};
+    \node[font=\footnotesize] at (6.5,#1) {$\cdots$};
+    \node[off] at (8,#1) {57};
+    \foreach \b in {0,...,5} \node[box] (bx\b) at (9.6+\b,#1) {\the\numexpr58+\b\relax};
+    \foreach \b in {#3} \node[on] at (\b,#1) {\b};
+    \foreach \b in {#4} \node[on] at (9.6+\b,#1) {\the\numexpr58+\b\relax};}
+  \row{0}{surface vertex (on $\Gamma_0$)}{0}{}
+  \row{-1.2}{curve vertex ($\Gamma_0\cap\Gamma_1$)}{0,1}{}
+  \row{-2.4}{corner ($\Gamma_0\cap\Gamma_1\cap\Gamma_2$)}{0,1,2}{}
+  \row{-3.6}{box edge ($x=x_1$, $z=z_0$)}{}{1,4}
+  % braces
+  \draw[decorate, decoration={brace, amplitude=4pt}] (-0.4,0.5) -- node[above=4pt, font=\footnotesize] {leaves $0,\dots,57$} (8.4,0.5);
+  \draw[decorate, decoration={brace, amplitude=4pt}] (9.2,0.5) -- node[above=4pt, font=\footnotesize]
+    {box faces $x_0,x_1,y_0,y_1,z_0,z_1$} (15,0.5);
+\end{tikzpicture}

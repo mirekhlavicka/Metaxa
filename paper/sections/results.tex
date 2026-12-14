@@ -138,3 +138,140 @@ and its surfaces are the largest.
 (solid) and quality mode (dashed). Right: relative volume error against the cell size $h$, fast
 mode.}\label{fig:scaling}
 \end{figure}
+
+% ------------------------------------------------------------------------------------------------
+% Code: paper/scripts/Experiments (RefineExperiment, RefineConvergenceExperiment, RevealExperiment,
+%       SdfExperiment, FigureMeshesExperiment) -> data/refine.csv, refineconv.csv, reveal.csv, sdf.csv
+
+\subsection{Curvature refinement}\label{sec:results-refine}
+
+Table~\ref{tab:refine} lists ten domains with small or strongly curved features: a plate with a small
+hole, a cube with two crossing holes of different radii, a pipe with a side hole, half of a thin ring,
+a ring cut by a sphere, a sphere with a bore, an ellipsoid with a slanted bore, a cylinder with a wavy
+top ($z<0.3+0.2\sin 4x\cos 4y$), a torus and the gyroid. Each was built and then refined with tolerance
+$\tau=0.02$ and three rounds. As built, the largest relative chord deviation is $0.04$--$0.13$ on surfaces
+and $0.03$--$0.15$ on curves; after refinement it is $0.021$--$0.031$ and $0.017$--$0.035$, and at most
+1.1\,\% of the boundary edges remain above the tolerance (those below the minimum edge length, or whose
+split would invert a tetrahedron). Every vertex still lies on all its surfaces: the largest residual,
+measured as in Section~\ref{sec:results}, is $4\cdot 10^{-14}$. The volume error falls with the
+deviation where the domain is convex or concave throughout: half the thin ring from $-6.3$\,\% to
+$-0.34$\,\%, the plate with a hole from $0.16$\,\% to $0.01$\,\%, the torus from $-0.96$\,\% to $-0.25$\,\%.
+Where convex and concave parts cancel, it may grow: the sphere with a bore goes from $-0.32$\,\% to
+$-0.54$\,\%, because only the strongly curved bore is refined, and its error no longer compensates the
+outer sphere. The net volume is therefore a poor measure of geometric accuracy; the chord deviation is the
+one that refinement controls.
+
+The cost of refinement is mostly the improvement afterwards, because bisection halves boundary triangles
+into $30^\circ$ triangles and every one of them gets a flip attempt. The worst tetrahedron after
+refinement has a mean ratio of $0.45$--$0.55$ (as built $0.46$--$0.66$), the dihedral angles stay within
+$17^\circ$--$150^\circ$ and the smallest boundary angle within $21^\circ$--$26^\circ$. Refinement takes
+$0.1$--$0.9$\,s on these domains (the gyroid, with 36\,thousand vertices, 5\,s).
+
+\begin{table}[tbp]
+\centering
+\caption{Curvature refinement ($\tau=0.02$, three rounds) of meshes built in fast mode: vertices, the
+largest relative chord deviation $\delta/L$ on surfaces and on curves, and the volume error where the
+exact volume is known, as built and refined; the worst mean ratio $\eta_{\min}$ and the smallest boundary
+angle $\theta_\triangle$ after refinement of the fast-mode and the quality-mode mesh; and the time of
+refinement (fast mode, desktop).}\label{tab:refine}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\input{tables/refine}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/refine_detail.pdf}
+\caption{Curvature refinement in detail (vector graphics, front faces only, curves bold). Top: the end of
+the ring cut by a sphere, where the tube meets the spherical cap. Bottom: the end of half a thin ring,
+where it meets the plane $x=0$; as built, the curve is an octagon. All new boundary vertices are
+projected onto the exact surfaces, and the new curve vertices onto the exact intersection curve, so
+the refined curve is an exact circle (bottom right) or the exact intersection of the tube and the sphere
+(top right), not a subdivided polygon.}\label{fig:refine-detail}
+\end{figure}
+
+\paragraph{Refinement against a finer lattice.}
+Figure~\ref{fig:refine-conv} compares the two ways of approximating the geometry better: a finer
+lattice ($n=12,\dots,64$) and curvature refinement of one coarse mesh with decreasing tolerance
+($\tau=0.08,\dots,0.005$). For the same number of vertices, refinement gives a smaller chord deviation
+and a smaller volume error, and its deviation falls faster: halving it needs about four times the
+vertices with refinement (only the boundary is refined, $\delta/L\sim L$ with $L^2$ per boundary vertex),
+but about eight times with a finer lattice ($L^3$ per vertex). On half the thin ring, 9\,566 refined
+vertices reach $\delta/L=0.020$ and a volume error of $0.23$\,\%, while 7\,836 vertices of a lattice
+with $n=64$ give $0.037$ and $0.57$\,\%. On the torus, the uniform deviation levels off near $0.02$,
+while refinement continues to $0.006$.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/refine_conv.pdf}
+\caption{A finer lattice (open symbols, dashed) against curvature refinement of one mesh (filled,
+solid): the largest relative chord deviation on surfaces and curves (left) and the relative volume error
+(right) against the number of vertices, for half a thin ring and a torus (fast mode).}\label{fig:refine-conv}
+\end{figure}
+
+\subsection{Revealing small features}\label{sec:results-reveal}
+
+Table~\ref{tab:reveal} shows the a priori refinement of Section~\ref{sec:reveal} on features smaller than
+a cell (16 cells, $h=0.125$, at most two halvings), and on two ordinary domains. Without it, two balls of
+radii $0.05$ and $0.04$, and a plate of thickness $0.05$ with a rod of radius $0.03$, give an empty mesh: no
+lattice vertex is inside. With it, all are meshed; with the curvature mark as well, the balls lose
+10\,\% of their volume instead of 39\,\%, and the plate with the rod 0.29\,\%. A small ball on the surface of
+a large one (Figure~\ref{fig:reveal}) disappears without reveal and is meshed with its intersection curve
+with it. On the half thin ring and the plate with a small hole, nothing is hidden, but the curvature mark
+refines the strongly curved parts before cutting, which reduces the volume error from $6.3$\,\% to
+$0.80$\,\% and from $0.16$\,\% to $0.023$\,\%. On the sphere and the gyroid nothing is marked and the
+meshes are identical to those without reveal; the check costs $10$--$33$\,\% of the build time there.
+
+\begin{table}[tbp]
+\centering
+\caption{Revealing small features (16 cells, smallest edge $h/4$; gyroid 32 cells): vertices, volume
+error, worst mean ratio, tetrahedra checked, edges split, evaluations of leaf functions by the reveal
+pass, its time and the total time (fast mode). ``empty'': without reveal no part of the domain was
+found.}\label{tab:reveal}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\input{tables/reveal}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/reveal.pdf}
+\caption{A ball of radius $0.04$ sticking $0.02$ out of a ball of radius $0.99$ (16 cells, $h=0.125$,
+quality mode), seen from the side. Without reveal the small ball is lost; with reveal it is meshed,
+and its intersection curve with the large ball, hidden under it in this view, is a curve of the mesh
+like any other.}\label{fig:reveal}
+\end{figure}
+
+\subsection{Leaves given by triangle meshes}\label{sec:results-sdf}
+
+Table~\ref{tab:sdf} compares analytic leaves with signed distances to triangulations of the same shapes
+(a sphere of radius 0.8 with 20\,480 triangles, a torus with 49\,152 triangles), and meshes a scanned bunny
+of 23\,220 triangles, alone, cut by a ball and a plane (Figure~\ref{fig:bunny}), and as the union of two
+moved copies. The meshes of the triangulated sphere and torus have the same numbers of vertices (within
+0.2\,\%) and the same quality as those of the analytic leaves; the volume errors are measured against the
+volumes of the triangulations. The bound for far vertices (Section~\ref{sec:prune}) skips 58--83\,\% of the background vertices
+(more on finer lattices) and leaves the meshes bit-identical (the variants ``no bound'' compute every
+distance); it saves 29\,\% of the time of the bunny at $n=16$, 46\,\% at $n=32$, and 56\,\% on the
+triangulated sphere at $n=32$. Even so, a mesh leaf costs two to three times the time of the analytic
+leaf of the same shape, because every evaluation near the surface is a tree search. The two moved copies are recognised as distance leaves, because their arguments
+are a rigid motion of $(x,y,z)$, and also use the bound.
+
+\begin{table}[tbp]
+\centering
+\caption{Leaves given by signed distances to triangle meshes (fast mode): triangles of the mesh,
+cells $n$, vertices, volume error against the volume of the triangulation, worst mean ratio, smallest
+boundary angle, background vertices skipped by the far-vertex bound, distance queries and
+time.}\label{tab:sdf}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\input{tables/sdf}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/bunny.pdf}
+\caption{The signed distance to a triangle mesh of a bunny (23\,220 triangles, fitted to $[-1,1]^3$) as one
+leaf, minus a ball and above a plane, 32 cells, quality mode. The curve where the mesh leaf meets the
+sphere is a curve of the tetrahedral mesh, its vertices projected onto both zero sets with the exact
+gradient of the distance. \todo{source and licence of the bunny STL file}}\label{fig:bunny}
+\end{figure}

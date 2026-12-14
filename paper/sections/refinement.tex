@@ -1,0 +1,118 @@
+\section{Curvature refinement with exact projection}\label{sec:refinement}
+% Code: TetMesher.Refine.cs (RefineAsync, Mark, RefineEdge, SplitEdge, EdgeSurfaces, ChordDeviation,
+%       CurveChordOk, CollapseKeepsChords, AngleFlips, DeviationAsync), RefineSettings.cs
+
+The lattice spacing $h$ is uniform, but the curvature of the surfaces is not: a thin ring, a small hole
+or a strongly curved edge is approximated by too few, too long boundary edges, while large flat parts are
+resolved more finely than needed. Curvature refinement is a separate step that can be applied to a
+finished mesh (or to an already refined one) at any later time; it needs nothing but the mesh with its
+surface sets and the original input, from which the leaf functions are compiled again. It splits the
+boundary edges whose chords are too far from the exact surface or curve, and puts every new vertex
+exactly onto that surface or curve.
+
+\paragraph{Why the leaf functions matter here.}
+A mesher that keeps only the mesh cannot improve the geometry by refinement: bisecting a boundary edge
+puts the new vertex on the chord, so the refined boundary is the same polyhedron as before, with the same
+volume and the same distance from the true surface (Figure~\ref{fig:refine}, left). A smoother boundary would
+have to be invented, for example by a subdivision surface, which converges to a surface determined by the
+polyhedron, not to the one the user described, and which knows nothing of the sharp curves. Because our
+mesher keeps the tree and every leaf function, and every boundary vertex knows its surfaces, the midpoint
+of a refined edge is projected onto the exact surface---or, for an edge on a curve, onto the exact
+intersection of the two surfaces---by the same minimum-norm Newton step~\eqref{eq:newton} as during
+meshing (Figure~\ref{fig:refine}, right). The refined boundary therefore converges to the true one: the
+chord deviation falls with the square of the edge length, and the curves stay sharp and exact. This
+holds for any leaf function that is smooth enough (Section~\ref{sec:tree}): polynomials and
+transcendental formulas, offsets and Boolean combinations of them, and signed distances to triangle
+meshes. Netgen projects new midpoints in the same way during refinement~\cite{Schoberl1997}, for the
+surfaces of its library of primitives and their two-surface edges; here the same is done for arbitrary
+formulas and meshes, and for the curves and corners that the lattice cutting produced without being told
+about them.
+
+\begin{figure}[tbp]
+\centering
+\input{figures/refine}
+\caption{Refinement of a boundary edge $ab$ on a curved surface or curve (cross-section). Left: without
+the surface, the new vertex $m$ stays on the chord and the boundary does not change. Right: with the leaf
+functions, $m$ is projected onto the exact surface or curve, $m^{\ast}$; the chord deviation $\delta$ of
+$ab$ becomes the much smaller deviations of $am^{\ast}$ and $m^{\ast}b$ (about $\delta/4$ each).}
+\label{fig:refine}
+\end{figure}
+
+\paragraph{Measuring the chord deviation.}
+For a boundary edge $ab$ of length $L$ its surfaces are known from the surfaces $s(f_1)$, $s(f_2)$ of its
+two boundary triangles: one bit, $\mathbf{e}_{s(f_1)}$, if both lie on the same surface (a surface edge),
+two bits $\mathbf{e}_{s(f_1)}\lor\mathbf{e}_{s(f_2)}$ if they differ (a curve edge). The midpoint
+$\tfrac12(a+b)$ is projected onto these one or two surfaces, and its distance $\delta$ from the projection
+is the chord deviation. On a surface or curve of radius of curvature $R$,
+\begin{equation}\label{eq:chord}
+  \frac{\delta}{L}\approx\frac{L}{8R},
+\end{equation}
+so a relative tolerance $\delta/L\le\tau$ bounds how far the normal turns along one edge (by about
+$8\tau$ radians) independently of the size of the feature: $\tau=0.03$, the default, allows about
+$14^\circ$ per edge. An edge is marked if $\delta>\tau L$, if $L$ is above a minimum length $\lambda h$
+(default $\lambda=0.25$), and if $\delta<L/2$ (a larger jump means that the projection found another part
+of the surface and is not trusted). The minimum length stops the refinement where the curvature has no
+bound: at the apex of a cone, or at an edge that an $\abs$, $\min$ or $\max$ makes inside a single leaf. A
+triangle whose three edges are all within the tolerance can still bulge in its centre; if the projection of
+its centroid is more than $\tfrac43\tau L$ away (on a sphere, the centroid deviates $\tfrac43$ times as much as
+the edge midpoints), its longest edge is marked as well.
+
+\paragraph{Splitting.}
+A marked edge is bisected in all tetrahedra around it, which keeps the mesh conforming without any further
+closure. Before that, longest-edge propagation~\cite{Rivara1984,Rivara1997} is applied in a weakened form:
+if a tetrahedron around the edge has an edge at least $1.25$ times longer, that edge is refined first
+(recursively, at most 16 levels). Strict propagation (ratio $1$) spread the refinement deep into the
+regular interior of the lattice, with about twice as many vertices; a ratio of $1.5$ gave worse worst
+tetrahedra. The new vertex $m$ gets the surface set of the edge and is placed at the projection of the
+midpoint onto those surfaces; an interior edge is split at its midpoint. If the projection fails, or if
+one of the new tetrahedra would be inverted, the split is skipped and nothing changes.
+
+\paragraph{Improvement that keeps the approximation.}
+Bisection creates poorly shaped elements (an equilateral boundary triangle is halved into two
+$30^\circ$--$60^\circ$--$90^\circ$ triangles), so each round of splits is followed by smoothing and
+flips around the new vertices. These are the operations of Section~\ref{sec:improvement}, with the
+boundary triangles always counted as in quality mode, and with four additional rules so that the
+improvement does not undo what the refinement achieved:
+\begin{itemize}
+  \item a boundary 2--2 flip is allowed only if its new edge is within the tolerance;
+  \item an edge collapse is allowed only if each new boundary edge deviates by less than $\tau/2$, or by no
+        more than the edges it replaces (with only ``within the tolerance'' the volume of a cylinder became
+        less accurate);
+  \item a curve vertex may move along its curve only if its curve edges stay within the tolerance or do
+        not get worse;
+  \item the largest move of a vertex follows its local edge length instead of the lattice spacing.
+\end{itemize}
+The flips start only in the refined region---the new vertices and their neighbours---and the region grows
+with what each round of flips touches; flips over the whole mesh would redo work on the untouched surface
+(on the gyroid this halved the time and kept the untouched parts of a fast-mode mesh unchanged). Last in
+each round, a pass of \emph{angle flips} tries the 2--2 flip of every boundary edge in the region that lies
+on one surface and keeps it if the smallest angle of the two triangles rises by at least $1^\circ$ and no
+tetrahedron gets worse. Every round measures again; by default there are two rounds, each halving the
+edges that are still too coarse. Algorithm~\ref{alg:refine} summarises the step.
+
+\begin{algorithm}[tbp]
+\caption{Curvature refinement of a finished mesh.}\label{alg:refine}
+\begin{algorithmic}[1]
+\Require mesh with surface sets $\flags$, leaf functions $g_k$, tolerance $\tau$, minimum length $\lambda h$
+\For{each round}
+  \State boundary faces $f$ with surfaces $s(f)$; edge $ab$ of $f_1,f_2$ gets $\mathbf{e}_{s(f_1)}\lor\mathbf{e}_{s(f_2)}$
+  \State mark $ab$ if $\delta(ab)>\tau L$, $L>\lambda h$, $\delta<L/2$ \Comment{$\delta$: midpoint vs.\ its projection}
+  \State mark the longest edge of a triangle whose centroid deviates more than $\tfrac43\tau L$
+  \If{nothing is marked} \textbf{stop} \EndIf
+  \For{each marked edge $ab$ that still exists}
+    \State refine first any edge $\ge 1.25\,|ab|$ of the tetrahedra around $ab$ \Comment{recursively}
+    \State $m\gets$ projection of $\tfrac12(a+b)$ onto the surfaces of $ab$; $\flags(m)\gets$ mask of $ab$
+    \State bisect $ab$ in all its tetrahedra at $m$, unless the projection fails or a tetrahedron inverts
+  \EndFor
+  \State smooth and flip around the new vertices, keeping every boundary edge within $\tau$
+  \State angle flips of boundary edges in the refined region
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+Throughout, every boundary vertex stays on all surfaces of its set, so the refined mesh has the same
+exactness as the built one: surface vertices on their surfaces, curve vertices on their curves, corners at
+their corners. The validity checks of the test suite (Section~\ref{sec:implementation}) are run on refined
+meshes too. A measurement-only variant reports the largest $\delta/L$ on surfaces and on curves and the
+number of edges a refinement would split, so that the user can see how well a mesh follows the exact
+geometry before deciding to refine it.

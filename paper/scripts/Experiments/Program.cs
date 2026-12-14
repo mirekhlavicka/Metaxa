@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Text;
 using Metaxa.Meshing;
 using Metaxa.Meshing.Expressions;
+using Metaxa.Meshing.Sdf;
 using Metaxa.Meshing.Tests;
 
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
@@ -31,6 +32,11 @@ if (Run("alpha2")) await Alpha2Experiment();
 if (Run("scaling")) await ScalingExperiment();
 if (Run("expressions")) ExpressionsExperiment();
 if (Run("meshes")) await MeshesExperiment();
+if (Run("refine")) await RefineExperiment();
+if (Run("refineconv")) await RefineConvergenceExperiment();
+if (Run("reveal")) await RevealExperiment();
+if (Run("sdf")) await SdfExperiment();
+if (Run("figmeshes")) await FigureMeshesExperiment();
 Console.WriteLine("done");
 
 // ---------------------------------------------------------------------------------------------- experiments
@@ -301,6 +307,220 @@ async Task MeshesExperiment()
     }
 }
 
+// E8: curvature refinement of the refinement examples (and torus, gyroid): before and after, both modes
+async Task RefineExperiment()
+{
+    var csv = new Csv("case", "mode", "stage", "vertices", "tets", "bfaces", "min_q", "mean_q", "min_dih", "max_dih",
+        "min_tri_angle", "tri_below30", "mean_tri_q", "max_surface_dev", "max_curve_dev", "edges_above", "edges_measured",
+        "volume_error", "splits", "max_surface_distance", "ms");
+    var refine = new RefineSettings { Tolerance = 0.02, Rounds = 3 };
+    foreach (var c in Cases.Refinement)
+    {
+        foreach (bool quality in new[] { false, true })
+        {
+            var mesh = await Build(c, quality);
+            var dev = await TetMesher.MeasureDeviationAsync(mesh, refine);
+            Row(csv, c, quality, "build", mesh, dev, 0, mesh.Statistics.Milliseconds);
+            var times = new List<double>();
+            TetMesh refined = mesh;
+            for (int r = 0; r < 3; r++)
+            {
+                var sw = Stopwatch.StartNew();
+                refined = await TetMesher.RefineAsync(mesh, refine);
+                times.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            times.Sort();
+            var dev2 = await TetMesher.MeasureDeviationAsync(refined, refine);
+            Row(csv, c, quality, "refined", refined, dev2, refined.Statistics.RefineSplits, times[1]);
+            Console.WriteLine($"refine: {c.Name} {(quality ? "quality" : "fast")} {mesh.VertexCount} -> {refined.VertexCount} vertices, {times[1]:F0} ms");
+        }
+    }
+    csv.Save(Path.Combine(dataDir, "refine.csv"));
+
+    static void Row(Csv csv, Case c, bool quality, string stage, TetMesh m, DeviationReport d, int splits, double ms)
+    {
+        var st = m.Statistics;
+        double volErr = double.IsNaN(c.Exact) ? double.NaN : (MeshChecks.Volume(m) - c.Exact) / c.Exact;
+        csv.Row(c.Name, quality ? "quality" : "fast", stage, st.Vertices, st.Tetrahedra, st.BoundaryFaces, st.MinQuality,
+            st.MeanQuality, st.MinDihedralDegrees, st.MaxDihedralDegrees, st.MinBoundaryAngleDegrees, st.BoundaryAngleBelow30,
+            st.MeanBoundaryTriangleQuality, d.MaxSurface, d.MaxCurve, d.EdgesAboveTolerance, d.EdgesMeasured, volErr, splits,
+            MeshChecks.MaxSurfaceDistance(m, m.Settings), ms);
+    }
+}
+
+// E9: refinement against uniform lattices: chord deviation and volume error against the number of vertices
+async Task RefineConvergenceExperiment()
+{
+    var csv = new Csv("case", "method", "parameter", "vertices", "bfaces", "max_surface_dev", "max_curve_dev",
+        "volume_error", "min_q", "min_tri_angle", "ms");
+    var cases = new[] { Cases.Refinement.Single(k => k.Name == "half thin ring"), Cases.All.Single(k => k.Name == "torus") };
+    var probe = new RefineSettings { Tolerance = 0.02 };
+    foreach (var c in cases)
+    {
+        foreach (int n in new[] { 12, 16, 20, 24, 32, 40, 48, 64 })
+        {
+            var m = await Build(c with { Divisions = n }, false);
+            var d = await TetMesher.MeasureDeviationAsync(m, probe);
+            csv.Row(c.Name, "uniform", n, m.VertexCount, m.BoundaryFaceCount, d.MaxSurface, d.MaxCurve,
+                (MeshChecks.Volume(m) - c.Exact) / c.Exact, m.Statistics.MinQuality, m.Statistics.MinBoundaryAngleDegrees, m.Statistics.Milliseconds);
+        }
+        var coarse = await Build(c, false);
+        foreach (double tol in new[] { 0.08, 0.04, 0.02, 0.01, 0.005 })
+        {
+            var r = await TetMesher.RefineAsync(coarse, new RefineSettings { Tolerance = tol, Rounds = 6, MinEdgeFraction = 0.05 });
+            var d = await TetMesher.MeasureDeviationAsync(r, probe);
+            csv.Row(c.Name, "refined", tol, r.VertexCount, r.BoundaryFaceCount, d.MaxSurface, d.MaxCurve,
+                (MeshChecks.Volume(r) - c.Exact) / c.Exact, r.Statistics.MinQuality, r.Statistics.MinBoundaryAngleDegrees,
+                coarse.Statistics.Milliseconds + r.Statistics.RefineMilliseconds);
+            Console.WriteLine($"refineconv: {c.Name} tol {tol}: {r.VertexCount} vertices");
+        }
+    }
+    csv.Save(Path.Combine(dataDir, "refineconv.csv"));
+}
+
+// E10: revealing small features: without, with, with curvature
+async Task RevealExperiment()
+{
+    var csv = new Csv("case", "variant", "vertices", "tets", "volume", "exact", "volume_error", "min_q", "mean_q",
+        "min_tri_angle", "candidates", "confirmed", "bent", "splits", "evaluations", "reveal_ms", "ms");
+    foreach (var c in Cases.Reveal)
+    {
+        foreach (var (variant, reveal, curvature) in new[] { ("off", false, false), ("reveal", true, false), ("curvature", true, true) })
+        {
+            var s = Settings(c, false) with { RevealSmallFeatures = reveal, RevealCurvature = curvature };
+            var times = new List<double>();
+            TetMesh m = null!;
+            try
+            {
+                for (int r = 0; r < 3; r++) { var sw = Stopwatch.StartNew(); m = await TetMesher.BuildAsync(s); times.Add(sw.Elapsed.TotalMilliseconds); }
+            }
+            catch (InvalidOperationException)
+            {
+                // the feature was not seen at all: an empty domain
+                csv.Row(c.Name, variant, 0, 0, 0.0, c.Exact, -1.0, double.NaN, double.NaN, double.NaN, 0, 0, 0, 0, 0, 0.0, 0.0);
+                continue;
+            }
+            times.Sort();
+            var st = m.Statistics;
+            double vol = MeshChecks.Volume(m);
+            csv.Row(c.Name, variant, st.Vertices, st.Tetrahedra, vol, c.Exact, double.IsNaN(c.Exact) ? double.NaN : (vol - c.Exact) / c.Exact,
+                st.MinQuality, st.MeanQuality, st.MinBoundaryAngleDegrees, st.RevealCandidates, st.RevealConfirmed, st.RevealBent,
+                st.RevealSplits, st.RevealEvaluations, st.RevealMilliseconds, times[1]);
+        }
+        Console.WriteLine($"reveal: {c.Name}");
+    }
+    csv.Save(Path.Combine(dataDir, "reveal.csv"));
+}
+
+// E11: sdf leaves: triangle meshes against the analytic surfaces they approximate, the far-vertex bound, a scanned model
+async Task SdfExperiment()
+{
+    var csv = new Csv("case", "triangles", "n", "variant", "vertices", "tets", "volume", "exact", "volume_error",
+        "min_q", "min_dih", "max_dih", "min_tri_angle", "far_skipped", "queries", "max_surface_distance", "ms");
+    var sphere = new TriangleMeshDistance(TriangleMeshes.Sphere(0.8, 5).Vertices, TriangleMeshes.Sphere(0.8, 5).Triangles);
+    var torusMesh = TriangleMeshes.Torus(0.6, 0.25, 256, 96);
+    var torus = new TriangleMeshDistance(torusMesh.Vertices, torusMesh.Triangles);
+    var bunnyMesh = Stl.Read(File.ReadAllBytes(Path.Combine(dataDir, "../../Metaxa.Web/wwwroot/meshes/bunny.stl"))).FitToCube();
+    var bunny = new TriangleMeshDistance(bunnyMesh.Vertices, bunnyMesh.Triangles);
+    var meshes = new Dictionary<string, TriangleMeshDistance>(StringComparer.OrdinalIgnoreCase)
+        { ["ball"] = sphere, ["ring"] = torus, ["bunny"] = bunny };
+    double bunnyVolume = MeshVolume(bunnyMesh);
+    var runs = new (string Name, string Formula, int Triangles, double Exact, double Box)[]
+    {
+        ("sphere, analytic", "x*x+y*y+z*z < 0.64", 0, 4.0 / 3 * Math.PI * 0.512, 1),
+        ("sphere, sdf", "sdf(ball) < 0", sphere.TriangleCount, MeshVolume(TriangleMeshes.Sphere(0.8, 5)), 1),
+        ("sphere, sdf, no bound", "sdf(ball) + 0*x < 0", sphere.TriangleCount, MeshVolume(TriangleMeshes.Sphere(0.8, 5)), 1),
+        ("torus, analytic", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0625", 0, 2 * Math.PI * Math.PI * 0.6 * 0.0625, 1),
+        ("torus, sdf", "sdf(ring) < 0", torus.TriangleCount, MeshVolume(torusMesh), 1),
+        ("bunny", "sdf(bunny) < 0", bunny.TriangleCount, bunnyVolume, 1.05),
+        ("bunny, no bound", "sdf(bunny) + 0*x < 0", bunny.TriangleCount, bunnyVolume, 1.05),
+        ("bunny cut by a sphere and a plane", "sdf(bunny) < 0 and x*x+y*y+z*z > 0.25 and z > -0.6", bunny.TriangleCount, double.NaN, 1.05),
+        ("two moved bunnies", "sdf(bunny, x - 0.3, y, z) < 0 or sdf(bunny, cos(0.8)*x - sin(0.8)*y + 0.3, sin(0.8)*x + cos(0.8)*y, z) < 0", bunny.TriangleCount, double.NaN, 1.4),
+    };
+    foreach (var r in runs)
+    {
+        foreach (int n in new[] { 16, 32 })
+        {
+            foreach (bool quality in new[] { false, true })
+            {
+                var s = new MeshSettings
+                {
+                    XMin = -r.Box, XMax = r.Box, YMin = -r.Box, YMax = r.Box, ZMin = -r.Box, ZMax = r.Box,
+                    DivisionsX = n, DivisionsY = n, DivisionsZ = n, Constraints = r.Formula, Meshes = meshes, QualityMesh = quality,
+                };
+                await TetMesher.BuildAsync(s);     // warm-up
+                var times = new List<double>();
+                TetMesh m = null!;
+                long q0 = sphere.Queries + torus.Queries + bunny.Queries, queries = 0;
+                for (int i = 0; i < 3; i++)
+                {
+                    long before = sphere.Queries + torus.Queries + bunny.Queries;
+                    var sw = Stopwatch.StartNew();
+                    m = await TetMesher.BuildAsync(s);
+                    times.Add(sw.Elapsed.TotalMilliseconds);
+                    queries = sphere.Queries + torus.Queries + bunny.Queries - before;
+                }
+                times.Sort();
+                var st = m.Statistics;
+                double vol = MeshChecks.Volume(m);
+                csv.Row(r.Name, r.Triangles, n, quality ? "quality" : "fast", st.Vertices, st.Tetrahedra, vol, r.Exact,
+                    double.IsNaN(r.Exact) ? double.NaN : (vol - r.Exact) / r.Exact, st.MinQuality, st.MinDihedralDegrees,
+                    st.MaxDihedralDegrees, st.MinBoundaryAngleDegrees, st.FarSkipped, queries, MeshChecks.MaxSurfaceDistance(m, s), times[1]);
+            }
+        }
+        Console.WriteLine($"sdf: {r.Name}");
+    }
+    csv.Save(Path.Combine(dataDir, "sdf.csv"));
+
+    static double MeshVolume(TriangleMesh t)
+    {
+        double v = 0;
+        var p = t.Vertices;
+        for (int i = 0; i < t.Triangles.Length; i += 3)
+        {
+            int a = t.Triangles[i] * 3, b = t.Triangles[i + 1] * 3, c = t.Triangles[i + 2] * 3;
+            v += p[a] * (p[b + 1] * p[c + 2] - p[b + 2] * p[c + 1]) - p[a + 1] * (p[b] * p[c + 2] - p[b + 2] * p[c])
+               + p[a + 2] * (p[b] * p[c + 1] - p[b + 1] * p[c]);
+        }
+        return Math.Abs(v) / 6;
+    }
+}
+
+// E12: meshes for the figures of the new sections (refinement detail, reveal, sdf)
+async Task FigureMeshesExperiment()
+{
+    var refine = new RefineSettings { Tolerance = 0.02, Rounds = 3 };
+    foreach (var name in new[] { "ring cut by a sphere", "half thin ring", "cylinder with a wavy top" })
+    {
+        var c = Cases.Refinement.Single(k => k.Name == name);
+        var m = await Build(c, false);
+        WriteMesh(m, c, Path.Combine(dataDir, "meshes", $"{Slug(c.Name)}-build.txt"));
+        var r = await TetMesher.RefineAsync(m, refine);
+        WriteMesh(r, c, Path.Combine(dataDir, "meshes", $"{Slug(c.Name)}-refined.txt"));
+        Console.WriteLine($"figmeshes: {name} {m.VertexCount} -> {r.VertexCount}");
+    }
+    foreach (var c in Cases.Reveal.Where(k => k.Name is "ball with a small ball" or "thin plate with a thin rod"))
+    {
+        foreach (bool reveal in new[] { false, true })
+        {
+            TetMesh m;
+            try { m = await TetMesher.BuildAsync(Settings(c, true) with { RevealSmallFeatures = reveal }); }
+            catch (InvalidOperationException) { continue; }        // not seen at all without reveal
+            WriteMesh(m, c, Path.Combine(dataDir, "meshes", $"{Slug(c.Name)}-{(reveal ? "reveal" : "off")}.txt"));
+        }
+    }
+    var bunnyMesh = Stl.Read(File.ReadAllBytes(Path.Combine(dataDir, "../../Metaxa.Web/wwwroot/meshes/bunny.stl"))).FitToCube();
+    var meshes = new Dictionary<string, TriangleMeshDistance>(StringComparer.OrdinalIgnoreCase)
+        { ["bunny"] = new TriangleMeshDistance(bunnyMesh.Vertices, bunnyMesh.Triangles) };
+    var bc = new Case("bunny cut by a sphere and a plane", "sdf(bunny) < 0 and x*x+y*y+z*z > 0.25 and z > -0.6", 32, double.NaN, -1.05, 1.05);
+    var bm = await TetMesher.BuildAsync(new MeshSettings
+    {
+        XMin = -1.05, XMax = 1.05, YMin = -1.05, YMax = 1.05, ZMin = -1.05, ZMax = 1.05, DivisionsX = 32, DivisionsY = 32, DivisionsZ = 32,
+        Constraints = bc.Constraints, Meshes = meshes, QualityMesh = true,
+    });
+    WriteMesh(bm, bc, Path.Combine(dataDir, "meshes", "bunny-cut-quality.txt"));
+}
+
 // ---------------------------------------------------------------------------------------------- helpers
 
 static MeshSettings Settings(Case c, bool quality) => new()
@@ -383,6 +603,44 @@ static class Cases
         new("union of two spheres", "(x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36", 20, 2 * SphereVolume - Lens),
         new("intersection of two spheres", "(x-0.35)**2+y*y+z*z < 0.36 and (x+0.35)**2+y*y+z*z < 0.36", 24, Lens),
         new("union cut by a plane", "((x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36) and z < 0.2", 20),
+    ];
+
+    /// <summary>Refinement examples of the test suite (MeshTests.Cases, marked "refine" in the UI) plus torus and gyroid.</summary>
+    public static readonly Case[] Refinement =
+    [
+        new("plate with a small hole", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x+y*y > 0.02", 16, (2.56 - Math.PI * 0.02) * 0.3),
+        new("cube with crossing holes", "max(abs(x), abs(y), abs(z)) < 0.6 and y*y+z*z > 0.04 and x*x+z*z > 0.02", 16),
+        new("pipe with a side hole", "x*x+y*y < 0.36 and x*x+y*y > 0.25 and abs(z) < 0.7 and y*y+z*z > 0.02", 24),
+        new("half thin ring", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0144 and x < 0", 20, Math.PI * Math.PI * 0.6 * 0.0144),
+        new("ring cut by a sphere", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.04 and (x-0.6)**2+y*y+z*z > 0.16", 20),
+        new("sphere with a bore", "x*x+y*y+z*z < 0.64 and x*x+y*y > 0.04", 16, 4.0 / 3 * Math.PI * Math.Pow(0.6, 1.5)),
+        new("ellipsoid with a slanted bore", "x*x/0.64+y*y/0.25+z*z/0.36 < 1 and (x-z)**2/2+y*y > 0.03", 20),
+        new("cylinder with a wavy top", "x*x+y*y < 0.49 and z > -0.6 and z < 0.3+0.2*sin(4*x)*cos(4*y)", 20),
+        new("torus", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0625", 24, 2 * Math.PI * Math.PI * 0.6 * 0.0625),
+        new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 32),
+    ];
+
+    private static double Ball(double r) => 4.0 / 3 * Math.PI * r * r * r;
+
+    /// <summary>Lens of two balls (radii R, r, centres d apart).</summary>
+    private static double Lens2(double R, double r, double d)
+        => Math.PI * Math.Pow(R + r - d, 2) * (d * d + 2 * d * r - 3 * r * r + 2 * d * R + 6 * r * R - 3 * R * R) / (12 * d);
+
+    private static readonly double BumpDistance = Math.Sqrt(0.62 * 0.62 + 0.55 * 0.55 + 0.58 * 0.58);
+
+    /// <summary>Small features (RevealTests and the UI examples marked "reveal"), 16 divisions.</summary>
+    public static readonly Case[] Reveal =
+    [
+        new("hidden ball", "x*x+y*y+z*z < 0.3 or (x-0.62)**2+(y-0.55)**2+(z-0.58)**2 < 0.0016", 16, Ball(Math.Sqrt(0.3)) + Ball(0.04)),
+        new("ball with a small ball", "x*x+y*y+z*z < 0.98 or (x-0.62)**2+(y-0.55)**2+(z-0.58)**2 < 0.0016", 16,
+            Ball(Math.Sqrt(0.98)) + Ball(0.04) - Lens2(Math.Sqrt(0.98), 0.04, BumpDistance)),
+        new("tiny balls", "(x-0.33)**2+(y-0.21)**2+(z-0.17)**2 < 0.0025 or (x+0.41)**2+(y-0.37)**2+(z+0.29)**2 < 0.0016", 16, Ball(0.05) + Ball(0.04)),
+        new("thin plate with a thin rod", "((z-0.03)**2 < 0.000625 and abs(x) < 0.7 and abs(y) < 0.7) or ((x-0.03)**2+(y-0.02)**2 < 0.0009 and abs(z) < 0.7)", 16,
+            1.4 * 1.4 * 0.05 + Math.PI * 0.0009 * (1.4 - 0.05)),
+        new("half thin ring", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0144 and x < 0", 20, Math.PI * Math.PI * 0.6 * 0.0144),
+        new("plate with a small hole", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x+y*y > 0.02", 16, (2.56 - Math.PI * 0.02) * 0.3),
+        new("sphere", "x*x+y*y+z*z < 0.81", 16, Ball(0.9)),
+        new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 32),
     ];
 
     /// <summary>Domains drawn in the figures (examples of the web application).</summary>

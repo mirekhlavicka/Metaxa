@@ -1,5 +1,6 @@
 \section{Exact placement by Newton projection}\label{sec:projection}
-% Code: TetMesher.cs (Project, ProjectChord, NewtonStep, ForwardGradient, SurfaceValue),
+% Code: TetMesher.cs (Project, ProjectChord, NewtonStep, ValueGradient, ForwardGradient, Gradient, SurfaceValue),
+%       Expressions/GradientCompiler.cs, Sdf/TriangleMeshDistance.cs (SignedGradient),
 %       TetMesher.Quality.cs (PlaceAsync)
 
 \subsection{Projection onto one, two or three surfaces}
@@ -22,15 +23,63 @@ corners, and a vertex is projected onto whatever its surface set says it lies on
 and two surfaces is used by Netgen for its primitives~\cite{Schoberl1997}; here it is applied to
 arbitrary leaf functions and to corners as well.
 
-The gradients are forward differences with step $10^{-6}$ times the size of the box, so the method is in
-fact a quasi-Newton method; since the residual $\mathbf{g}$ is evaluated exactly, the limit is a point of
-the zero set regardless of the error in $J$. The iteration stops when all residuals are exactly zero or
+The iteration stops when all residuals are exactly zero or
 the step is shorter than $10^{-12}$ times the box size, and fails after 25 iterations, at a non-finite
 value, or when the gradients are nearly dependent: for two surfaces when $\det JJ^{\top}\le
 10^{-12}|\grad g_{s_1}|^2|\grad g_{s_2}|^2$ (an angle below about $10^{-6}$ radians between the surfaces),
 for three when $|\det J|\le 10^{-6}$ times the product of the gradient norms. A failed projection never
 moves a vertex. Box faces take part through their linear functions, so a vertex on a box edge is
 projected onto the line where a box face meets a leaf surface exactly as onto any other curve.
+
+Geometrically, the step for two surfaces is the following (Figure~\ref{fig:newton}). Linearised at
+$\vx$, each surface is a plane, and the two planes meet in a line, the linearisation of the curve. Of all
+points of that line, $\vx-d$ is the one nearest to $\vx$: the step is perpendicular to the tangent
+$\grad g_{s_1}\times\grad g_{s_2}$ of the curve. Repeated, the iteration converges to a point of the curve
+near the foot of the perpendicular from the starting point, and does not slide along the curve. This is
+what makes it suitable for every stage of the mesher: a cut vertex, a smoothing candidate and the midpoint
+of a refined edge are all moved onto the curve by the shortest route, so that the spacing chosen by the
+mesh operation is kept.
+
+\begin{figure}[tbp]
+\centering
+\input{figures/newton}
+\caption{The minimum-norm Newton step onto a curve, in the plane normal to the curve. The two surfaces
+$\surf{1}$ and $\surf{2}$ (black) are linearised at $\vx$ (dashed tangent planes, normals
+$\grad g_1$, $\grad g_2$); their intersection, the linearised curve, is the point $\vx^{(1)}$ of this
+plane. The step $\vx-\vx^{(1)}=J^{\top}(JJ^{\top})^{-1}\mathbf{g}$ is the shortest one that solves both
+linearised equations, so it lies in the plane spanned by the two gradients, normal to the curve.
+Here four iterations reach the curve to $10^{-7}$; the convergence is quadratic.}\label{fig:newton}
+\end{figure}
+
+\subsection{Gradients}\label{sec:gradients}
+
+The user supplies only the inequalities, never their derivatives. For a leaf given by a formula, the
+gradient is approximated by forward differences,
+\begin{equation}\label{eq:fd}
+  \partial_x g(\vx)\approx\frac{g(\vx+\varepsilon\mathbf{e}_x)-g(\vx)}{\varepsilon},\qquad
+  \varepsilon=10^{-6}\,\max(x_1-x_0,\,y_1-y_0,\,z_1-z_0),
+\end{equation}
+which costs three evaluations besides the value that the Newton step needs anyway; central differences
+(six evaluations) are used only where the value itself is not needed, for the distance estimate
+$|g|/|\grad g|$ that decides between surfaces. With forward differences the method is in
+fact a quasi-Newton method; since the residual $\mathbf{g}$ is evaluated exactly, the limit is a point of
+the zero set regardless of the error in $J$, and the error of $J$ (of order $\varepsilon|\nabla^2g|$
+against $|\grad g|$) only slows the quadratic convergence to a very fast linear one. The step
+$\varepsilon$ is fixed relative to the box rather than to the cell size so that the mesh does not depend on
+the resolution through it; for a leaf whose second derivatives are of order one this leaves about
+about six correct digits in $J$.
+
+For a leaf that contains a signed distance to a triangle mesh, finite differences would cost three more
+distance queries per gradient, each a tree search, and would be wrong across the edges of the mesh, where
+the gradient of the distance jumps. Such leaves get exact gradients instead (Section~\ref{sec:sdf}): the
+distance query itself returns $\grad d$ (the face normal when the closest point lies inside a face,
+$(\vx-q)/d$ otherwise), and forward-mode automatic differentiation propagates it through the rest of the
+formula. One query then gives the value and the gradient of the leaf, which is exactly what a Newton step
+needs. On a scanned model (a bunny of 23\,thousand triangles, 32 cells) this reduced the number of distance queries of a
+build from about 285 thousand to 193 thousand; the build time fell less (8\,\%), because smoothing already
+uses the chord method below, which needs one gradient per vertex visit. Formulas without \verb|sdf| keep
+finite differences on purpose: exact gradients would change their meshes slightly (in the last digits),
+and finite differences are cheap for compiled formulas.
 
 \paragraph{Chord variant.}
 Smoothing projects several candidate positions of one vertex, each close to its current position, which

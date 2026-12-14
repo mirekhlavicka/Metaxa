@@ -1,7 +1,7 @@
 """Tables and figures of the paper from paper/data (written by scripts/Experiments).
 
 Run from paper/:  scripts/.venv/Scripts/python.exe scripts/figures.py [names...]
-Writes figures/*.pdf and tables/*.tex. Names: tables, meshes, quality, scaling, modes (default: all).
+Writes figures/*.pdf and tables/*.tex. Names: tables, meshes, quality, scaling, modes, refine, reveal, refineconv, new (default: all).
 """
 import sys
 from pathlib import Path
@@ -357,8 +357,245 @@ def tables():
     table_alpha()
 
 
+
+# ------------------------------------------------------------------------------------------------ vector details
+
+def view_basis(elev, azim):
+    e, a = np.radians(elev), np.radians(azim)
+    d = np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])   # towards the viewer
+    right = np.array([-np.sin(a), np.cos(a), 0.0])
+    up = np.cross(d, right)
+    return d, right, up
+
+
+def draw_vector(ax, m, centre, radius, elev, azim, lw=0.25, curve_lw=1.1, colours=None):
+    """Boundary faces near `centre` (within `radius`), front faces only, painter's order, as 2D vector
+    polygons. Curve edges (two faces of different surfaces) are drawn bold."""
+    xyz, faces, surf = m["xyz"], m["faces"], m["surface"]
+    d, right, up = view_basis(elev, azim)
+    tri = xyz[faces]
+    n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    n /= np.linalg.norm(n, axis=1, keepdims=True) + 1e-300
+    cen = tri.mean(axis=1)
+    off = cen - centre
+    near = np.hypot(off @ right, off @ up) < radius * 1.6     # in the picture plane
+    front = n @ d > 0
+    sel = np.where(near & front)[0]
+    sel = sel[np.argsort(cen[sel] @ d)]                       # far first
+    p2 = np.stack([xyz @ right, xyz @ up], axis=1)
+    light = d + 0.35 * up + 0.25 * right
+    light /= np.linalg.norm(light)
+    order = {s: i for i, s in enumerate(sorted(set(int(x) for x in surf if x >= 0)))}
+    items = []                                                # (depth, polygon, face colour, edge colour, width)
+    for f in sel:
+        base = surface_colour(int(surf[f]), order) if colours is None else colours[order.get(int(surf[f]), 0)]
+        base = np.array(matplotlib.colors.to_rgb(base))
+        shade = 0.55 + 0.45 * max(0.0, n[f] @ light)
+        items.append((cen[f] @ d, p2[faces[f]], (*np.clip(0.25 + 0.75 * base * shade, 0, 1), 1.0),
+                      (0.15, 0.15, 0.15, 1.0), lw))
+    # curve edges (two boundary faces of different surfaces), drawn in depth order with the faces
+    shown = set(sel.tolist())
+    edges = {}
+    for f in range(len(faces)):
+        for k in range(3):
+            a, b = sorted((faces[f][k], faces[f][(k + 1) % 3]))
+            edges.setdefault((a, b), []).append(f)
+    # a curve edge is drawn on top unless its midpoint is behind a shown face (2D point in triangle, depth)
+    T = p2[faces[sel]]                                         # (k, 3, 2)
+    Tz = (xyz[faces[sel]] @ d)                                 # (k, 3)
+    segs = []
+    for (a, b), fs in edges.items():
+        if not (len(fs) == 2 and surf[fs[0]] != surf[fs[1]] and (fs[0] in shown or fs[1] in shown)):
+            continue
+        q = 0.5 * (p2[a] + p2[b])
+        qz = 0.5 * (xyz[a] + xyz[b]) @ d
+        v0, v1, v2 = T[:, 1] - T[:, 0], T[:, 2] - T[:, 0], q - T[:, 0]
+        den = v0[:, 0] * v1[:, 1] - v0[:, 1] * v1[:, 0]
+        den = np.where(np.abs(den) < 1e-300, 1e-300, den)
+        u = (v2[:, 0] * v1[:, 1] - v2[:, 1] * v1[:, 0]) / den
+        w = (v0[:, 0] * v2[:, 1] - v0[:, 1] * v2[:, 0]) / den
+        inside = (u > 1e-6) & (w > 1e-6) & (u + w < 1 - 1e-6)
+        z = Tz[:, 0] + u * (Tz[:, 1] - Tz[:, 0]) + w * (Tz[:, 2] - Tz[:, 0])
+        if not np.any(inside & (z > qz + 1e-3 * radius)):
+            segs.append(p2[[a, b]])
+    items.sort(key=lambda t: t[0])
+    from matplotlib.collections import PolyCollection
+    ax.add_collection(PolyCollection([t[1] for t in items], facecolors=[t[2] for t in items],
+                                     edgecolors=[t[3] for t in items], linewidths=[t[4] for t in items],
+                                     closed=True, joinstyle="round"))
+    from matplotlib.collections import LineCollection
+    ax.add_collection(LineCollection(segs, colors="black", linewidths=curve_lw, capstyle="round"))
+    c2 = np.array([centre @ right, centre @ up])
+    ax.set_xlim(c2[0] - radius, c2[0] + radius)
+    ax.set_ylim(c2[1] - radius, c2[1] + radius)
+    ax.set_aspect("equal")
+    ax.set_axis_off()
+
+
+def boundary_stats(m):
+    return f"{len(m['xyz']):,} vertices".replace(",", "\\,")
+
+
+def fig_refine_detail():
+    """Ring cut by a sphere and half thin ring: built mesh and refined mesh, zoomed, full vector."""
+    jobs = [("ring-cut-by-a-sphere", "ring cut by a sphere", np.array([0.45, -0.40, 0.0]), 0.30, 28, 35),
+            ("half-thin-ring", "half thin ring", np.array([-0.03, -0.6, 0.0]), 0.19, 28, -25)]
+    fig, axes = plt.subplots(2, 2, figsize=(TEXTWIDTH, 0.80 * TEXTWIDTH))
+    for row, (name, title, centre, radius, elev, azim) in enumerate(jobs):
+        for col, stage in enumerate(["build", "refined"]):
+            m = read_mesh(f"{name}-{stage}")
+            ax = axes[row, col]
+            draw_vector(ax, m, centre, radius, elev, azim)
+            n = f"{len(m['xyz']):,}".replace(",", "\u2009")
+            ax.set_title(f"{title}: {'as built' if stage == 'build' else 'refined'}, {n} vertices")
+    fig.tight_layout(pad=0.3)
+    fig.savefig(FIG / "refine_detail.pdf")
+    plt.close(fig)
+
+
+def fig_reveal():
+    """Ball with a small ball on its surface: without and with reveal (zoom on the small ball)."""
+    centre = np.array([0.62, 0.55, 0.58]) * 0.93
+    fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 0.45 * TEXTWIDTH))
+    for ax, v in zip(axes, ["off", "reveal"]):
+        m = read_mesh(f"ball-with-a-small-ball-{v}")
+        draw_vector(ax, m, centre, 0.11, 18, 62)
+        ax.set_title("without reveal: the small ball is lost" if v == "off" else "with reveal: the small ball is meshed")
+    fig.tight_layout(pad=0.3)
+    fig.savefig(FIG / "reveal.pdf")
+    plt.close(fig)
+
+
+def fig_refine_conv():
+    """Uniform lattice refinement against curvature refinement: chord deviation and volume error vs vertices."""
+    c = pd.read_csv(DATA / "refineconv.csv")
+    fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 0.36 * TEXTWIDTH))
+    styles = {("half thin ring", "uniform"): ("C0", "o", "--"), ("half thin ring", "refined"): ("C0", "o", "-"),
+              ("torus", "uniform"): ("C3", "s", "--"), ("torus", "refined"): ("C3", "s", "-")}
+    for (case, method), g in c.groupby(["case", "method"], sort=False):
+        col, mk, ls = styles[(case, method)]
+        g = g.sort_values("vertices")
+        g = g.drop_duplicates("vertices")
+        dev = np.maximum(g["max_surface_dev"], g["max_curve_dev"])
+        lab = f"{case}, {'uniform lattice' if method == 'uniform' else 'curvature refinement'}"
+        axes[0].loglog(g["vertices"], dev, ls=ls, marker=mk, color=col, ms=3, lw=1, label=lab,
+                       mfc="white" if method == "uniform" else col)
+        axes[1].loglog(g["vertices"], g["volume_error"].abs(), ls=ls, marker=mk, color=col, ms=3, lw=1, label=lab,
+                       mfc="white" if method == "uniform" else col)
+    axes[0].set_ylabel(r"largest chord deviation $\delta/L$")
+    axes[1].set_ylabel("relative volume error")
+    for ax in axes:
+        ax.set_xlabel("vertices")
+        ax.grid(True, which="major", lw=0.3, alpha=0.5)
+    axes[1].legend(loc="lower left", frameon=False)
+    fig.tight_layout(pad=0.3)
+    fig.savefig(FIG / "refine_conv.pdf")
+    plt.close(fig)
+
+
+def table_refine():
+    r = pd.read_csv(DATA / "refine.csv")
+    rows = []
+    for name, g in r.groupby("case", sort=False):
+        b = g[(g["mode"] == "fast") & (g["stage"] == "build")].iloc[0]
+        f = g[(g["mode"] == "fast") & (g["stage"] == "refined")].iloc[0]
+        q = g[(g["mode"] == "quality") & (g["stage"] == "refined")].iloc[0]
+        vol = lambda x: "--" if pd.isna(x) else f"{100 * x:.2f}"
+        cdev = lambda x: "--" if x == 0 else f"{x:.3f}"
+        rows.append(f"{name} & {int(b['vertices']):,} & {int(f['vertices']):,} & "
+                    f"{b['max_surface_dev']:.3f} & {f['max_surface_dev']:.3f} & {cdev(b['max_curve_dev'])} & {cdev(f['max_curve_dev'])} & "
+                    f"{vol(b['volume_error'])} & {vol(f['volume_error'])} & "
+                    f"{fmt(f['min_q'])} & {f['min_tri_angle']:.0f} & {fmt(q['min_q'])} & {q['min_tri_angle']:.0f} & "
+                    f"{f['ms']:.0f} \\\\".replace(",", "\\,"))
+    tex = r"""\begin{tabular}{@{}l rr rr rr rr rr rr r@{}}
+\toprule
+ & \multicolumn{2}{c}{vertices} & \multicolumn{2}{c}{surface $\delta/L$} & \multicolumn{2}{c}{curve $\delta/L$} & \multicolumn{2}{c}{vol.\ error\,\%} & \multicolumn{2}{c}{fast} & \multicolumn{2}{c}{quality} & time\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}\cmidrule(lr){10-11}\cmidrule(lr){12-13}
+domain & built & refined & built & refined & built & refined & built & refined & $\eta_{\min}$ & $\theta_\triangle$ & $\eta_{\min}$ & $\theta_\triangle$ & [ms]\\
+\midrule
+""" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "refine.tex").write_text(tex, encoding="utf-8")
+
+
+def table_reveal():
+    r = pd.read_csv(DATA / "reveal.csv")
+    rows = []
+    names = {"off": "off", "reveal": "reveal", "curvature": "+ curvature"}
+    for name, g in r.groupby("case", sort=False):
+        for i, (_, x) in enumerate(g.iterrows()):
+            vol = "--" if pd.isna(x["volume_error"]) else ("empty" if x["vertices"] == 0 else f"{100 * x['volume_error']:.2f}")
+            q = "--" if x["vertices"] == 0 else fmt(x["min_q"])
+            rows.append(f"{name if i == 0 else ''} & {names[x['variant']]} & {int(x['vertices']):,} & {vol} & {q} & "
+                        f"{int(x['candidates']):,} & {int(x['splits']):,} & {int(x['evaluations']):,} & "
+                        f"{x['reveal_ms']:.0f} & {x['ms']:.0f} \\\\".replace(",", "\\,"))
+        rows.append(r"\addlinespace")
+    rows = rows[:-1]
+    tex = r"""\begin{tabular}{@{}ll rrr rrr rr@{}}
+\toprule
+domain & reveal & vertices & vol.\,err.\,\% & $\eta_{\min}$ & checked & splits & evaluations & \multicolumn{2}{c}{time [ms]}\\
+ & & & & & & & & reveal & total\\
+\midrule
+""" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "reveal.tex").write_text(tex, encoding="utf-8")
+
+
+def table_sdf():
+    s = pd.read_csv(DATA / "sdf.csv")
+    s = s[s["variant"] == "fast"]
+    rows = []
+    for (case, n), g in s.groupby(["case", "n"], sort=False):
+        x = g.iloc[0]
+        tri = "--" if x["triangles"] == 0 else f"{int(x['triangles']):,}"
+        vol = "--" if pd.isna(x["volume_error"]) else f"{100 * x['volume_error']:.2f}"
+        q = "--" if x["queries"] == 0 else f"{int(x['queries']):,}"
+        far = "--" if x["far_skipped"] == 0 else f"{int(x['far_skipped']):,}"
+        short = {"bunny cut by a sphere and a plane": "bunny, minus ball, above plane"}.get(case, case)
+        rows.append(f"{short} & {tri} & {int(n)} & {int(x['vertices']):,} & {vol} & {fmt(x['min_q'])} & "
+                    f"{x['min_tri_angle']:.0f} & {far} & {q} & {x['ms']:.0f} \\\\".replace(",", "\\,"))
+    tex = r"""\begin{tabular}{@{}l r r rrrr rrr@{}}
+\toprule
+domain & triangles & $n$ & vertices & vol.\ error\,\% & $\eta_{\min}$ & $\theta_\triangle$ & far skipped & queries & time [ms]\\
+\midrule
+""" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "sdf.tex").write_text(tex, encoding="utf-8")
+
+
+def fig_bunny():
+    """Signed distance to a triangle mesh (bunny) cut by a sphere and a plane, quality mode, 32 cells."""
+    m = read_mesh("bunny-cut-quality")
+    fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 0.47 * TEXTWIDTH))
+    xyz = m["xyz"]
+    c = 0.5 * (xyz.min(axis=0) + xyz.max(axis=0))
+    draw_vector(axes[0], m, c, 1.0, 20, -60, lw=0.08, curve_lw=0.8,
+                colours=["#4C72B0", "#DD8452", "#55A868"])
+    axes[0].set_title(r"$\mathrm{sdf}(\mathrm{bunny})<0$, minus a ball, above a plane")
+    draw_vector(axes[1], m, np.array([-0.02, -0.42, 0.05]), 0.40, 20, -60, lw=0.2, curve_lw=1.1,
+                colours=["#4C72B0", "#DD8452", "#55A868"])
+    axes[1].set_title("detail: the curve where the mesh leaf meets the sphere")
+    fig.tight_layout(pad=0.3)
+    fig.savefig(FIG / "bunny.pdf")
+    plt.close(fig)
+
+
+def new_tables():
+    table_refine()
+    table_reveal()
+    table_sdf()
+
+
+def new_material():
+    table_refine()
+    table_reveal()
+    table_sdf()
+    fig_refine_conv()
+    fig_refine_detail()
+    fig_reveal()
+    fig_bunny()
+
 if __name__ == "__main__":
-    jobs = {"tables": tables, "meshes": fig_meshes, "quality": fig_quality, "scaling": fig_scaling, "modes": fig_modes}
+    jobs = {"tables": tables, "meshes": fig_meshes, "quality": fig_quality, "scaling": fig_scaling, "modes": fig_modes,
+            "refine": fig_refine_detail, "reveal": fig_reveal, "refineconv": fig_refine_conv,
+            "bunny": fig_bunny, "newtables": new_tables, "new": new_material}
     for name in (sys.argv[1:] or jobs):
         print(name)
         jobs[name]()
