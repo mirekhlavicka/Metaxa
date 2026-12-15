@@ -5,22 +5,25 @@ namespace Metaxa.Web.Services;
 /// cell, and picking it turns on "reveal small features"; Mesh: it uses sdf of that mesh, fitted to [-1, 1]³ (picking it
 /// turns on "scale to the cube" and sets "inside by winding number" to Winding); Halvings: the smallest cell of reveal
 /// (h/2^Halvings), 0 = leave the choice alone; Curvature: turns on reveal's "also strongly curved surfaces"; Quality: turns on "quality mesh".
+/// Function: a function g for the Adapt tool (picking the example sets it, with AdaptTolerance if not 0, and shows its
+/// levels after the build).
 /// </summary>
 public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null,
-    bool Winding = false, int Halvings = 0, bool Curvature = false, bool Quality = false)
+    bool Winding = false, int Halvings = 0, bool Curvature = false, bool Quality = false, string? Function = null, double AdaptTolerance = 0)
 {
     /// <summary>Where the example menu shows it: general examples at the top level, the others in a submenu.</summary>
     public ExampleGroup Group => Mesh is not null ? ExampleGroup.Mesh
         : Reveal ? ExampleGroup.Reveal
+        : Function is not null ? ExampleGroup.Adapt
         : Name.EndsWith("(refine)", StringComparison.Ordinal) ? ExampleGroup.Refine
         : ExampleGroup.General;
 
-    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)"), for the submenu, which already says it.</summary>
+    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)", " (adapt)"), for the submenu, which already says it.</summary>
     public string ShortName => Group == ExampleGroup.General ? Name : Name[..Name.LastIndexOf(" (", StringComparison.Ordinal)];
 }
 
 /// <summary>The groups of the example menu; all but General are submenus.</summary>
-public enum ExampleGroup { General, Refine, Reveal, Mesh }
+public enum ExampleGroup { General, Refine, Reveal, Mesh, Adapt }
 
 /// <summary>The examples offered in the Domain panel (and by name in the address: ?example=Torus).</summary>
 public static class Examples
@@ -59,6 +62,25 @@ public static class Examples
         new("Bunny and bear (mesh)", "sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0", 28, 1.3, Mesh: "bunny"),
         new("Thick bunny shell (mesh)", "abs(sdf(bunny)) < 0.03 and z < 0.4", 32, 1.05, Mesh: "bunny"),
         new("Michelin man, overlapping parts (mesh)", "sdf(michelinman) < -0.005", 30, 1.05, Reveal: true, Mesh: "michelinman", Winding: true, Halvings: 3, Curvature: true, Quality: true),
+        // adaptation to a function: g changes fastest at curved surfaces and curved sharp edges, so most new vertices
+        // are boundary vertices that go onto the exact surfaces and curves (a boundary layer exp(k·leaf), or a layer along
+        // an edge exp(-k·(f1² + f2²)) with both leaves scaled to about a distance); on the sides the camera sees (+x, -y, +z)
+        new("Half ball, peak at its sharp edge (adapt)", "x*x + y*y + z*z < 0.8 and x < 0", 16,
+            Function: "exp(-40*(x**2 + (y + 1)**2 + z*z))", AdaptTolerance: 0.002),
+        new("Ellipsoid, boundary layer (adapt)", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1", 16,
+            Function: "exp(4*(x*x/0.64 + y*y/0.25 + z*z/0.36 - 1) + 1.5*x)", AdaptTolerance: 0.01),
+        new("Cylinder with a wavy top, layer under the top (adapt)", "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)", 20,
+            Function: "exp(12*(z - 0.3 - 0.2*sin(4*x)*cos(4*y)))", AdaptTolerance: 0.01),
+        new("Pipe tee, layer along the joint (adapt)", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24,
+            Function: "exp(-200*((y*y + z*z - 0.16)**2 + (x*x + y*y - 0.16)**2))", AdaptTolerance: 0.015),
+        new("Sphere with a bore, layer along the rims (adapt)", "x*x + y*y + z*z < 0.64 and x*x + y*y > 0.04", 20,
+            Function: "exp(-300*(((x*x + y*y + z*z - 0.64)/1.6)**2 + ((x*x + y*y - 0.04)/0.4)**2))", AdaptTolerance: 0.01),
+        new("Ellipsoid with a slanted bore, layer at the bore (adapt)", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03", 20,
+            Function: "exp(-60*((x - z)**2/2 + y*y - 0.03))", AdaptTolerance: 0.01),
+        new("Sphere cut by a curved surface, layer along the edge (adapt)", "x**2 + y**2 + z**2 < 1 && x + y < z**2", 20,
+            Function: "exp(-30*((x*x + y*y + z*z - 1)**2/4 + (x + y - z*z)**2/2))", AdaptTolerance: 0.01),
+        new("Two balls, front through the neck (adapt)", "(x - 0.35)**2 + y*y + z*z < 0.3 or (x + 0.35)**2 + y*y + z*z < 0.3", 20,
+            Function: "tanh(20*x)", AdaptTolerance: 0.01),
         new("Whole box", "", 8),
     ];
 
@@ -68,6 +90,7 @@ public static class Examples
         (ExampleGroup.Refine, "For curvature refinement"),
         (ExampleGroup.Reveal, "Small features (reveal)"),
         (ExampleGroup.Mesh, "Triangle meshes (sdf)"),
+        (ExampleGroup.Adapt, "Adaptation to a function"),
     ];
 
     /// <summary>The example of this name (case-insensitive), or null.</summary>

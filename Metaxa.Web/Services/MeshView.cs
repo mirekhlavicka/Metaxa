@@ -5,7 +5,7 @@ namespace Metaxa.Web.Services;
 
 public enum ClipAxis { None, X, Y, Z }
 
-public enum ColorMode { Surface, Quality }
+public enum ColorMode { Surface, Quality, Function, Error }
 
 /// <summary>
 /// Turns a <see cref="TetMesh"/> into triangles for the renderer. With a clip plane only the tetrahedra whose
@@ -77,8 +77,13 @@ public sealed class MeshView
     /// <summary>
     /// Triangles to draw: positions and colours (9 floats per triangle each) as raw bytes for scene.js.
     /// <paramref name="clip"/> is 0..1 across the box along <paramref name="axis"/>; <paramref name="flip"/> keeps the other side.
+    /// With <paramref name="function"/> (a value per vertex) also its values normalised from [lo, hi] to 0..1 (3 floats per
+    /// triangle; NaN becomes −1), which scene.js draws as levels. With <paramref name="errors"/> (colour mode Error: the
+    /// interpolation error per tetrahedron relative to the range of g) each face takes its tetrahedron's colour on the
+    /// scale of <see cref="ErrorColor"/> (error / <paramref name="tolerance"/>).
     /// </summary>
-    public (byte[] Positions, byte[] Colors, int Triangles) Build(ClipAxis axis, double clip, bool flip, ColorMode mode, MeshSettings box)
+    public (byte[] Positions, byte[] Colors, byte[]? Values, int Triangles) Build(ClipAxis axis, double clip, bool flip, ColorMode mode,
+        MeshSettings box, double[]? function = null, double low = 0, double high = 1, double[]? errors = null, double tolerance = 1)
     {
         int nt = _mesh.TetrahedronCount;
         var keep = new bool[nt];
@@ -97,6 +102,8 @@ public sealed class MeshView
         Array.Clear(SurfaceFaceCounts);
         var positions = new List<float>();
         var colors = new List<float>();
+        var values = function is null ? null : new List<float>();
+        double scale = high > low ? 1 / (high - low) : 0;
         var tets = _mesh.Tetrahedra;
         var (x, y, z) = (_mesh.X, _mesh.Y, _mesh.Z);
 
@@ -115,18 +122,23 @@ public sealed class MeshView
 
                 int surface = _surface[t * 4 + f];
                 if (surface >= 0) SurfaceFaceCounts[surface]++;
-                var (r, g, bl) = mode == ColorMode.Quality
-                    ? QualityColor(_quality[t])
+                var (r, g, bl) = mode == ColorMode.Quality ? QualityColor(_quality[t])
+                    : mode == ColorMode.Error && errors is not null ? ErrorColor(errors[t] / tolerance)
                     : surface >= 0 ? SurfaceColor(surface) : (0.62f, 0.64f, 0.67f);   // cut faces: grey
 
                 foreach (int v in (ReadOnlySpan<int>)[a, b, d])
                 {
                     positions.Add((float)x[v]); positions.Add((float)y[v]); positions.Add((float)z[v]);
                     colors.Add(r); colors.Add(g); colors.Add(bl);
+                    if (values is not null)
+                    {
+                        double gv = function![v];
+                        values.Add(double.IsFinite(gv) ? (float)(scale > 0 ? (gv - low) * scale : 0.5) : -1f);
+                    }
                 }
             }
         }
-        return (ToBytes(positions), ToBytes(colors), positions.Count / 9);
+        return (ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9);
     }
 
     private static byte[] ToBytes(List<float> values) => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(values)).ToArray();
@@ -158,6 +170,64 @@ public sealed class MeshView
     }
 
     private static int ToSrgb(float linear) => (int)Math.Round(255 * Math.Sqrt(Math.Clamp(linear, 0, 1)));
+
+    // ---- levels of a function: the same 16 colours as scene.js (viridis stops in sRGB, interpolated in sRGB)
+
+    public const int Levels = 16;
+
+    private static readonly (float R, float G, float B)[] LevelStops =
+    [
+        (0.267f, 0.005f, 0.329f), (0.231f, 0.322f, 0.546f), (0.128f, 0.567f, 0.551f), (0.369f, 0.789f, 0.383f), (0.993f, 0.906f, 0.144f),
+    ];
+
+    /// <summary>CSS colour of level i (0..15), as scene.js shows it.</summary>
+    public static string LevelCss(int i)
+    {
+        float t = (i + 0.5f) / Levels * (LevelStops.Length - 1);
+        int k = Math.Min((int)t, LevelStops.Length - 2);
+        float f = t - k;
+        var (a, b) = (LevelStops[k], LevelStops[k + 1]);
+        static int Byte(float c) => (int)Math.Round(255 * Math.Clamp(c, 0, 1));
+        return $"rgb({Byte(a.R + (b.R - a.R) * f)}, {Byte(a.G + (b.G - a.G) * f)}, {Byte(a.B + (b.B - a.B) * f)})";
+    }
+
+    // ---- the error of g relative to the tolerance, on a log scale from 0.01 to 10: cool below the tolerance (1),
+    //      warm above it (the tetrahedra the next round refines)
+
+    /// <summary>The ratios at the stops of the error scale, and their colours (sRGB).</summary>
+    public static readonly double[] ErrorRatios = [0.01, 0.1, 1, 3, 10];
+
+    private static readonly (float R, float G, float B)[] ErrorStops =
+    [
+        (0.16f, 0.24f, 0.48f), (0.24f, 0.56f, 0.78f), (0.88f, 0.88f, 0.80f), (0.96f, 0.56f, 0.20f), (0.80f, 0.12f, 0.14f),
+    ];
+
+    /// <summary>Colour (linear RGB) of a tetrahedron whose error is <paramref name="ratio"/> × the tolerance; grey if undefined.</summary>
+    public static (float R, float G, float B) ErrorColor(double ratio)
+    {
+        if (double.IsNaN(ratio)) return (0.09f, 0.09f, 0.09f);
+        double l = Math.Log10(Math.Clamp(ratio, ErrorRatios[0], ErrorRatios[^1]));
+        int i = 0;
+        while (i < ErrorRatios.Length - 2 && l > Math.Log10(ErrorRatios[i + 1])) i++;
+        double l0 = Math.Log10(ErrorRatios[i]), l1 = Math.Log10(ErrorRatios[i + 1]);
+        float f = (float)Math.Clamp((l - l0) / (l1 - l0), 0, 1);
+        var (a, b) = (ErrorStops[i], ErrorStops[i + 1]);
+        float r = a.R + (b.R - a.R) * f, g = a.G + (b.G - a.G) * f, bl = a.B + (b.B - a.B) * f;
+        return (r * r, g * g, bl * bl);     // sRGB-ish → linear, as the other colours
+    }
+
+    /// <summary>The error scale as a CSS gradient (positions on the same log scale).</summary>
+    public static string ErrorGradientCss()
+    {
+        double l0 = Math.Log10(ErrorRatios[0]), l1 = Math.Log10(ErrorRatios[^1]);
+        var stops = ErrorRatios.Select((ratio, i) =>
+        {
+            var (r, g, b) = ErrorStops[i];
+            double pos = (Math.Log10(ratio) - l0) / (l1 - l0) * 100;
+            return $"rgb({(int)(r * 255)}, {(int)(g * 255)}, {(int)(b * 255)}) {pos.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)}%";
+        });
+        return $"linear-gradient(90deg, {string.Join(", ", stops)})";
+    }
 
     private static readonly (float R, float G, float B)[] QualityStops =
     [

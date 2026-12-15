@@ -1,4 +1,5 @@
-@* The example menu: general examples at the top level, the special ones (refinement, reveal, meshes) in submenus.
+@* The example menu: the submenus (refinement, reveal, meshes, adaptation) first, then the general examples. Opening the
+   menu shows the submenu of the current example, if it is in one (the user's wish, 2026-12-15).
    A submenu replaces the list, with a way back (a flyout would be clipped by the scrolling panel and needs hover, which
    phones lack; opening in place below its title put it out of sight at the bottom of the list). *@
 <div class="exmenu" @onkeydown="OnKeyDown">
@@ -26,11 +27,6 @@
             }
             else
             {
-                @foreach (var ex in Examples.All.Where(e => e.Group == ExampleGroup.General))
-                {
-                    <li role="none">@Item(ex, ex.Name)</li>
-                }
-                <li role="separator" class="exmenu-sep"></li>
                 @foreach (var (group, title) in Examples.Submenus)
                 {
                     var g = group;
@@ -42,6 +38,11 @@
                             <span class="exmenu-caret right" aria-hidden="true"></span>
                         </button>
                     </li>
+                }
+                <li role="separator" class="exmenu-sep"></li>
+                @foreach (var ex in Examples.All.Where(e => e.Group == ExampleGroup.General))
+                {
+                    <li role="none">@Item(ex, ex.Name)</li>
                 }
             }
         </ul>
@@ -94,7 +95,9 @@
     private void Toggle()
     {
         _open = !_open;
-        _group = null;   // always the top level; the submenu with the current example is marked
+        // the submenu of the current example (its item is marked there), else the top level
+        _group = _open && CurrentGroup is { } g && g != ExampleGroup.General ? g : null;
+        if (_group is not null) _focusNext = () => _back;
     }
 
     private void Close() => _open = false;

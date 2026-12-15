@@ -24,4 +24,20 @@
     <ProjectReference Include="..\Metaxa.Meshing\Metaxa.Meshing.csproj" />
   </ItemGroup>
 
+  <!-- Cache busting for wwwroot/js/scene.js, which SceneInterop loads with import(): a hash of the file goes into the
+       assembly (AssemblyMetadata "SceneJsHash") and the import URL gets ?v=<hash>. A browser then fetches the module
+       again exactly when it changed (static servers such as python http.server send no cache headers, and Ctrl+F5
+       does not reload modules loaded by import()). -->
+  <Target Name="AddSceneJsHash" BeforeTargets="GetAssemblyAttributes">
+    <GetFileHash Files="wwwroot/js/scene.js" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="SceneJsHash" />
+    </GetFileHash>
+    <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>SceneJsHash</_Parameter1>
+        <_Parameter2>$(SceneJsHash)</_Parameter2>
+      </AssemblyAttribute>
+    </ItemGroup>
+  </Target>
+
 </Project>

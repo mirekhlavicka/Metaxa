@@ -409,3 +409,41 @@ everything after parsing are unchanged; only the grammar paragraph needs updatin
   box ±1.05, quality mesh, reveal h/8 + curvature, winding number: one piece, genus 0, clean diagnosis (AOT 14.5 s in
   fast mode). Without the winding number the same formula is genus 0 too, but 456 tetrahedra lie outside the model
   (most inside the body); the bear needs the winding number at any offset (33–163 tetrahedra outside without it).
+
+## 7. Adaptation to a function (2026-12-15, not in the paper; the conclusion announces it)
+
+- `TetMesher.AdaptAsync(mesh, AdaptSettings)` (`TetMesher.Adapt.cs`): refines a finished mesh for a given function g
+  (a formula of the same grammar; sdf allowed). Indicator per tetrahedron: e_T = |g(c_T) − (1/4) Σ g(v_i)| (centroid);
+  optionally max over the 6 edges of |g(m_e) − (g(a) + g(b))/2| (the centroid alone misses saddles: for x² − y² on the
+  cube with holes the largest centroid error is 0.0042 of the range against 0.0092 with the midpoints). Marking:
+  e_T > tol · (max g − min g), the range over all points evaluated in the round; undefined (NaN) tetrahedra are never
+  marked. Each marked tetrahedron's longest edge is split (each edge once, largest error first, ties by edge key), with
+  longest-edge propagation (ratio 1.25) as in the curvature refinement, so the mesh stays conforming. Limits: smallest
+  edge h/16, 6 rounds, 300 000 vertices (defaults; tol 0.02).
+- New boundary vertices are projected onto the leaf surfaces, curves and corners exactly as in the curvature
+  refinement (the edge's surfaces from its boundary triangles, min-norm Newton). Option `ProjectBoundary = false`
+  leaves them at the edge midpoint (on the old facet, never moved): the comparison case. Sphere (r = 0.9, 16 div),
+  g = tanh(15x), tol 0.02, 4 rounds: volume error 1.35e-2 projected vs 1.53e-2 at midpoints; with projection all
+  boundary vertices stay on the exact surface (< 1e-9).
+- After each round: smoothing, flips and angle flips around the new vertices (the curvature refinement's quality stage,
+  boundary chords protected at δ/L = 0.03), but no edge collapses (they would remove the vertices just added).
+- Numbers (native .NET, tol 0.02, 5 rounds): sphere 16 div, g = tanh(20(r² − 0.3)): 4 031 → 27 541 vertices, largest
+  error/range 0.142 → 0.032, worst tetrahedron (mean ratio) 0.42, 1.3 s; union of two spheres with midpoints 4 321 →
+  45 586, 0.184 → 0.033; torus with a narrow Gaussian peak 3 670 → 3 850 vertices, 0.086 → 0.020, 41 ms; cylinder with
+  the peak 0.095 → 0.020; saddle on the cube with crossing holes 2 625 → 8 964, 0.0092 → 0.0030 (tol 0.003), worst
+  tetrahedron 0.38.
+- Drawing (web): the levels of g as in the 2D project: per-vertex value normalised to 0..1, quantised to 16 levels in
+  the fragment shader (viridis), contour lines from fwidth, on the boundary and on the clip cut.
+  Colour by the indicator: each tetrahedron by (its error / range) / tolerance on a log scale 0.01..10 (blue below,
+  light at the tolerance, red above = refined next); corner-front example before 947 of 12 107 tetrahedra above,
+  after 296 of 61 442.
+
+- Showcase examples (UI submenu "Adaptation to a function"; g built from the leaf functions so it changes fastest at
+  curved surfaces and curved sharp edges): boundary layer exp(k·leaf), layer along an edge exp(−k(f1² + f2²)). Native,
+  per example: vertices before → after, new surface / curve vertices, largest error/range before → after, volume
+  difference projected − midpoint placement: ellipsoid layer 1 511 → 14 362, +2 314 / 0, 0.126 → 0.012, 6.0e-3
+  (0.6 % of the volume); wavy-top cylinder 3 757 → 20 049, +2 426 / +72, 0.131 → 0.011; pipe tee joint 6 064 →
+  26 311, +2 364 / +72, 0.148 → 0.018; sphere with a bore, rims 5 054 → 15 655, +2 343 / +130, 0.251 → 0.038;
+  ellipsoid with a slanted bore 2 665 → 25 385, +2 196 / +27, 0.153 → 0.017, −2.4e-3; sphere cut by a curved surface,
+  edge 6 833 → 14 167, +1 546 / +86, 0.117 → 0.012; half ball, peak at the sharp edge 2 256 → 4 527, +424 / +19,
+  2.4e-4. Worst tetrahedron 0.40–0.53 (pipe tee at tol 0.02: 0.24). Candidates for the paper's comparison figure.

@@ -1,0 +1,127 @@
+@* The Adapt panel: refines the current mesh to a given function g(x, y, z) and shows its levels. The first step of FEM
+   (adaptation to initial and boundary data). It edits Inputs; the shell checks, adapts, shows and goes back. *@
+<p class="hint">Refines the mesh where g is not well approximated by linear interpolation on the tetrahedra (the error at
+    the centroid, optionally also at the edge midpoints). New boundary vertices go onto the exact surfaces.</p>
+@if (Mesh is null)
+{
+    <p class="hint">Build a mesh first.</p>
+}
+else
+{
+    <Section Title="Function g(x, y, z)">
+        <textarea class="formula" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Function g"
+                  @bind="Inputs.Function" @bind:event="oninput" @bind:after="SettingsChanged"></textarea>
+        <label>
+            Examples
+            <select value="" @onchange="PickExample">
+                <option value="">choose a function…</option>
+                @for (int i = 0; i < AdaptInputs.Examples.Length; i++)
+                {
+                    <option value="@i">@AdaptInputs.Examples[i].Name</option>
+                }
+            </select>
+        </label>
+        <div class="row2">
+            <button @onclick="OnShow" disabled="@Building" title="Colour the mesh by the levels of g (does not change the mesh)">Show the levels of g</button>
+            <button @onclick="OnShowError" disabled="@Building" title="Colour each tetrahedron by its interpolation error relative to the tolerance (does not change the mesh)">Show the error</button>
+        </div>
+    </Section>
+
+    <Section Title="Settings">
+        <div class="row2">
+            <NumberInput Label="Tolerance" Title="Largest allowed interpolation error, relative to the range of g (max − min)"
+                         @bind-Value="Inputs.Tolerance" @bind-Value:after="SettingsChanged" min="0.0005" max="0.5" step="0.005" />
+            <NumberInput Label="Rounds" Title="Most mark-and-split rounds; each one splits the longest edge of every marked tetrahedron"
+                         @bind-Value="Inputs.Rounds" min="1" max="20" />
+        </div>
+        <div class="row2">
+            <NumberInput Label="Smallest edge (cells)" Title="Edges up to this length (in cells) are not split; 1/16 = 0.0625 allows four halvings"
+                         @bind-Value="Inputs.MinEdgeFraction" @bind-Value:after="SettingsChanged" min="0.01" max="1" step="0.0625" />
+            <NumberInput Label="Most vertices" Title="No more splits once the mesh has this many vertices"
+                         @bind-Value="Inputs.MaxVertices" min="1000" step="10000" />
+        </div>
+        <label class="check" title="The centroid alone misses saddles such as x² − y²; the 6 edge midpoints find them (about 2.5× the evaluations)">
+            <input type="checkbox" @bind="Inputs.Midpoints" @bind:after="SettingsChanged" /> also measure at the edge midpoints
+        </label>
+        <label class="check" title="Off: new boundary vertices stay at the edge midpoints, on the old flat facets (for a comparison with the exact geometry)">
+            <input type="checkbox" @bind="Inputs.ProjectBoundary" /> new boundary vertices on the exact surfaces
+        </label>
+    </Section>
+
+    <Section Title="Current mesh">
+        @if (Report is not null)
+        {
+            <table class="stats">
+                <tr><td>Range of g</td><td>@Num(Report.Min) … @Num(Report.Max)</td></tr>
+                <tr><td>Largest error / range</td><td>@Report.MaxError.ToString("F4", CultureInfo.InvariantCulture)</td></tr>
+                <tr><td>Tetrahedra above the tolerance</td><td>@Report.Marked.ToString("N0") of @Report.Tetrahedra.ToString("N0")</td></tr>
+                @if (Report.Undefined > 0)
+                {
+                    <tr><td>Tetrahedra where g is undefined</td><td>@Report.Undefined.ToString("N0")</td></tr>
+                }
+            </table>
+        }
+        <button @onclick="OnCheck" disabled="@Building" title="Measure the interpolation error (does not change the mesh)">Check the error</button>
+        @if (Info is not null)
+        {
+            <p class="hint">@Info</p>
+        }
+    </Section>
+
+    <div class="panel-foot">
+        @if (Building)
+        {
+            <button class="primary" @onclick="OnCancel">Cancel</button>
+        }
+        else
+        {
+            <button class="primary" @onclick="OnAdapt">Adapt the mesh to g</button>
+            @if (CanUndo)
+            {
+                <button @onclick="OnUndo">Back to the mesh before adaptation</button>
+            }
+        }
+        @if (Error is not null)
+        {
+            <div class="msg error">@Error</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public AdaptInputs Inputs { get; set; } = default!;
+    [Parameter] public TetMesh? Mesh { get; set; }
+
+    /// <summary>The last check of the current mesh, or null.</summary>
+    [Parameter] public AdaptReport? Report { get; set; }
+
+    /// <summary>What the last adaptation did, or null.</summary>
+    [Parameter] public string? Info { get; set; }
+
+    [Parameter] public bool CanUndo { get; set; }
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    /// <summary>The function or a setting of the check changed: the last check no longer applies.</summary>
+    [Parameter] public EventCallback OnSettingsChanged { get; set; }
+
+    [Parameter] public EventCallback OnShow { get; set; }
+    [Parameter] public EventCallback OnShowError { get; set; }
+    [Parameter] public EventCallback OnCheck { get; set; }
+    [Parameter] public EventCallback OnAdapt { get; set; }
+    [Parameter] public EventCallback OnUndo { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private Task SettingsChanged() => OnSettingsChanged.InvokeAsync();
+
+    private async Task PickExample(ChangeEventArgs e)
+    {
+        if (!int.TryParse((string?)e.Value, out int i) || i < 0 || i >= AdaptInputs.Examples.Length) return;
+        Inputs.Function = AdaptInputs.Examples[i].Formula;
+        if (AdaptInputs.Examples[i].Name.Contains("midpoints")) Inputs.Midpoints = true;     // the saddle needs them
+        await SettingsChanged();
+        await OnShow.InvokeAsync();
+    }
+
+    private static string Num(double v) => double.IsFinite(v) ? v.ToString("G4", CultureInfo.InvariantCulture) : "–";
+}

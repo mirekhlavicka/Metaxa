@@ -22,6 +22,8 @@ else
                 <select value="@Options.ColorMode" @onchange="e => Change(() => Options.ColorMode = Enum.Parse<ColorMode>((string)e.Value!))">
                     <option value="Surface">by surface</option>
                     <option value="Quality">by quality</option>
+                    <option value="Function" disabled="@(Function is null)">levels of g</option>
+                    <option value="Error" disabled="@(Function is null)">error of g</option>
                 </select>
             </label>
         </div>
@@ -35,11 +37,26 @@ else
             <label class="check"><input type="checkbox" checked="@Options.ClipFlip" @onchange="e => Change(() => Options.ClipFlip = (bool)e.Value!)" /> keep the other side</label>
         }
         <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
+        @if (Options.ColorMode == ColorMode.Function)
+        {
+            <label class="check"><input type="checkbox" checked="@Options.Contours" @onchange="OnContours" /> contour lines between the levels</label>
+        }
         <button @onclick="OnResetView">Reset the camera</button>
     </Section>
 
-    <Section Title="@(Options.ColorMode == ColorMode.Quality ? "Quality scale" : "Surfaces")">
-        @if (Options.ColorMode == ColorMode.Quality)
+    <Section Title="@(Options.ColorMode switch { ColorMode.Quality => "Quality scale", ColorMode.Function => "Levels of g", ColorMode.Error => "Error of g", _ => "Surfaces" })">
+        @if (Options.ColorMode == ColorMode.Error)
+        {
+            <p class="hint">Each tetrahedron by the error of linear interpolation of g = <code>@Function</code> (the Adapt tool's indicator:
+                at the centroid, with "edge midpoints" also there), relative to the range of g and divided by the tolerance, on a
+                log scale: blue well below, light at the tolerance, orange to red above it (refined by the next round). The tolerance
+                and the midpoint option are the Adapt tool's; the scale is over the view.</p>
+        }
+        else if (Options.ColorMode == ColorMode.Function)
+        {
+            <p class="hint">g = <code>@Function</code>, 16 levels between its smallest and largest value at the vertices (the scale is over the view); grey where g is undefined. Set g in the Adapt tool.</p>
+        }
+        else if (Options.ColorMode == ColorMode.Quality)
         {
             <div class="quality-bar"></div>
             <div class="quality-scale"><span>0 (flat)</span><span>mean ratio</span><span>1 (regular)</span></div>
@@ -94,6 +111,10 @@ else
                 <tr><td>Refinement: splits / rounds / time</td><td>@st.RefineSplits.ToString("N0") / @st.RefineRounds / @((st.RefineMilliseconds / 1000).ToString("F2")) s</td></tr>
                 <tr><td>Worst δ/L surfaces / curves</td><td>@Fmt.F3(st.MaxSurfaceDeviation) / @Fmt.F3(st.MaxCurveDeviation)</td></tr>
             }
+            @if (st.AdaptRounds > 0)
+            {
+                <tr><td>Adaptation: splits / rounds / time</td><td>@st.AdaptSplits.ToString("N0") / @st.AdaptRounds / @((st.AdaptMilliseconds / 1000).ToString("F2")) s</td></tr>
+            }
         </table>
     </Section>
 
@@ -125,6 +146,11 @@ else
     [Parameter] public EventCallback OnRedraw { get; set; }
 
     [Parameter] public EventCallback OnWireframeChanged { get; set; }
+
+    /// <summary>The function whose levels can be drawn (set in the Adapt tool), or null.</summary>
+    [Parameter] public string? Function { get; set; }
+
+    [Parameter] public EventCallback OnContoursChanged { get; set; }
     [Parameter] public EventCallback OnResetView { get; set; }
 
     private MeshDiagnosis? _diagnosis;
@@ -196,6 +222,12 @@ else
         Options.ClipAxis = Enum.Parse<ClipAxis>((string)e.Value!);
         Options.ClipFlip = Options.ClipAxis == ClipAxis.Y;
     });
+
+    private Task OnContours(ChangeEventArgs e)
+    {
+        Options.Contours = e.Value is true;
+        return OnContoursChanged.InvokeAsync();
+    }
 
     private Task OnWireframe(ChangeEventArgs e)
     {

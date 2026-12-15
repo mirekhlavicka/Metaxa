@@ -14,12 +14,23 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
 
     public bool Ready => _module is not null;
 
+    /// <summary>
+    /// scene.js with ?v= and a hash of the file made at build time (see AddSceneJsHash in the project file), so a
+    /// browser loads the module again exactly when it changed.
+    /// </summary>
+    private static readonly string ModuleUrl = "./js/scene.js" + (
+        typeof(SceneInterop).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "SceneJsHash")?.Value is { Length: >= 12 } hash
+            ? "?v=" + hash[..12].ToLowerInvariant()
+            : "");
+
     /// <summary>Loads the module and creates the 3D view in the host element; returns the error, or null.</summary>
     public async Task<string?> InitAsync(ElementReference host)
     {
         try
         {
-            _module = await js.InvokeAsync<IJSObjectReference>("import", "./js/scene.js");
+            _module = await js.InvokeAsync<IJSObjectReference>("import", ModuleUrl);
             await _module.InvokeVoidAsync("init", host);
             return null;
         }
@@ -59,13 +70,31 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         }
     }
 
-    /// <summary>Non-indexed triangles: 9 floats of positions and 9 of colours per triangle.</summary>
-    public async Task<string?> SetTrianglesAsync(byte[] positions, byte[] colors)
+    /// <summary>
+    /// Non-indexed triangles: 9 floats of positions and 9 of colours per triangle; with <paramref name="values"/> (3 floats
+    /// per triangle, a function normalised to 0..1, negative = undefined) they are drawn as levels of that function.
+    /// </summary>
+    public async Task<string?> SetTrianglesAsync(byte[] positions, byte[] colors, byte[]? values = null)
     {
         if (_module is null) return null;
         try
         {
-            await _module.InvokeVoidAsync("setTriangles", positions, colors);
+            await _module.InvokeVoidAsync("setTriangles", positions, colors, values);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Contour lines between the levels of a function on or off.</summary>
+    public async Task<string?> SetContoursAsync(bool visible)
+    {
+        if (_module is null) return null;
+        try
+        {
+            await _module.InvokeVoidAsync("setContours", visible);
             return null;
         }
         catch (JSException ex)

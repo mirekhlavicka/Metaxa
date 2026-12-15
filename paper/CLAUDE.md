@@ -89,8 +89,10 @@ LaTeX source of a scientific article describing it.
   (`MeshCheck`), surface topology, the mesh diagnosis, and the winding-number sign option (Jacobson 2013, Barill 2018:
   `UNVERIFIED`, not in `references.bib` yet). Facts in `notes/implementation-since-draft.md`, section 6 (including what
   was tried and removed). Possibly a short subsection in `sec:sdf` and a sentence in the limits.
-- FEM (next code step): the conclusion announces adaptation to initial/boundary data and error indicators with
-  new boundary vertices projected onto the exact leaves (not implemented yet); update when it exists.
+- FEM: the conclusion announces adaptation to initial/boundary data and error indicators with new boundary vertices
+  projected onto the exact leaves. The first part exists since 2026-12-15: adaptation to a given function g
+  (interpolation-error indicator, bisection, exact projection, a midpoint-placement switch for the comparison); facts
+  in `notes/implementation-since-draft.md`, section 7. The conclusion can now point to it (or a results subsection).
 
 ## Writing content
 

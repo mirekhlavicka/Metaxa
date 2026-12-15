@@ -119,5 +119,10 @@ public sealed record MeshStatistics
     public int RefineSplits { get; init; }
     public int RefineRounds { get; init; }
     public double RefineMilliseconds { get; init; }
+
+    /// <summary>Adaptation to a function (<see cref="TetMesher.AdaptAsync"/>): edges split, rounds done, time; 0 when not adapted.</summary>
+    public int AdaptSplits { get; init; }
+    public int AdaptRounds { get; init; }
+    public double AdaptMilliseconds { get; init; }
     public double Milliseconds { get; init; }
 }

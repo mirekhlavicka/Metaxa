@@ -17,6 +17,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18C6 8 18 8 21 18" /><circle cx="3" cy="18" r="1.6" /><circle cx="7.5" cy="11.6" r="1.6" /><circle cx="12" cy="10.5" r="1.6" /><circle cx="16.5" cy="11.6" r="1.6" /><circle cx="21" cy="18" r="1.6" /></svg>
             <span>Refine</span>
         </button>
+        <button class="rail-btn @RailActive(Tool.Adapt)" @onclick="() => SelectTool(Tool.Adapt)" aria-pressed="@(_panelOpen && _tool == Tool.Adapt)" title="Adaptation to a function g(x, y, z) (the start of FEM)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4 0 5-10 9-10s5 10 9 10" /><path d="M3 21h18" /><path d="M9 21v-6M12 21V7M15 21v-6" /></svg>
+            <span>Adapt</span>
+        </button>
         <button class="rail-btn @RailActive(Tool.View)" @onclick="() => SelectTool(Tool.View)" aria-pressed="@(_panelOpen && _tool == Tool.View)" title="View and mesh statistics">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>View</span>
@@ -57,9 +61,17 @@
                          OnUndo="UndoRefineAsync" OnCancel="Cancel" />
         </div>
 
+        <div class="panel-body" hidden="@(_tool != Tool.Adapt)">
+            <AdaptPanel Inputs="_adapt" Mesh="_mesh" Report="_adaptReport" Info="@_adaptInfo" CanUndo="_unadapted is not null"
+                        Building="_building" Error="@_error"
+                        OnSettingsChanged="OnAdaptSettingsChanged" OnShow="ShowFunctionAsync" OnShowError="ShowErrorAsync" OnCheck="CheckAdaptationAsync"
+                        OnAdapt="AdaptMeshAsync" OnUndo="UndoAdaptAsync" OnCancel="Cancel" />
+        </div>
+
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             <ViewPanel Mesh="_mesh" Options="_viewOptions" FaceCounts="_faceCounts" DrawnTriangles="_drawnTriangles"
-                       OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnResetView="ResetViewAsync" />
+                       Function="@_shownFunction"
+                       OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnResetView="ResetViewAsync" />
         </div>
     </aside>
 
@@ -75,7 +87,7 @@
                     <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
                 </div>
             }
-            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine))
+            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine or Tool.Adapt))
             {
                 <div class="status-card error">@_error</div>
             }
@@ -85,6 +97,28 @@
                 <div class="status-chip">@st.Vertices.ToString("N0") vertices · @st.Tetrahedra.ToString("N0") tetrahedra · @((st.Milliseconds / 1000).ToString("F2")) s</div>
             }
         </div>
+        @if (_viewOptions.ColorMode == ColorMode.Error && _shownFunction is not null && _errorReport is not null)
+        {
+            <div class="level-legend" title="@_shownFunction">
+                <div class="level-title">error of g = @_shownFunction</div>
+                <div class="level-bar" style="background:@MeshView.ErrorGradientCss()"></div>
+                <div class="level-scale"><span>0.01</span><span>0.1</span><span>1 = tolerance</span><span>10×</span></div>
+                <div>@_errorReport.Marked.ToString("N0") of @_errorReport.Tetrahedra.ToString("N0") tetrahedra above the tolerance @_adapt.Tolerance.ToString(CultureInfo.InvariantCulture)@(_adapt.Midpoints ? " (with the edge midpoints)" : "")</div>
+            </div>
+        }
+        @if (_viewOptions.ColorMode == ColorMode.Function && _shownFunction is not null && _functionValues is not null)
+        {
+            <div class="level-legend" title="@_shownFunction">
+                <div class="level-title">g = @_shownFunction</div>
+                <div class="level-bar">
+                    @for (int i = 0; i < MeshView.Levels; i++)
+                    {
+                        <span style="background:@MeshView.LevelCss(i)"></span>
+                    }
+                </div>
+                <div class="level-scale"><span>@Num(_functionMin)</span><span>@Num(0.5 * (_functionMin + _functionMax))</span><span>@Num(_functionMax)</span></div>
+            </div>
+        }
         <button class="icon-btn view-reset" @onclick="ResetViewAsync" title="Reset the camera" aria-label="Reset the camera">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" /></svg>
         </button>
@@ -95,6 +129,7 @@
     // inputs of the panels
     private readonly DomainInputs _domain = new();
     private readonly RefineInputs _refine = new();
+    private readonly AdaptInputs _adapt = new();
     private readonly ViewOptions _viewOptions = new();
 
     // running work
@@ -117,6 +152,19 @@
     private DeviationReport? _deviation;      // the last check of the current mesh
     private string? _refineInfo;              // what the last refinement did
 
+    // adaptation to a function, and its levels in the view
+    private TetMesh? _unadapted;              // the mesh before the first adaptation ("back")
+    private AdaptReport? _adaptReport;        // the last check of the current mesh
+    private string? _adaptInfo;               // what the last adaptation did
+    private string? _shownFunction;           // the function whose levels are drawn (colour mode Function)
+    private bool _functionFromExample;        // _shownFunction was set by picking an example
+    private double[]? _functionValues;        // its values at the vertices of _functionMesh
+    private TetMesh? _functionMesh;
+    private string? _functionFormula;
+    private double _functionMin, _functionMax;
+    private AdaptReport? _errorReport;        // the indicator per tetrahedron (colour mode Error), for _errorKey
+    private (TetMesh Mesh, string Function, bool Midpoints, double Tolerance, double MinEdge)? _errorKey;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
@@ -134,7 +182,11 @@
         if (!string.IsNullOrWhiteSpace(name))
         {
             var ex = Examples.ByName(name);
-            if (ex is not null) _domain.Apply(ex);
+            if (ex is not null)
+            {
+                _domain.Apply(ex);
+                ApplyExampleFunction(ex);
+            }
             await SetExampleInUrlAsync(ex?.Name ?? "");     // its exact name, or nothing for an unknown one
         }
 
@@ -145,13 +197,19 @@
     // ------------------------------------------------------------------ panel and tools
 
     /// <summary>The tools on the rail; each has a panel. FEM will be added here.</summary>
-    private enum Tool { Domain, Refine, View }
+    private enum Tool { Domain, Refine, Adapt, View }
 
     private Tool _tool = Tool.Domain;
     private bool _panelOpen = true;
     private bool _narrow;              // phone-sized screen: the panel is a bottom sheet over the view
 
-    private string ToolTitle => _tool switch { Tool.Domain => "Domain", Tool.Refine => "Curvature refinement", _ => "View" };
+    private string ToolTitle => _tool switch
+    {
+        Tool.Domain => "Domain",
+        Tool.Refine => "Curvature refinement",
+        Tool.Adapt => "Adaptation to a function",
+        _ => "View",
+    };
 
     private string RailActive(Tool tool) => _panelOpen && _tool == tool ? "active" : "";
 
@@ -176,7 +234,31 @@
     private async Task OnExamplePickedAsync(Example ex)
     {
         _error = null;
+        ApplyExampleFunction(ex);
         await SetExampleInUrlAsync(ex.Name);     // the address can be shared: ?example=Torus
+    }
+
+    /// <summary>
+    /// An example with a function sets it in the Adapt tool and shows its levels after the build. Picking another
+    /// example ends the levels of a function that came from an example (one entered by hand stays).
+    /// </summary>
+    private void ApplyExampleFunction(Example ex)
+    {
+        if (ex.Function is not null)
+        {
+            _adapt.Function = ex.Function;
+            if (ex.AdaptTolerance > 0) _adapt.Tolerance = ex.AdaptTolerance;
+            _adaptReport = null;
+            _shownFunction = ex.Function;
+            _functionFromExample = true;
+            _viewOptions.ColorMode = ColorMode.Function;
+        }
+        else if (_functionFromExample)
+        {
+            _functionFromExample = false;
+            _shownFunction = null;
+            if (_viewOptions.ColorMode == ColorMode.Function) _viewOptions.ColorMode = ColorMode.Surface;
+        }
     }
 
     /// <summary>Puts the example's name in the address bar (no reload, no history entry); empty removes it.</summary>
@@ -211,6 +293,9 @@
             _unrefined = null;
             _deviation = null;
             _refineInfo = null;
+            _unadapted = null;
+            _adaptReport = null;
+            _adaptInfo = null;
             await ShowMeshAsync(mesh);
         });
     }
@@ -312,6 +397,9 @@
             var refined = await TetMesher.RefineAsync(before, _refine.ToSettings(), progress, ct);
             _unrefined ??= before;
             _deviation = null;
+            _unadapted = null;          // "back" in one tool only: going back past the other tool's work would undo it
+            _adaptReport = null;
+            _adaptInfo = null;
             int splits = refined.Statistics.RefineSplits - before.Statistics.RefineSplits;
             _refineInfo = splits == 0
                 ? "Nothing to refine: every boundary edge is within the tolerance (or at the smallest edge)."
@@ -334,6 +422,146 @@
             await ShowMeshAsync(mesh);
         });
     }
+
+    // ------------------------------------------------------------------ adaptation to a function
+
+    private async Task CheckAdaptationAsync()
+    {
+        if (_mesh is null || _building) return;
+        var mesh = _mesh;
+        var settings = _adapt.ToSettings();
+        await RunAsync(async (progress, ct) =>
+        {
+            _adaptReport = await TetMesher.MeasureAdaptationAsync(mesh, settings, progress, ct);
+            _errorReport = _adaptReport;                  // the colours by the error can use it
+            _errorKey = (mesh, settings.Function, settings.Midpoints, settings.Tolerance, settings.MinEdgeFraction);
+            if (_viewOptions.ColorMode == ColorMode.Error)
+            {
+                _shownFunction = settings.Function;
+                _functionFromExample = false;
+                await DrawAsync();
+            }
+            else await ShowFunctionCoreAsync(settings.Function);
+        });
+    }
+
+    private async Task AdaptMeshAsync()
+    {
+        if (_mesh is null || _building || !Scene.Ready) return;
+        var before = _mesh;
+        var settings = _adapt.ToSettings();
+        if (_narrow) _panelOpen = false;
+        await RunAsync(async (progress, ct) =>
+        {
+            var adapted = await TetMesher.AdaptAsync(before, settings, progress, ct);
+            _unadapted ??= before;
+            _unrefined = null;
+            _deviation = null;
+            _refineInfo = null;
+            _adaptReport = null;
+            int splits = adapted.Statistics.AdaptSplits - before.Statistics.AdaptSplits;
+            _adaptInfo = splits == 0
+                ? "Nothing to refine: g is within the tolerance everywhere (or the edges are at the smallest length)."
+                : $"{splits:N0} edges split in {adapted.Statistics.AdaptRounds - before.Statistics.AdaptRounds} rounds: "
+                  + $"{before.VertexCount:N0} → {adapted.VertexCount:N0} vertices, "
+                  + $"{((adapted.Statistics.AdaptMilliseconds - before.Statistics.AdaptMilliseconds) / 1000).ToString("F2", CultureInfo.InvariantCulture)} s"
+                  + (adapted.VertexCount >= settings.MaxVertices ? " (vertex limit reached)." : ".");
+            if (_shownFunction != settings.Function) _functionFromExample = false;
+            _shownFunction = settings.Function;
+            if (_viewOptions.ColorMode != ColorMode.Error) _viewOptions.ColorMode = ColorMode.Function;
+            await ShowMeshAsync(adapted);
+        });
+        ShowPanelOnError(Tool.Adapt);
+    }
+
+    private async Task UndoAdaptAsync()
+    {
+        if (_unadapted is null || _building || !Scene.Ready) return;
+        var mesh = _unadapted;
+        await RunAsync(async (_, _) =>
+        {
+            _unadapted = null;
+            _adaptReport = null;
+            _adaptInfo = null;
+            await ShowMeshAsync(mesh);
+        });
+    }
+
+    /// <summary>A setting of the Adapt panel changed: the check no longer applies; the colours by the error follow it.</summary>
+    private async Task OnAdaptSettingsChanged()
+    {
+        _adaptReport = null;
+        if (_viewOptions.ColorMode == ColorMode.Error && !_building) await Redraw();
+    }
+
+    /// <summary>Colours the mesh by the levels of the function in the Adapt panel.</summary>
+    private async Task ShowFunctionAsync()
+    {
+        if (_mesh is null || _building) return;
+        _error = null;
+        try
+        {
+            await ShowFunctionCoreAsync(_adapt.Function);
+        }
+        catch (ArgumentException ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    /// <summary>Colours each tetrahedron by the interpolation error of the function in the Adapt panel.</summary>
+    private async Task ShowErrorAsync()
+    {
+        if (_mesh is null || _building) return;
+        _error = null;
+        try
+        {
+            TetMesher.EvaluateFunction(_mesh, _adapt.Function);     // a bad formula fails here, with its message
+            _adapt.ToSettings().Validate();
+        }
+        catch (ArgumentException ex)
+        {
+            _error = ex.Message;
+            return;
+        }
+        _shownFunction = _adapt.Function;
+        _functionFromExample = false;
+        _viewOptions.ColorMode = ColorMode.Error;
+        await DrawAsync();
+    }
+
+    private async Task ShowFunctionCoreAsync(string formula)
+    {
+        _shownFunction = formula;
+        _functionFromExample = false;
+        _functionFormula = null;                      // evaluate again
+        _viewOptions.ColorMode = ColorMode.Function;
+        await DrawAsync();
+    }
+
+    /// <summary>The values of the shown function at the vertices of the current mesh (evaluated once per mesh and formula).</summary>
+    private bool FunctionValuesReady()
+    {
+        if (_mesh is null || _shownFunction is null) return false;
+        if (_functionValues is not null && _functionMesh == _mesh && _functionFormula == _shownFunction) return true;
+        _functionValues = TetMesher.EvaluateFunction(_mesh, _shownFunction);     // ArgumentException for a bad formula
+        _functionMesh = _mesh;
+        _functionFormula = _shownFunction;
+        _functionMin = double.PositiveInfinity;
+        _functionMax = double.NegativeInfinity;
+        foreach (double v in _functionValues)
+        {
+            if (!double.IsFinite(v)) continue;
+            _functionMin = Math.Min(_functionMin, v);
+            _functionMax = Math.Max(_functionMax, v);
+        }
+        if (_functionMin > _functionMax) (_functionMin, _functionMax) = (0, 0);    // undefined everywhere
+        return true;
+    }
+
+    /// <summary>A value of the legend: 4 digits, and 0 for values that are rounding noise against the range.</summary>
+    private string Num(double v)
+        => Math.Abs(v) < 1e-4 * (_functionMax - _functionMin) ? "0" : v.ToString("G4", CultureInfo.InvariantCulture);
 
     // ------------------------------------------------------------------ drawing
 
@@ -364,9 +592,47 @@
     private async Task DrawAsync()
     {
         if (_view is null || _built is null) return;
-        var (positions, colors, count) = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode, _built);
+        double[]? function = null;
+        if (_viewOptions.ColorMode == ColorMode.Function)
+        {
+            try
+            {
+                if (FunctionValuesReady()) function = _functionValues;
+            }
+            catch (ArgumentException ex)
+            {
+                _error = ex.Message;
+                _shownFunction = null;
+            }
+        }
+        double[]? errors = null;
+        if (_viewOptions.ColorMode == ColorMode.Error && _shownFunction is not null && _mesh is not null)
+        {
+            try
+            {
+                var settings = _adapt.ToSettings() with { Function = _shownFunction };
+                var key = (_mesh, settings.Function, settings.Midpoints, settings.Tolerance, settings.MinEdgeFraction);
+                if (_errorReport is null || _errorKey != key)
+                {
+                    _errorReport = await TetMesher.MeasureAdaptationAsync(_mesh, settings);
+                    _errorKey = key;
+                }
+                errors = _errorReport.Errors;
+            }
+            catch (ArgumentException ex)
+            {
+                _error = ex.Message;
+            }
+        }
+        var (positions, colors, values, count) = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
+            _built, function, _functionMin, _functionMax, errors, _adapt.Tolerance);
         _drawnTriangles = count;
-        if (await Scene.SetTrianglesAsync(positions, colors) is string error) _error = $"Drawing failed: {error}";
+        if (await Scene.SetTrianglesAsync(positions, colors, values) is string error) _error = $"Drawing failed: {error}";
+    }
+
+    private async Task SetContoursAsync()
+    {
+        if (await Scene.SetContoursAsync(_viewOptions.Contours) is string error) _error = error;
     }
 
     private async Task SetWireframeAsync()

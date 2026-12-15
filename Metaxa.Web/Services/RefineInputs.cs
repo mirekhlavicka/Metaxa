@@ -24,6 +24,9 @@ public sealed class ViewOptions
     public bool ClipFlip { get; set; }
     public ColorMode ColorMode { get; set; } = ColorMode.Surface;
     public bool Wireframe { get; set; } = true;
+
+    /// <summary>Contour lines between the levels of the function (colour mode Function); off by default.</summary>
+    public bool Contours { get; set; }
 }
 
 public static class Fmt

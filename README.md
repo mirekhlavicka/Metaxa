@@ -63,8 +63,16 @@ The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, 
 * **Refine** - curvature refinement of the built mesh: boundary edges whose chord deviates from the exact surface or
   curve by more than a relative tolerance are split, then the mesh is improved around them. "Check the deviation"
   measures it first, "Back to the unrefined mesh" undoes all refinements.
+* **Adapt** - adaptation of the mesh to a function g(x, y, z) (the first step towards FEM): tetrahedra where g is not
+  well approximated by linear interpolation (error at the centroid, optionally also at the edge midpoints, relative to
+  the range of g) get their longest edge split; new boundary vertices go onto the exact surfaces (a switch leaves them at
+  the edge midpoints for comparison). "Show the levels of g" colours the mesh by 16 levels of g with contour lines
+  (also on the clip cut), with a scale over the view; "Show the error" colours each tetrahedron by its error relative
+  to the tolerance (blue below, red above: what the next round refines); "Check the error" measures without changing the mesh; "Back"
+  returns to the mesh before adaptation. Example functions: fronts, a narrow peak, a saddle, waves; the domain examples
+  in "Adaptation to a function" bring their own g (peaks and fronts at sharp edges and curved surfaces).
 * **View** - clip plane along x, y or z (by tetrahedron centroid, so the inside of the mesh is visible), colours by
-  surface (with legend) or by quality, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
+  surface (with legend), by quality, by the levels of g (with contour lines) or by the error of g, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
   curves and corners, min / mean quality, dihedral angles, boundary triangle angles, counts of the individual
   operations, time. "Mesh check" (a separate step) reports the boundary's pieces, genus and pinches and the
   tetrahedra lying clearly outside the domain (spikes and bridges). Mouse: rotate, zoom, pan.
@@ -127,6 +135,15 @@ Curvature refinement of a finished mesh:
 var refined = await TetMesher.RefineAsync(mesh, new RefineSettings { Tolerance = 0.02 }, progress: null, CancellationToken.None);
 ```
 
+Adaptation to a function (the error of linear interpolation relative to the range of g):
+
+```csharp
+var adapt = new AdaptSettings { Function = "tanh(20*(x*x + y*y + z*z - 0.3))", Tolerance = 0.02, Midpoints = true };
+var report = await TetMesher.MeasureAdaptationAsync(mesh, adapt);    // MaxError, Marked, Min, Max
+var adapted = await TetMesher.AdaptAsync(mesh, adapt);
+double[] g = TetMesher.EvaluateFunction(adapted, adapt.Function);   // values at the vertices
+```
+
 Triangle meshes for `sdf(name)`:
 
 ```csharp
@@ -173,6 +190,9 @@ Options and extras:
 * **Curvature refinement** (Refine tool) - a post-processing step: boundary edges whose chord deviates from the exact
   surface or curve are bisected, the new vertices are projected exactly, and the mesh is improved around them without
   losing the approximation.
+* **Adaptation to a function** (Adapt tool) - the same bisection and improvement as the curvature refinement, driven by
+  the interpolation error of a given function; new boundary vertices are projected onto the exact surfaces, curves and
+  corners, so refining for the function never loses the geometry.
 * **Triangle meshes as leaves** - `sdf(...)` uses a C# port of
   [TriangleMeshDistance](https://github.com/InteractiveComputerGraphics/TriangleMeshDistance) (sphere hierarchy,
   angle-weighted pseudonormals for the sign). Formulas with `sdf` get exact gradients by forward differentiation

@@ -14,6 +14,88 @@ let fitted = false;
 const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const wireMaterial = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 });
 
+// ---- levels of a function (as in the 2D project ThreeChartDemo) ----
+// The value of the function, normalised to 0..1 per vertex in C#, is a vertex attribute; the GPU interpolates it and the
+// fragment shader quantises it to 16 levels with a uniform palette: no texture, so the level borders are exactly sharp.
+// Optionally (uContours) thin anti-aliased lines are drawn on the level borders, from screen-space derivatives (fwidth).
+// A negative value means undefined (grey). Lighting: the flat normal from the derivatives of the view position, lit
+// from the camera side, close to the Lambert material of the surface colours.
+const LEVELS = 16;
+const LEVEL_STOPS = [                     // viridis (sRGB); MeshView.LevelStops has the same values (legend)
+    [0.267, 0.005, 0.329],
+    [0.231, 0.322, 0.546],
+    [0.128, 0.567, 0.551],
+    [0.369, 0.789, 0.383],
+    [0.993, 0.906, 0.144],
+];
+
+function levelColor(t) {
+    const x = Math.min(Math.max(t, 0), 1) * (LEVEL_STOPS.length - 1);
+    const i = Math.min(Math.floor(x), LEVEL_STOPS.length - 2);
+    const f = x - i;
+    const a = LEVEL_STOPS[i], b = LEVEL_STOPS[i + 1];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+const levelMaterial = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+    uniforms: {
+        // the stops are sRGB: converted to the linear working space, the renderer encodes them back (colorspace_fragment)
+        uPalette: {
+            value: Array.from({ length: LEVELS }, (_, i) => {
+                const c = new THREE.Color().setRGB(...levelColor((i + 0.5) / LEVELS), THREE.SRGBColorSpace);
+                return new THREE.Vector3(c.r, c.g, c.b);
+            }),
+        },
+        uContours: { value: 0.0 },        // off by default, as ViewOptions.Contours
+        uLineWidth: { value: 1.0 },       // in framebuffer pixels, scaled by the pixel ratio in resize()
+    },
+    vertexShader: /* glsl */ `
+        attribute float value;
+        varying float vT;
+        varying vec3 vViewPos;
+        void main() {
+            vT = value;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = mv.xyz;
+            gl_Position = projectionMatrix * mv;
+        }
+    `,
+    fragmentShader: /* glsl */ `
+        uniform vec3 uPalette[${LEVELS}];
+        uniform float uContours;
+        uniform float uLineWidth;
+        varying float vT;
+        varying vec3 vViewPos;
+        void main() {
+            vec3 color;
+            if (vT < -0.5) {
+                color = vec3(0.30);                                     // undefined
+            } else {
+                float x = clamp(vT, 0.0, 1.0) * ${LEVELS}.0;
+                int level = int(min(floor(x), ${LEVELS - 1}.0));
+                color = uPalette[level];
+                if (uContours > 0.5) {
+                    float n = floor(x + 0.5);                            // nearest level border
+                    if (n > 0.5 && n < ${LEVELS - 1}.5) {
+                        float w = max(fwidth(x), 1e-5);
+                        float dist = abs(x - n) / w;                     // distance to the border in pixels
+                        float line = 1.0 - smoothstep(0.5 * uLineWidth, 0.5 * uLineWidth + 1.0, dist);
+                        color = mix(color, vec3(0.02), 0.55 * line);
+                    }
+                }
+            }
+            vec3 normal = normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));
+            float light = 0.45 + 0.75 * abs(dot(normal, normalize(vec3(0.3, 0.6, 1.0))));
+            gl_FragColor = vec4(color * light, 1.0);
+            #include <colorspace_fragment>
+        }
+    `,
+});
+
 export function init(hostElement) {
     host = hostElement;
 
@@ -69,6 +151,7 @@ function resize() {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    levelMaterial.uniforms.uLineWidth.value = 1.0 * renderer.getPixelRatio();   // same thickness on hi-dpi screens
     controls.handleResize();             // the trackball maps the pointer to the canvas rectangle
     render();
 }
@@ -141,9 +224,10 @@ export function isNarrow() {
 
 /**
  * Triangles to draw: positions (9 floats per triangle) and colours (9 floats per triangle, linear RGB),
- * both as raw bytes of float32 arrays.
+ * both as raw bytes of float32 arrays. With valueBytes (3 floats per triangle: a function normalised to 0..1, negative =
+ * undefined) the triangles show the levels of that function instead of the colours.
  */
-export function setTriangles(positionBytes, colorBytes) {
+export function setTriangles(positionBytes, colorBytes, valueBytes) {
     clearMesh();
     const positions = asFloat32(positionBytes);
     if (positions.length === 0) return;
@@ -152,8 +236,9 @@ export function setTriangles(positionBytes, colorBytes) {
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(asFloat32(colorBytes)), 3));
     geometry.computeVertexNormals();      // non-indexed: flat normal per triangle
+    if (valueBytes) geometry.setAttribute("value", new THREE.BufferAttribute(new Float32Array(asFloat32(valueBytes)), 1));
 
-    mesh = new THREE.Mesh(geometry, material);
+    mesh = new THREE.Mesh(geometry, valueBytes ? levelMaterial : material);
     wire = new THREE.LineSegments(new THREE.WireframeGeometry(geometry), wireMaterial);
     wire.visible = wireVisible;
     mesh.add(wire);
@@ -167,6 +252,11 @@ function clearMesh() {
     if (wire) wire.geometry.dispose();
     mesh = null;
     wire = null;
+}
+
+/** Contour lines on the level borders of a function on or off. */
+export function setContours(visible) {
+    levelMaterial.uniforms.uContours.value = visible ? 1.0 : 0.0;
 }
 
 export function setWireframe(visible) {

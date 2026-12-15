@@ -61,6 +61,15 @@ public static partial class TetMesher
             var stage = new QualityStage(this, (double[])mesh.X.Clone(), (double[])mesh.Y.Clone(), (double[])mesh.Z.Clone(),
                 (ulong[])mesh.VertexFlags.Clone(), fixedVertex, (int[])mesh.Tetrahedra.Clone());
             await stage.RefineAsync(r);
+            return await ToMeshAsync(mesh, stage, r);
+        }
+
+        /// <summary>
+        /// The mesh after a refinement or an adaptation (<paramref name="r"/> null): unused vertices renumbered, boundary
+        /// faces, statistics (the counts of the given mesh plus this run's).
+        /// </summary>
+        private async Task<TetMesh> ToMeshAsync(TetMesh mesh, QualityStage stage, RefineSettings? r)
+        {
 
             var (x, y, z, flags, tets) = (stage.X, stage.Y, stage.Z, stage.Flags, stage.Tets);
             if (stage.VerticesRemoved)
@@ -84,12 +93,14 @@ public static partial class TetMesher
             foreach (int s in faceSurface)
                 if (s >= 0) labels[s] ??= SurfaceLabel(s);
 
-            var deviation = await DeviationAsync(x, y, z, faces, faceSurface, r);
+            // the deviation only after a refinement: an adaptation does not aim at it (and it costs a projection per edge)
+            var deviation = r is null ? null : await DeviationAsync(x, y, z, faces, faceSurface, r);
             var old = mesh.Statistics;
+            double ms = _clock.Elapsed.TotalMilliseconds;
             var stats = Statistics(x, y, z, flags, tets, faces) with
             {
-                MaxSurfaceDeviation = deviation.MaxSurface,
-                MaxCurveDeviation = deviation.MaxCurve,
+                MaxSurfaceDeviation = deviation?.MaxSurface,
+                MaxCurveDeviation = deviation?.MaxCurve,
                 Snapped = old.Snapped,
                 CutPoints = old.CutPoints,
                 RepairSplits = old.RepairSplits,
@@ -100,9 +111,12 @@ public static partial class TetMesher
                 BoundaryFlips = old.BoundaryFlips + _boundaryFlips,
                 Collapses = old.Collapses + _collapses,
                 Milliseconds = old.Milliseconds,
-                RefineSplits = old.RefineSplits + _refineSplits,
-                RefineRounds = old.RefineRounds + _refineRounds,
-                RefineMilliseconds = old.RefineMilliseconds + _clock.Elapsed.TotalMilliseconds,
+                RefineSplits = old.RefineSplits + (r is null ? 0 : _refineSplits),
+                RefineRounds = old.RefineRounds + (r is null ? 0 : _refineRounds),
+                RefineMilliseconds = old.RefineMilliseconds + (r is null ? 0 : ms),
+                AdaptSplits = old.AdaptSplits + (r is null ? _refineSplits : 0),
+                AdaptRounds = old.AdaptRounds + (r is null ? _refineRounds : 0),
+                AdaptMilliseconds = old.AdaptMilliseconds + (r is null ? ms : 0),
             };
             return new TetMesh
             {
@@ -233,41 +247,51 @@ public static partial class TetMesher
                         var (a, c) = marked[i];
                         if (EdgeExists(a, c)) RefineEdge(a, c, 0);
                     }
-                    CompactDynamic();
-                    Array.Resize(ref x, _nvUsed);
-                    Array.Resize(ref y, _nvUsed);
-                    Array.Resize(ref z, _nvUsed);
-                    Array.Resize(ref flags, _nvUsed);
-                    Array.Resize(ref fixedVertex, _nvUsed);
-                    if (_nvUsed == start) break;            // nothing could be split
-                    b._refineRounds++;
-
-                    // smoothing and flips around the new vertices
-                    BuildAdjacency();
-                    var active = new bool[_nvUsed];
-                    for (int v = start; v < _nvUsed; v++)
-                    {
-                        active[v] = true;
-                        foreach (int w in _neighbours.Of(v)) active[w] = true;
-                    }
-                    int passes = Math.Max(2, b._s.SmoothingPasses / 2);
-                    await SmoothAsync(active, passes, "Smoothing after refinement");
-                    // the flips only start around the new vertices (and grow with what they touch): the rest of the mesh
-                    // was improved by the build already; over the whole mesh they cost about 3x the refinement itself
-                    var region = active;
-                    for (int f = 0; f < b._s.FlipRounds; f++)
-                    {
-                        var touched = await FlipAsync(f, region);
-                        if (touched is null) break;
-                        BuildAdjacency();
-                        await SmoothAsync(touched, passes, "Smoothing after flips");
-                        for (int v = 0; v < touched.Length; v++) region[v] |= touched[v];
-                    }
-                    // last, with no smoothing after it (fast-mode smoothing ignores the triangles and would undo part of it)
-                    await b.ReportAsync("Angle flips", 0);
-                    if (AngleFlips(region) is not null) BuildAdjacency();
+                    if (!await ImproveAfterSplitsAsync(start)) break;     // nothing could be split
                 }
                 _refine = null;
+            }
+
+            /// <summary>
+            /// After a round of splits (new vertices from <paramref name="start"/>): the arrays trimmed, then smoothing, flips
+            /// and angle flips around the new vertices. False if no vertex was added.
+            /// </summary>
+            private async Task<bool> ImproveAfterSplitsAsync(int start)
+            {
+                CompactDynamic();
+                Array.Resize(ref x, _nvUsed);
+                Array.Resize(ref y, _nvUsed);
+                Array.Resize(ref z, _nvUsed);
+                Array.Resize(ref flags, _nvUsed);
+                Array.Resize(ref fixedVertex, _nvUsed);
+                if (_nvUsed == start) return false;
+                b._refineRounds++;
+
+                // smoothing and flips around the new vertices
+                BuildAdjacency();
+                var active = new bool[_nvUsed];
+                for (int v = start; v < _nvUsed; v++)
+                {
+                    active[v] = true;
+                    foreach (int w in _neighbours.Of(v)) active[w] = true;
+                }
+                int passes = Math.Max(2, b._s.SmoothingPasses / 2);
+                await SmoothAsync(active, passes, "Smoothing after refinement");
+                // the flips only start around the new vertices (and grow with what they touch): the rest of the mesh
+                // was improved by the build already; over the whole mesh they cost about 3x the refinement itself
+                var region = active;
+                for (int f = 0; f < b._s.FlipRounds; f++)
+                {
+                    var touched = await FlipAsync(f, region);
+                    if (touched is null) break;
+                    BuildAdjacency();
+                    await SmoothAsync(touched, passes, "Smoothing after flips");
+                    for (int v = 0; v < touched.Length; v++) region[v] |= touched[v];
+                }
+                // last, with no smoothing after it (fast-mode smoothing ignores the triangles and would undo part of it)
+                await b.ReportAsync("Angle flips", 0);
+                if (AngleFlips(region) is not null) BuildAdjacency();
+                return true;
             }
 
             /// <summary>
@@ -406,13 +430,18 @@ public static partial class TetMesher
                 var (mask, unknown) = EdgeSurfaces(a, c, ring);
                 double len = Length(a, c);
                 double px = 0.5 * (x[a] + x[c]), py = 0.5 * (y[a] + y[c]), pz = 0.5 * (z[a] + z[c]);
+                bool atMidpoint = false;            // a boundary vertex left at the midpoint (adaptation without projection)
                 if (!unknown && mask != 0)
                 {
-                    double dev = b.ChordDeviation(x[a], y[a], z[a], x[c], y[c], z[c], mask, out px, out py, out pz);
-                    if (!(dev <= 0.5 * len)) return false;
+                    if (_projectNew)
+                    {
+                        double dev = b.ChordDeviation(x[a], y[a], z[a], x[c], y[c], z[c], mask, out px, out py, out pz);
+                        if (!(dev <= 0.5 * len)) return false;
+                    }
+                    else atMidpoint = true;
                 }
 
-                int m = AddRefineVertex(px, py, pz, unknown ? 0 : mask, unknown);
+                int m = AddRefineVertex(px, py, pz, unknown ? 0 : mask, unknown || atMidpoint);
                 foreach (int t in ring)
                 {
                     var (p0, p1, p2, p3) = Replaced(t, c, m);

@@ -208,7 +208,7 @@ public static partial class TetMesher
                     int from = v[EdgeA[e % 6]], to = v[EdgeB[e % 6]];
                     if (e >= 6) (from, to) = (to, from);
                     double g = CollapseGain(from, to);
-                    if (g > bestGain && LinkCondition(from, to) && (_refine is null || CollapseKeepsChords(from, to))) { bestGain = g; bestKind = 4; bestA = from; bestB = to; }
+                    if (g > bestGain && LinkCondition(from, to) && !_adapting && (_refine is null || CollapseKeepsChords(from, to))) { bestGain = g; bestKind = 4; bestA = from; bestB = to; }
                 }
 
                 if (bestKind == 1)
