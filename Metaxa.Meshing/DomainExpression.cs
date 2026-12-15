@@ -84,6 +84,13 @@ public sealed class DomainExpression
         return _root.Evaluate(cat);
     }
 
+    /// <summary>
+    /// A signed estimate of the distance from a point to the domain, positive outside, from signed leaf estimates
+    /// <paramref name="leafOutside"/>[k] = g_k / |∇g_k| (the leaf's own sign): "and" takes
+    /// the largest, "or" the smallest, as in constructive solid geometry. NaN where a leaf is undefined.
+    /// </summary>
+    public double OutsideDistance(ReadOnlySpan<double> leafOutside) => _root.Outside(leafOutside);
+
     /// <summary>Parses the text. Throws <see cref="FormatException"/> with a readable message on errors.</summary>
     /// <param name="meshes">Meshes for <c>sdf(name, ...)</c> (see <see cref="ExpressionCompiler"/>).</param>
     public static DomainExpression Parse(string text, IReadOnlyDictionary<string, TriangleMeshDistance>? meshes = null)
@@ -337,11 +344,17 @@ public sealed class DomainExpression
 
         /// <summary>The negation, without a new kind of node: De Morgan down to the leaves, which flip their direction.</summary>
         public abstract Node Negate();
+
+        /// <summary>Signed distance estimate to the region of this node, positive outside (see <see cref="OutsideDistance"/>).</summary>
+        public abstract double Outside(ReadOnlySpan<double> leafOutside);
     }
 
     private sealed class LeafNode(int index, bool greater) : Node
     {
         public override Node Negate() => new LeafNode(index, !greater);
+
+        // leafOutside[k] is positive outside "g < 0"; a "g > 0" leaf is outside where it is negative
+        public override double Outside(ReadOnlySpan<double> leafOutside) => greater ? -leafOutside[index] : leafOutside[index];
 
         public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
         {
@@ -361,6 +374,13 @@ public sealed class DomainExpression
     private sealed class AndNode(Node[] children) : Node
     {
         public override Node Negate() => new OrNode(children.Select(c => c.Negate()).ToArray());
+
+        public override double Outside(ReadOnlySpan<double> leafOutside)
+        {
+            double d = double.NegativeInfinity;
+            foreach (var child in children) d = Math.Max(d, child.Outside(leafOutside));   // NaN propagates
+            return d;
+        }
 
         public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
         {
@@ -387,6 +407,13 @@ public sealed class DomainExpression
     private sealed class OrNode(Node[] children) : Node
     {
         public override Node Negate() => new AndNode(children.Select(c => c.Negate()).ToArray());
+
+        public override double Outside(ReadOnlySpan<double> leafOutside)
+        {
+            double d = double.PositiveInfinity;
+            foreach (var child in children) d = Math.Min(d, child.Outside(leafOutside));
+            return d;
+        }
 
         public override int Classify(ReadOnlySpan<sbyte> state, out ulong relevant)
         {

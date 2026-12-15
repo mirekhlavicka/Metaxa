@@ -67,6 +67,114 @@ public class SdfTests
         Assert.False(new TriangleMeshDistance(open.Vertices, open.Triangles).IsClosed);
     }
 
+    private static MeshCheckResult Check(TriangleMesh mesh) =>
+        MeshCheck.CheckAsync(mesh, new TriangleMeshDistance(mesh.Vertices, mesh.Triangles), 60_000).GetAwaiter().GetResult();
+
+    private static TriangleMesh Merge(TriangleMesh a, TriangleMesh b)
+    {
+        int n = a.Vertices.Length / 3;
+        return new TriangleMesh([.. a.Vertices, .. b.Vertices], [.. a.Triangles, .. b.Triangles.Select(i => i + n)]);
+    }
+
+    [Fact]
+    public void Mesh_check_passes_valid_solids()
+    {
+        var ball = Check(TriangleMeshes.Sphere(0.7, 3));
+        Assert.True(ball.IsValidSolid);
+        Assert.Equal((1, 0), (ball.Topology.Components, ball.Topology.Genus));
+        Assert.True(ball.SignChanges > 100);
+        var torus = Check(TriangleMeshes.Torus(0.6, 0.25, 48, 24));
+        Assert.True(torus.IsValidSolid);
+        Assert.Equal(1, torus.Topology.Genus);
+        var twoBalls = Check(Merge(TriangleMeshes.Sphere(0.4, 3, -0.5), TriangleMeshes.Sphere(0.4, 3, 0.5)));
+        Assert.True(twoBalls.IsValidSolid);                                    // disjoint shells are fine
+        Assert.Equal(2, twoBalls.Topology.Components);
+    }
+
+    [Fact]
+    public void Mesh_check_finds_overlapping_shells_and_open_meshes()
+    {
+        // two overlapping balls in one mesh (not a boolean union): inside the overlap the nearest triangle may belong
+        // to either shell, and the sign jumps there without a surface
+        var overlap = Check(Merge(TriangleMeshes.Sphere(0.5, 3, -0.25), TriangleMeshes.Sphere(0.5, 3, 0.25)));
+        Assert.True(overlap.Topology.IsClosedManifold);                        // each shell is closed...
+        Assert.True(overlap.SignJumps > 0);                                    // ...but the solid is not valid
+        Assert.False(overlap.IsValidSolid);
+        Assert.NotEmpty(overlap.JumpExamples);
+        foreach (var (x, y, z) in overlap.JumpExamples)                       // inside the true union, not outside
+            Assert.True(Math.Min(Math.Sqrt((x + 0.25) * (x + 0.25) + y * y + z * z), Math.Sqrt((x - 0.25) * (x - 0.25) + y * y + z * z)) < 0.5);
+        // a ball inside a ball (an inner shell with the same orientation)
+        var nested = Check(Merge(TriangleMeshes.Sphere(0.8, 3), TriangleMeshes.Sphere(0.4, 3)));
+        Assert.True(nested.SignJumps > 0);
+        var mesh = TriangleMeshes.Sphere(0.7, 3);
+        var open = Check(new TriangleMesh(mesh.Vertices, mesh.Triangles[3..]));
+        Assert.False(open.Topology.IsClosedManifold);
+        Assert.False(open.IsValidSolid);
+    }
+
+    [Fact]
+    public void The_winding_number_is_one_inside_and_zero_outside()
+    {
+        var m = TriangleMeshes.Torus(0.6, 0.25, 48, 24);
+        var plain = new TriangleMeshDistance(m.Vertices, m.Triangles);
+        var wind = new TriangleMeshDistance(m.Vertices, m.Triangles, windingNumber: true);
+        Assert.True(wind.UsesWindingNumber);
+        Assert.False(plain.UsesWindingNumber);
+        Assert.Throws<InvalidOperationException>(() => plain.WindingNumber(0, 0, 0));
+        foreach (var (x, y, z) in Points(300, 1, 7))
+        {
+            double d = plain.Signed(x, y, z), w = wind.WindingNumber(x, y, z);
+            if (Math.Abs(d) > 0.01) Assert.True(Math.Abs(w - (d < 0 ? 1 : 0)) < 0.1, $"w {w} at distance {d}");
+            // a valid solid: the same signed distance and gradient as with the pseudonormal
+            Assert.Equal(d, wind.Signed(x, y, z));
+            plain.SignedGradient(x, y, z, out double ax, out double ay, out double az);
+            wind.SignedGradient(x, y, z, out double bx, out double by, out double bz);
+            Assert.Equal((ax, ay, az), (bx, by, bz));
+        }
+    }
+
+    [Fact]
+    public void The_winding_number_repairs_overlapping_and_nested_shells()
+    {
+        // two overlapping balls in one mesh: the inside of the union, its boundary only (the buried caps are skipped)
+        var two = Merge(TriangleMeshes.Sphere(0.5, 4, -0.25), TriangleMeshes.Sphere(0.5, 4, 0.25));
+        var plain = new TriangleMeshDistance(two.Vertices, two.Triangles);
+        var wind = new TriangleMeshDistance(two.Vertices, two.Triangles, windingNumber: true);
+        Assert.Equal(-0.25, plain.Signed(0, 0, 0), 0.01);                       // the nearest cap, buried
+        // the circle where the spheres meet; the triangles cut by the other sphere are kept whole, so their buried part
+        // reaches inwards by up to a triangle (about 0.04 here)
+        Assert.Equal(-Math.Sqrt(0.25 - 0.0625), wind.Signed(0, 0, 0), 0.04);
+        Assert.True(wind.Signed(0, 0, 0) < -0.35);
+        Assert.True(plain.Signed(-0.45, 0, 0) > 0);                              // inside the left ball, beside the right cap
+        Assert.True(wind.Signed(-0.45, 0, 0) < 0);
+        Assert.Equal(0, MeshCheck.CheckAsync(two, wind).GetAwaiter().GetResult().SignJumps);
+        Assert.True(MeshCheck.CheckAsync(two, plain).GetAwaiter().GetResult().SignJumps > 0);
+        // a ball inside a ball: the inner shell is buried
+        var nested = Merge(TriangleMeshes.Sphere(0.8, 3), TriangleMeshes.Sphere(0.4, 3));
+        var nw = new TriangleMeshDistance(nested.Vertices, nested.Triangles, windingNumber: true);
+        Assert.Equal(-0.8, nw.Signed(0, 0, 0), 0.02);
+        Assert.Equal(-0.2, nw.Signed(0.6, 0, 0), 0.02);
+        Assert.Equal(2, nw.WindingNumber(0, 0, 0), 0.1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Overlapping_shells_are_meshed_with_the_winding_number(bool quality)
+    {
+        var two = Merge(TriangleMeshes.Sphere(0.5, 4, -0.25), TriangleMeshes.Sphere(0.5, 4, 0.25));
+        var meshes = new Dictionary<string, TriangleMeshDistance> { ["two"] = new(two.Vertices, two.Triangles, windingNumber: true) };
+        var s = new MeshSettings { Constraints = "sdf(two) < 0", Meshes = meshes, QualityMesh = quality, DivisionsX = 20, DivisionsY = 20, DivisionsZ = 20 };
+        var m = await TetMesher.BuildAsync(s);
+        RevealTests.AssertValid(m);
+        var d = await MeshDiagnostics.CheckAsync(m);
+        Assert.True(d.IsClean, d.Boundary.ToString());
+        Assert.Equal(1, d.Boundary.Components);
+        Assert.Equal(0, d.Boundary.Genus);
+        double lens = Math.PI * (4 * 0.5 + 0.5) * 0.25 / 12, union = 2 * 4.0 / 3 * Math.PI * 0.125 - lens;
+        Assert.True(Math.Abs(MeshChecks.Volume(m) / union - 1) < 0.02, $"{MeshChecks.Volume(m)} vs {union}");
+    }
+
     [Fact]
     public void Stl_binary_and_ascii_round_trip()
     {

@@ -66,6 +66,18 @@ public class MeshTests
 
     [Theory]
     [MemberData(nameof(CasesAndModes))]
+    public async Task Diagnosis_finds_nothing_on_the_test_domains(string name, bool quality)
+    {
+        var c = Cases.Single(k => k.Name == name);
+        var m = await TetMesher.BuildAsync(Settings(c, quality), null, CancellationToken.None);
+        var d = await MeshDiagnostics.CheckAsync(m);
+        Assert.True(d.Boundary.IsClosedManifold, d.Boundary.ToString());
+        Assert.Equal(0, d.OutsideTetrahedra);
+        Assert.True(d.Volume > 0);
+    }
+
+    [Theory]
+    [MemberData(nameof(CasesAndModes))]
     public async Task Mesh_is_valid_accurate_and_good(string name, bool quality)
     {
         var c = Cases.Single(k => k.Name == name);

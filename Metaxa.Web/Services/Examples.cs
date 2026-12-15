@@ -3,9 +3,11 @@ namespace Metaxa.Web.Services;
 /// <summary>
 /// A domain example: its constraints, the divisions of the cube [-Half, Half]³; Reveal: it has features smaller than a
 /// cell, and picking it turns on "reveal small features"; Mesh: it uses sdf of that mesh, fitted to [-1, 1]³ (picking it
-/// turns on "scale to the cube").
+/// turns on "scale to the cube" and sets "inside by winding number" to Winding); Halvings: the smallest cell of reveal
+/// (h/2^Halvings), 0 = leave the choice alone; Curvature: turns on reveal's "also strongly curved surfaces"; Quality: turns on "quality mesh".
 /// </summary>
-public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null)
+public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null,
+    bool Winding = false, int Halvings = 0, bool Curvature = false, bool Quality = false)
 {
     /// <summary>Where the example menu shows it: general examples at the top level, the others in a submenu.</summary>
     public ExampleGroup Group => Mesh is not null ? ExampleGroup.Mesh
@@ -56,6 +58,7 @@ public static class Examples
         new("Bear in a hollow ball, cut open (mesh)", "(sdf(bear, x, y+0.2, z) < 0 or (x*x + y*y + z*z < 1.1 and x*x + y*y + z*z > 0.9 and y > -0.3))", 32, 1.1, Mesh: "bear"),
         new("Bunny and bear (mesh)", "sdf(bunny, x - 0.2, y, z) < 0.05 || sdf(bear) < 0", 28, 1.3, Mesh: "bunny"),
         new("Thick bunny shell (mesh)", "abs(sdf(bunny)) < 0.03 and z < 0.4", 32, 1.05, Mesh: "bunny"),
+        new("Michelin man, overlapping parts (mesh)", "sdf(michelinman) < -0.005", 30, 1.05, Reveal: true, Mesh: "michelinman", Winding: true, Halvings: 3, Curvature: true, Quality: true),
         new("Whole box", "", 8),
     ];
 

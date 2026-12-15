@@ -96,6 +96,20 @@ else
             }
         </table>
     </Section>
+
+    <Section Title="Mesh check" Open="false">
+        <p class="hint">Is the boundary a clean surface (pieces, genus, pinches), and does a tetrahedron lie clearly outside
+            the domain (spikes, bridges)? A separate step: it evaluates the inequalities at every tetrahedron.</p>
+        <button @onclick="CheckAsync" disabled="@(_checking is not null)">Check the mesh</button>
+        @if (_checking is not null)
+        {
+            <p class="hint" role="status">@_checking</p>
+        }
+        else if (_diagnosis is not null && ReferenceEquals(_diagnosed, Mesh))
+        {
+            <p class="hint @(_diagnosis.IsClean ? "" : "warn")">@DiagnosisText(_diagnosis, Mesh)</p>
+        }
+    </Section>
 }
 
 @code {
@@ -112,6 +126,63 @@ else
 
     [Parameter] public EventCallback OnWireframeChanged { get; set; }
     [Parameter] public EventCallback OnResetView { get; set; }
+
+    private MeshDiagnosis? _diagnosis;
+    private TetMesh? _diagnosed;     // the mesh the diagnosis belongs to (a new build or refinement hides it)
+    private string? _checking;
+
+    private async Task CheckAsync()
+    {
+        if (Mesh is not { } mesh) return;
+        try
+        {
+            int shown = -1;
+            _checking = "Checking… 0 %";
+            await Task.Delay(1);
+            _diagnosis = await MeshDiagnostics.CheckAsync(mesh, async p =>
+            {
+                int percent = (int)(p * 100);
+                if (percent / 5 == shown) return;
+                shown = percent / 5;
+                _checking = $"Checking… {percent} %";
+                StateHasChanged();
+                await Task.Delay(1);
+            });
+            _diagnosed = mesh;
+        }
+        finally
+        {
+            _checking = null;
+        }
+    }
+
+    private static string DiagnosisText(MeshDiagnosis d, TetMesh mesh)
+    {
+        var b = d.Boundary;
+        string R(double v) => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        string shape = $"Boundary: {b.Components} {(b.Components == 1 ? "piece" : "pieces")}"
+            + (b.IsClosedManifold ? $", genus {b.Genus}" : "");
+        if (d.IsClean)
+            return $"{shape}, a closed surface without pinches. No tetrahedron lies outside the domain.";
+        var problems = new List<string>();
+        static string N(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
+        if (b.OpenEdges > 0) problems.Add(N(b.OpenEdges, "open edge", "open edges"));
+        var pinches = new List<string>();
+        if (b.NonManifoldEdges > 0) pinches.Add(N(b.NonManifoldEdges, "edge in more than two boundary triangles", "edges in more than two boundary triangles"));
+        if (b.NonManifoldVertices > 0) pinches.Add(N(b.NonManifoldVertices, "vertex where parts touch", "vertices where parts touch"));
+        if (pinches.Count > 0) problems.Add("pinches: " + string.Join(", ", pinches));
+        if (d.OutsideTetrahedra > 0)
+        {
+            var (x, y, z) = d.Examples[0];
+            problems.Add($"{d.OutsideTetrahedra:N0} {(d.OutsideTetrahedra == 1 ? "tetrahedron lies" : "tetrahedra lie")} clearly outside the domain ({R(100 * d.OutsideVolume / d.Volume)} % of the volume; "
+                + $"spikes or bridges), the worst near ({R(x)}, {R(y)}, {R(z)})");
+        }
+        bool plainMeshes = mesh.Settings.Meshes?.Values.Any(m => !m.UsesWindingNumber) == true;
+        string hint = plainMeshes
+            ? " With triangle meshes, Check in the Domain panel's Meshes section tells whether a mesh is a valid solid: overlapping parts cause this (\"inside by winding number\" helps)."
+            : " Parts closer than a cell touch: more divisions, or reveal small features, usually help.";
+        return $"{shape}: {string.Join("; ", problems)}.{hint}";
+    }
 
     private Task Change(Action set)
     {

@@ -37,6 +37,9 @@
     <label class="check" title="Move and scale every mesh so that its bounding box is centred and its longest side spans [-1, 1] (proportions kept)">
         <input type="checkbox" checked="@Inputs.ScaleMeshes" disabled="@Building" @onchange="OnScaleChanged" /> scale to the cube [-1, 1]³
     </label>
+    <label class="check" title="Decide inside / outside by the winding number instead of the nearest triangle: right for meshes with overlapping or self-intersecting parts or inner shells (Check finds them). Slower, up to about 2×.">
+        <input type="checkbox" checked="@Inputs.WindingMeshes" disabled="@Building" @onchange="OnWindingChanged" /> inside by winding number (for overlapping parts)
+    </label>
     <label>
         Mesh
         <select value="@Inputs.MeshName" disabled="@Building" @onchange="OnMeshChanged">
@@ -55,17 +58,22 @@
             <button @onclick="RemoveMesh" disabled="@(Building || _loading)" title="Remove your mesh from the list">Remove</button>
         </div>
     }
-    <div class="row2">
+    <div class="row3">
+        <button @onclick="CheckMeshAsync" disabled="@(Building || _loading)" title="Is the mesh a valid solid? Its topology, and whether the inside / outside sign jumps (overlapping or self-intersecting parts): a lattice of about 100 000 points, a second or two">Check</button>
         <button @onclick="ShowMeshInfoAsync" disabled="@(Building || _loading)" title="Load the mesh and show its size">Info</button>
         <button @onclick="BoxFromMeshAsync" disabled="@(Building || _loading)" title="Set the box around the mesh (5 % margin), with cubic cells">Box from mesh</button>
     </div>
-    @if (_loading)
+    @if (_checking is not null)
+    {
+        <p class="hint" role="status">@_checking</p>
+    }
+    else if (_loading)
     {
         <p class="hint">Loading…</p>
     }
     else if (_meshInfo is not null)
     {
-        <p class="hint">@_meshInfo</p>
+        <p class="hint @(_meshInfo.Contains("not a valid solid") ? "warn" : "")">@_meshInfo</p>
     }
     <div class="drop @(_dragOver ? "over" : "") @(_fileStatus is null ? "" : "busy")" @ondragenter="() => _dragOver = true" @ondragleave="() => _dragOver = false" @ondrop="() => _dragOver = false">
         <InputFile @key="_fileKey" OnChange="OnFileChosen" accept=".stl" disabled="@(Building || _loading)" title="Choose an STL file, or drop one here" />
@@ -177,6 +185,12 @@
         _meshInfo = null;
     }
 
+    private void OnWindingChanged(ChangeEventArgs e)
+    {
+        Inputs.WindingMeshes = e.Value is true;
+        _meshInfo = null;
+    }
+
     private void OnMeshChanged(ChangeEventArgs e)
     {
         Inputs.MeshName = (string?)e.Value ?? Inputs.MeshName;
@@ -281,7 +295,7 @@
         try
         {
             await Task.Delay(1);   // let "Loading…" show: building the tree of a large mesh takes a moment
-            var mesh = await Meshes.GetAsync(Inputs.MeshName, Inputs.ScaleMeshes);
+            var mesh = await Meshes.GetAsync(Inputs.MeshName, Inputs.ScaleMeshes, Inputs.WindingMeshes);
             _meshInfo = $"{mesh.Entry.Name}{(mesh.Fitted ? " (scaled)" : "")}: {mesh.Info}";
             return mesh;
         }
@@ -297,6 +311,64 @@
     }
 
     private async Task ShowMeshInfoAsync() => await LoadAsync();
+
+    private string? _checking;      // progress of the Check button
+
+    /// <summary>
+    /// Checks the selected mesh (a separate step, not part of a build): closed and manifold, pieces and genus, and
+    /// sign jumps of the signed distance on a lattice, which show overlapping or self-intersecting parts.
+    /// </summary>
+    private async Task CheckMeshAsync()
+    {
+        if (await LoadAsync() is not LoadedMesh mesh) return;
+        if (mesh.Check is null)
+        {
+            _loading = true;
+            try
+            {
+                int shown = -1;
+                mesh.Check = await MeshCheck.CheckAsync(mesh.Mesh, mesh.Sdf, progress: async p =>
+                {
+                    int percent = (int)(p * 100);
+                    if (percent / 5 == shown) return;             // about 20 updates
+                    shown = percent / 5;
+                    _checking = $"Checking {mesh.Entry.Name}… {percent} %";
+                    StateHasChanged();
+                    await Task.Delay(1);
+                });
+            }
+            finally
+            {
+                _loading = false;
+                _checking = null;
+            }
+        }
+        _meshInfo = CheckText(mesh.Entry.Name, mesh.Check, mesh.Sdf.UsesWindingNumber);
+    }
+
+    private static string CheckText(string name, MeshCheckResult c, bool winding)
+    {
+        var t = c.Topology;
+        string R(double v) => v.ToString("0.##", CultureInfo.InvariantCulture);
+        string shape = $"{t.Components} {(t.Components == 1 ? "piece" : "pieces")}"
+            + (t.IsClosedManifold ? $", genus {t.Genus}" : "");
+        if (c.IsValidSolid)
+            return $"{name}: a valid solid ({shape}). The sign was sampled at {c.SignChanges:N0} crossings of the surface, with no jumps"
+                + (winding ? " (inside by winding number)." : ".");
+        var problems = new List<string>();
+        if (t.OpenEdges > 0) problems.Add($"{t.OpenEdges:N0} open edges (holes: inside / outside unreliable near them)");
+        if (t.NonManifoldEdges > 0) problems.Add($"{t.NonManifoldEdges:N0} edges in more than two triangles");
+        if (t.NonManifoldVertices > 0) problems.Add($"{t.NonManifoldVertices:N0} vertices where parts touch");
+        if (c.SignJumps > 0)
+        {
+            var (x, y, z) = c.JumpExamples[0];
+            problems.Add($"the inside / outside sign jumps without a surface at {c.SignJumps:N0} of {c.SignChanges:N0} sampled crossings, "
+                + $"e.g. near ({R(x)}, {R(y)}, {R(z)}): overlapping or self-intersecting parts, inner shells or flipped triangles. "
+                + (winding ? "Meshes get spikes and bridges there; repair the file (e.g. a boolean union of its parts)"
+                           : "Meshes get spikes and bridges there: turn on \"inside by winding number\" above and check again, or repair the file (e.g. a boolean union of its parts)"));
+        }
+        return $"{name}: not a valid solid ({shape}): {string.Join("; ", problems)}.";
+    }
 
     private async Task BoxFromMeshAsync()
     {

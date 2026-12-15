@@ -13,8 +13,11 @@ public sealed record MeshEntry(string Name, string File, string Description, Tri
 }
 
 /// <summary>A loaded mesh: its distance function and what the panel shows about it.</summary>
-public sealed record LoadedMesh(MeshEntry Entry, TriangleMeshDistance Sdf, bool Fitted)
+public sealed record LoadedMesh(MeshEntry Entry, TriangleMesh Mesh, TriangleMeshDistance Sdf, bool Fitted)
 {
+    /// <summary>The result of the Check button, kept with the mesh (the check is a separate step, never part of a build).</summary>
+    public MeshCheckResult? Check { get; set; }
+
     public string Info
     {
         get
@@ -44,12 +47,13 @@ public sealed class MeshLibrary(HttpClient http)
         new("penguin", "meshes/penguin.stl", "Penguin (11 MB)"),
         new("shrek", "meshes/shrek.stl", "Shrek head"),
         new("pear", "meshes/pear.stl", "Pear (7 MB)"),
+        new("michelinman", "meshes/michelinman.stl", "Michelin man (12 MB; overlapping parts: inside by winding number)"),
     ];
 
     /// <summary>Largest STL file the user may add (WebAssembly memory: the file, its parsed copy and the tree).</summary>
     public const long MaxUserFileBytes = 200L * 1024 * 1024;
 
-    private readonly Dictionary<(string, bool), LoadedMesh> _loaded = [];
+    private readonly Dictionary<(string Name, bool Fit, bool Winding), LoadedMesh> _loaded = [];
     private readonly List<MeshEntry> _user = [];
 
     /// <summary>The built-in meshes, then the user's.</summary>
@@ -98,7 +102,7 @@ public sealed class MeshLibrary(HttpClient http)
 
     private void Forget(string name)
     {
-        foreach (var key in _loaded.Keys.Where(k => string.Equals(k.Item1, name, StringComparison.OrdinalIgnoreCase)).ToList())
+        foreach (var key in _loaded.Keys.Where(k => string.Equals(k.Name, name, StringComparison.OrdinalIgnoreCase)).ToList())
             _loaded.Remove(key);
     }
 
@@ -132,11 +136,12 @@ public sealed class MeshLibrary(HttpClient http)
         : (bytes / 1024.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " kB";
 
     /// <summary>The mesh, fetched and prepared on first use. Throws <see cref="FormatException"/> for an unknown name.</summary>
-    public async Task<LoadedMesh> GetAsync(string name, bool fit, CancellationToken ct = default)
+    /// <param name="winding">Inside / outside by the winding number (<see cref="TriangleMeshDistance.UsesWindingNumber"/>).</param>
+    public async Task<LoadedMesh> GetAsync(string name, bool fit, bool winding = false, CancellationToken ct = default)
     {
         var entry = Find(name) ?? throw new FormatException(
             $"There is no mesh '{name}': available are {string.Join(", ", Entries.Select(m => m.Name))}.");
-        if (_loaded.TryGetValue((entry.Name, fit), out var known)) return known;
+        if (_loaded.TryGetValue((entry.Name, fit, winding), out var known)) return known;
         var mesh = entry.Data;
         if (mesh is null)
         {
@@ -152,13 +157,13 @@ public sealed class MeshLibrary(HttpClient http)
             mesh = Stl.Read(data);
         }
         if (fit) mesh = mesh.FitToCube();
-        var loaded = new LoadedMesh(entry, new TriangleMeshDistance(mesh.Vertices, mesh.Triangles), fit);
-        _loaded[(entry.Name, fit)] = loaded;
+        var loaded = new LoadedMesh(entry, mesh, new TriangleMeshDistance(mesh.Vertices, mesh.Triangles, winding), fit);
+        _loaded[(entry.Name, fit, winding)] = loaded;
         return loaded;
     }
 
     /// <summary>The meshes the constraints name in sdf(...), by name, for <see cref="Metaxa.Meshing.MeshSettings.Meshes"/>; null if none.</summary>
-    public async Task<IReadOnlyDictionary<string, TriangleMeshDistance>?> ForConstraintsAsync(string constraints, bool fit, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<string, TriangleMeshDistance>?> ForConstraintsAsync(string constraints, bool fit, bool winding, CancellationToken ct = default)
     {
         Dictionary<string, TriangleMeshDistance>? result = null;
         foreach (Match m in SdfCall.Matches(constraints ?? ""))
@@ -166,7 +171,7 @@ public sealed class MeshLibrary(HttpClient http)
             string name = m.Groups[1].Value;
             if (result?.ContainsKey(name) == true) continue;
             result ??= new(StringComparer.OrdinalIgnoreCase);
-            result[name] = (await GetAsync(name, fit, ct)).Sdf;
+            result[name] = (await GetAsync(name, fit, winding, ct)).Sdf;
         }
         return result;
     }

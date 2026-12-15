@@ -206,7 +206,7 @@
         {
             // the meshes named in sdf(...), fetched on first use
             await progress("Loading meshes", 0);
-            settings = settings with { Meshes = await Meshes.ForConstraintsAsync(settings.Constraints, _domain.ScaleMeshes, ct) };
+            settings = settings with { Meshes = await Meshes.ForConstraintsAsync(settings.Constraints, _domain.ScaleMeshes, _domain.WindingMeshes, ct) };
             var mesh = await TetMesher.BuildAsync(settings, progress, ct);
             _unrefined = null;
             _deviation = null;

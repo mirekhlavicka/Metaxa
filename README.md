@@ -23,7 +23,10 @@ dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish    # AOT, need
 dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 20 s
 ```
 
-Debug runs interpreted and meshing is many times slower; use the published (Release, AOT) app for big meshes.
+The dev server (F5, Ctrl+F5, `dotnet run`) always runs interpreted, even in Release, and meshing is many times
+slower; AOT happens only on publish. `run-aot.cmd` publishes with AOT (about 2 minutes) and serves the result on
+http://localhost:5180 (Python's `http.server`); `run-aot.cmd serve` serves the last publish again. Use it for big
+meshes and timings; publish again after a code change.
 
 * GitHub Pages: `.github/workflows/deploy.yml` publishes on every push to `master` / `main`
   (Settings → Pages → Source: GitHub Actions) to https://mirekhlavicka.github.io/Metaxa/.
@@ -41,9 +44,14 @@ The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, 
     and triangle meshes (sdf).
     Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
   * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
-    pear. "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
+    pear, michelinman (the last has overlapping parts: its example turns on "inside by winding number"). "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
     longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
-    cube. "Info" shows a mesh's size and box, "Box from mesh" sets the box around it.
+    cube. "Info" shows a mesh's size and box, "Box from mesh" sets the box around it. "Check" tells whether the
+    mesh is a valid solid: closed, its pieces and genus, and whether the inside / outside sign jumps somewhere
+    (overlapping or self-intersecting parts, inner shells, flipped triangles), which gives spikes and bridges in the
+    tetrahedral mesh. It takes a second or two and is not part of the build. "Inside by winding number" (off by
+    default) decides inside / outside of the meshes by the generalized winding number instead of the nearest triangle:
+    right for such meshes (overlapping parts count as one solid, inner shells are ignored), up to about 2× slower.
     Your own STL file (binary or ASCII) can be dropped onto the Meshes section or chosen with a click: it is read in
     the browser only (nothing is uploaded), gets a name from its file name (renamable) and stays in the list until the
     page is reloaded.
@@ -58,7 +66,8 @@ The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, 
 * **View** - clip plane along x, y or z (by tetrahedron centroid, so the inside of the mesh is visible), colours by
   surface (with legend) or by quality, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
   curves and corners, min / mean quality, dihedral angles, boundary triangle angles, counts of the individual
-  operations, time. Mouse: rotate, zoom, pan.
+  operations, time. "Mesh check" (a separate step) reports the boundary's pieces, genus and pinches and the
+  tetrahedra lying clearly outside the domain (spikes and bridges). Mouse: rotate, zoom, pan.
 
 ## Domain expressions
 
@@ -130,6 +139,7 @@ var settings = new MeshSettings
     Constraints = "sdf(bunny) < 0 and z > -0.5",
     Meshes = new Dictionary<string, TriangleMeshDistance> { ["bunny"] = new(bunny.Vertices, bunny.Triangles) },
 };
+var check = await MeshCheck.CheckAsync(bunny, settings.Meshes["bunny"]);   // optional: IsValidSolid, Topology, SignJumps
 ```
 
 ## Algorithm
@@ -182,7 +192,10 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
 * An edge whose function changes sign twice along it is not detected (use more divisions).
 * Faces at the border of an undefined (NaN) region have no surface and their vertices are not moved.
 * Triangle meshes for `sdf` must be closed and consistently oriented; for an open mesh the inside / outside sign is
-  unreliable near the holes (the Info shows it). Creases of a triangle mesh are not sharp features of the tetrahedral
+  unreliable near the holes (the Info shows it). Overlapping or self-intersecting parts make the sign jump inside the
+  model: the mesh then gets spikes and bridges there (Check finds it; turn on "inside by winding number" or repair the
+  file with a boolean union of its parts). Parts of a model that touch or overlap (fingers) leave a slit narrowing to zero, which no cell size resolves:
+  `sdf(m) < 0.01` fuses slits narrower than 0.02, `sdf(m) < -0.005` separates barely touching parts. Creases of a triangle mesh are not sharp features of the tetrahedral
   mesh (only curves between different inequalities are); they are resolved at the cell size.
 
 ## Third-party code

@@ -29,6 +29,12 @@ public sealed class DomainInputs
     /// <summary>Meshes for sdf(name) are moved and scaled to the cube [-1, 1]³ (their proportions kept).</summary>
     public bool ScaleMeshes { get; set; } = true;
 
+    /// <summary>
+    /// Inside / outside of the meshes by the winding number (robust for overlapping or self-intersecting parts and
+    /// inner shells; slower). Off by default.
+    /// </summary>
+    public bool WindingMeshes { get; set; }
+
     /// <summary>The mesh chosen in the Meshes section (for its information and "Box from mesh").</summary>
     public string MeshName { get; set; } = MeshLibrary.All[0].Name;
 
@@ -40,7 +46,10 @@ public sealed class DomainInputs
         ExampleName = ex.Name;
         Constraints = ex.Constraints;
         if (ex.Reveal) RevealSmallFeatures = true;      // the example needs it; other examples leave the choice alone
-        if (ex.Mesh is { } mesh) { ScaleMeshes = true; MeshName = mesh; }   // written for the fitted mesh
+        if (ex.Halvings > 0) RevealHalvings = ex.Halvings;
+        if (ex.Curvature) RevealCurvature = true;
+        if (ex.Quality) QualityMesh = true;
+        if (ex.Mesh is { } mesh) { ScaleMeshes = true; MeshName = mesh; WindingMeshes = ex.Winding; }   // written for the fitted mesh
         for (int a = 0; a < 3; a++)
         {
             Min[a] = -ex.Half;

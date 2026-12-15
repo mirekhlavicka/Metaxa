@@ -361,3 +361,51 @@ everything after parsing are unchanged; only the grammar paragraph needs updatin
   - two domains give bit-identical meshes with and without `not`
     (`not x*x+y*y+z*z < 0.49` against `x*x+y*y+z*z > 0.49`, and a cube with `!(bore or z < -0.3)`).
 
+## 6. Invalid solids and the mesh check (2026-12-15, not in the paper)
+
+- Defect: spikes and bridges in meshes of some STL models (the user's Michelin man hand, 30 divisions, quality mode,
+  reveal h/8 with the curvature criterion). Cause: the STL is closed (every edge in 2 triangles) but has overlapping or
+  self-intersecting parts; the sign of the nearest triangle's angle-weighted pseudonormal then jumps inside the model,
+  e.g. −0.031 → +0.031 within one tetrahedron of edge 0.03 with no zero. The cut takes the jump for a surface and
+  reveal's curvature criterion refines down to it: 435 tetrahedra with the centroid outside by more than a quarter of
+  their longest edge, 403 of them with a vertex clearly inside; boundary 2 pieces, χ = −15, 32 non-manifold edges.
+  Without reveal: right topology, 2 non-manifold edges.
+- Certificate: the signed distance g is 1-Lipschitz and zero where it changes sign, so an edge ab with g(a) g(b) < 0
+  has |g(a)| + |g(b)| ≤ |ab|; more is a sign jump. `MeshCheck.CheckAsync`: lattice of cubic cells over the bounding
+  box + 5 %, sized to about 100 000 points (h = cbrt(box volume / points)), each crossing edge bisected up to 8 times
+  keeping the sign change (a jump at distance d from the surface keeps the sum near 2d while the part halves, so
+  jumps down to d ≈ h/512 are found). Results: bear 59 jumps of 6 248 crossings, Michelin man 12 of 6 996; bunny,
+  polarbear, teddy, cat, penguin, shrek, pear 0. With 48 cells along the longest side and no bisection the Michelin man
+  showed none (tall thin box, small overlaps in the hands). Native 0.25–1.8 s.
+- Topology of a triangle surface (`SurfaceTopology`): V − E + F, pieces by union-find, genus (2·pieces − χ)/2 when
+  closed and manifold, non-manifold vertices from the link of each vertex (union-find of its triangles over shared
+  edges). All 9 sample STLs are one piece of genus 0.
+- Narrow gaps (tried and removed): two sheets closer than a cell are joined when a lattice vertex between them is
+  snapped onto one; a lattice edge with two roots (in-out-in) is not seen. Sphere tracing of same-sign edges plus
+  refining "squeezed" vertices fixed gaps down to about a quarter of a cell but not below the smallest refined cell,
+  at 2–10× the cost; not kept. Literature to check: Hart 1996 (sphere tracing), Stander & Hart 1997, Plantinga &
+  Vegter 2004, Snyder 1992, Duff 1992, Keeter 2020 (interval arithmetic), Jacobson et al. 2013 and Barill et al. 2018
+  (winding numbers).
+- Mesh diagnosis (`MeshDiagnostics.CheckAsync`, separate step): boundary topology plus tetrahedra whose centroid is
+  outside the domain by more than 0.25 × the longest edge. Distance to the domain: CSG composition of leaf estimates
+  g/|∇g| (and = max, or = min; the leaf's direction flips the sign). Clean on all 25 test domains in both modes (no
+  centroid outside at all); Michelin man with reveal h/8 + curvature: 430 tetrahedra, worst 11.5 × the edge.
+- Winding-number sign (option per `TriangleMeshDistance`, UI checkbox): inside where w > 1/2. Fast evaluation on the
+  distance tree: dipole term A·(c − p)/|c − p|³ for children farther than 2 sphere radii, exact solid angles below
+  (error 0.05–0.09 against the exact sum). Key observation that makes it nearly free: w is constant in the empty ball
+  B(p, d), so w(p) is the value beside the nearest point on p's side of the nearest triangle; that per-triangle value
+  (outer side; inner side + 1) is measured once with 7 samples, triangles crossed by another sheet fall back to exact
+  evaluation, and an edge/vertex nearest point uses its pseudonormal only if its vertex stars are clean (well-shaped
+  triangles, equal values). Buried triangles (outer value not 0) are skipped by the distance search, so g is the
+  distance to the solid's boundary. Bear 59 jumps → 0, Michelin man 12 → 0; meshes clean except tiny cavities below
+  the smallest cell; builds about 2× without reveal. Literature to verify: Jacobson, Kavan, Sorkine-Hornung 2013
+  (generalized winding numbers); Barill, Dickson, Schmidt, Levin, Jacobson 2018 (fast winding numbers); Van Oosterom &
+  Strackee 1983 (solid angle of a triangle).
+- Tried and removed: closing enclosed cavities below 2 smallest cells (little gain: Michelin man pinched edges
+  32 → 26) and repairing pinches by filling or opening tetrahedra (exposed faces with vertices inside the material,
+  not projectable). Touching parts (slits narrowing to zero) are left to the formula: sdf(m) < −0.005 separates
+  them, sdf(m) < 0.01 fuses them.
+- UI example "Michelin man, overlapping parts" (michelinman.stl, 12 MB): sdf(michelinman) < −0.005, 30 divisions,
+  box ±1.05, quality mesh, reveal h/8 + curvature, winding number: one piece, genus 0, clean diagnosis (AOT 14.5 s in
+  fast mode). Without the winding number the same formula is genus 0 too, but 456 tetrahedra lie outside the model
+  (most inside the body); the bear needs the winding number at any offset (33–163 tetrahedra outside without it).

@@ -43,6 +43,11 @@ public sealed class TriangleMeshDistance
     private readonly int _nodeCount;
     private int _lastTri = -1;                    // the nearest triangle of the last query
     private readonly double _tiny;                // below this distance the direction p − q is rounding noise
+    private readonly double[]? _areaNormal;       // winding number: per node the sum of its triangles' area vectors (3)
+    private readonly sbyte[]? _windOut;           // per triangle: the winding number on its outer side, once known (see Outside)
+    private const sbyte WindUnknown = sbyte.MinValue, WindExact = sbyte.MaxValue;
+    private readonly sbyte[]? _vertexClean;       // per vertex: 0 unknown, 1 its star is clean (the side test holds), -1 not
+    private int[]? _starStart, _star;             // the triangles around each vertex (built on first use)
 
     /// <summary>All edges are shared by exactly two triangles (closed); the sign is meaningless otherwise.</summary>
     public bool IsClosed { get; }
@@ -52,13 +57,25 @@ public sealed class TriangleMeshDistance
     /// <summary>Number of distance queries so far (for statistics).</summary>
     public long Queries { get; private set; }
 
+    /// <summary>
+    /// The sign comes from the generalized winding number (inside where it exceeds 1/2) instead of the nearest
+    /// triangle's pseudonormal: robust for overlapping or self-intersecting parts, inner shells and small holes, where
+    /// the pseudonormal sign jumps inside the model. The distance is the same (to all triangles, buried ones too, so a
+    /// lower bound of the distance to the solid's boundary: g stays 1-Lipschitz). Each query costs a second traversal.
+    /// </summary>
+    public bool UsesWindingNumber => _areaNormal is not null;
+
+    /// <summary>Winding-number evaluations so far (for statistics).</summary>
+    public long WindingQueries { get; private set; }
+
     /// <summary>Bounding box of the vertices.</summary>
     public (double X, double Y, double Z) Min { get; }
     public (double X, double Y, double Z) Max { get; }
 
     /// <param name="vertices">xyz per vertex.</param>
     /// <param name="triangles">3 vertex indices per triangle, counter-clockwise seen from outside.</param>
-    public TriangleMeshDistance(double[] vertices, int[] triangles)
+    /// <param name="windingNumber">Take the sign from the winding number (see <see cref="UsesWindingNumber"/>).</param>
+    public TriangleMeshDistance(double[] vertices, int[] triangles, bool windingNumber = false)
     {
         int nt = triangles.Length / 3, nv = vertices.Length / 3;
         if (nt == 0) throw new ArgumentException("The mesh has no triangles.");
@@ -139,6 +156,225 @@ public sealed class TriangleMeshDistance
         bool closed = true;
         foreach (var e in edgeSum.Values) if (e.Count != 2) { closed = false; break; }
         IsClosed = closed;
+
+        if (windingNumber)
+        {
+            _windOut = new sbyte[nt];
+            Array.Fill(_windOut, WindUnknown);
+            _vertexClean = new sbyte[nv];
+            // children have larger ids than their parent (pre-order), so one pass from the end sums the subtrees
+            _areaNormal = new double[_nodeCount * 3];
+            for (int node = _nodeCount - 1; node >= 0; node--)
+            {
+                int o = node * 3;
+                if (_left[node] == -1)
+                {
+                    int t = _right[node] * 9;
+                    double ux = _tri[t + 3] - _tri[t], uy = _tri[t + 4] - _tri[t + 1], uz = _tri[t + 5] - _tri[t + 2];
+                    double vx = _tri[t + 6] - _tri[t], vy = _tri[t + 7] - _tri[t + 1], vz = _tri[t + 8] - _tri[t + 2];
+                    _areaNormal[o] = 0.5 * (uy * vz - uz * vy);
+                    _areaNormal[o + 1] = 0.5 * (uz * vx - ux * vz);
+                    _areaNormal[o + 2] = 0.5 * (ux * vy - uy * vx);
+                }
+                else
+                {
+                    int l = _left[node] * 3, r = _right[node] * 3;
+                    _areaNormal[o] = _areaNormal[l] + _areaNormal[r];
+                    _areaNormal[o + 1] = _areaNormal[l + 1] + _areaNormal[r + 1];
+                    _areaNormal[o + 2] = _areaNormal[l + 2] + _areaNormal[r + 2];
+                }
+            }
+        }
+    }
+
+    /// <summary>A cluster farther than this many radii counts by its dipole term (Barill et al. 2018 use 2).</summary>
+    private const double WindingFar = 2;
+
+    /// <summary>
+    /// The generalized winding number at p (Jacobson et al. 2013): the solid angle of the mesh seen from p over 4π,
+    /// 1 inside a closed outward-oriented mesh, 0 outside, 2 inside two overlapping shells, near 1/2 at a hole. Fast
+    /// evaluation as Barill et al. 2018, with the distance tree: a subtree whose bounding sphere is farther than
+    /// <see cref="WindingFar"/> radii adds its dipole term A·(c − p) / |c − p|³ (A = sum of its triangles' area vectors,
+    /// c = the sphere centre); nearer ones are opened, down to the exact solid angle of each triangle (Van Oosterom and
+    /// Strackee). Only with the winding-number option.
+    /// </summary>
+    public double WindingNumber(double x, double y, double z)
+    {
+        var area = _areaNormal ?? throw new InvalidOperationException("The mesh was built without the winding-number option.");
+        WindingQueries++;
+        Span<int> stack = stackalloc int[128];
+        int top = 0;
+        stack[top++] = 0;
+        double sum = 0;
+        var sphere = _sphere;
+        while (top > 0)
+        {
+            int node = stack[--top];
+            if (_left[node] == -1)
+            {
+                sum += SolidAngle(_right[node] * 9, x, y, z);
+                continue;
+            }
+            for (int side = 0; side < 2; side++)
+            {
+                int child = side == 0 ? _left[node] : _right[node];
+                int s = node * 8 + side * 4;
+                double dx = sphere[s] - x, dy = sphere[s + 1] - y, dz = sphere[s + 2] - z;
+                double d2 = dx * dx + dy * dy + dz * dz, r = sphere[s + 3] * WindingFar;
+                if (d2 > r * r)
+                {
+                    int a = child * 3;
+                    sum += (area[a] * dx + area[a + 1] * dy + area[a + 2] * dz) / (d2 * Math.Sqrt(d2));
+                }
+                else
+                {
+                    if (top >= stack.Length) throw new InvalidOperationException("Tree too deep.");
+                    stack[top++] = child;
+                }
+            }
+        }
+        return sum / (4 * Math.PI);
+    }
+
+    /// <summary>The signed solid angle of triangle t (coordinates at offset o) seen from p: positive from the inner side.</summary>
+    private double SolidAngle(int o, double x, double y, double z)
+    {
+        var tri = _tri;
+        double ax = tri[o] - x, ay = tri[o + 1] - y, az = tri[o + 2] - z;
+        double bx = tri[o + 3] - x, by = tri[o + 4] - y, bz = tri[o + 5] - z;
+        double cx = tri[o + 6] - x, cy = tri[o + 7] - y, cz = tri[o + 8] - z;
+        double la = Math.Sqrt(ax * ax + ay * ay + az * az), lb = Math.Sqrt(bx * bx + by * by + bz * bz), lc = Math.Sqrt(cx * cx + cy * cy + cz * cz);
+        double det = ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+        double den = la * lb * lc + (ax * bx + ay * by + az * bz) * lc + (ax * cx + ay * cy + az * cz) * lb + (bx * cx + by * cy + bz * cz) * la;
+        return 2 * Math.Atan2(det, den);
+    }
+
+    /// <summary>
+    /// Is p outside? Without the option: on the outer side of the nearest feature's pseudonormal. With it: the winding
+    /// number below 1/2, mostly without computing it. No triangle meets the open ball B(p, d), so w is the same in it
+    /// and equals w just beside the nearest point q, on p's side of the nearest triangle t: the value on t's outer
+    /// side, or that + 1 on its inner side (crossing a sheet inwards adds 1). That value is the same all over t
+    /// unless another sheet cuts through t; it is measured once per triangle, just off the centre and near the corners
+    /// and edge midpoints, and kept if all seven agree on an integer. Otherwise (a sheet crosses t) w is computed for
+    /// every query near t. Sampled near the surface, where nearly all queries of the mesher are, this saves almost
+    /// every evaluation.
+    /// </summary>
+    private bool Outside(double x, double y, double z, double qx, double qy, double qz, double nx, double ny, double nz, int tri, int entity)
+    {
+        bool side = (x - qx) * nx + (y - qy) * ny + (z - qz) * nz >= 0;
+        if (_windOut is not { } cache) return side;
+        sbyte w = cache[tri];
+        if (w == WindUnknown) cache[tri] = w = MeasureOuterWinding(tri);
+        if (w == WindExact || entity == 6 && !WellShaped(tri)) return WindingNumber(x, y, z) < 0.5;
+        // q on an edge or a vertex: the side comes from that feature's pseudonormal, which holds only for a clean star
+        // (it failed at a vertex of a nearly degenerate triangle of the Michelin man): its corners' stars must be clean
+        if (entity != 6)
+        {
+            int t3 = tri * 3;
+            bool clean = entity switch
+            {
+                0 or 1 or 2 => VertexClean(_triangles[t3 + entity], w),
+                3 => VertexClean(_triangles[t3], w) && VertexClean(_triangles[t3 + 1], w),
+                4 => VertexClean(_triangles[t3 + 1], w) && VertexClean(_triangles[t3 + 2], w),
+                _ => VertexClean(_triangles[t3], w) && VertexClean(_triangles[t3 + 2], w),
+            };
+            if (!clean) return WindingNumber(x, y, z) < 0.5;
+        }
+        return (side ? w : w + 1) < 0.5;
+    }
+
+    /// <summary>
+    /// With the winding-number option: is triangle t buried, not part of the solid's boundary? The boundary separates
+    /// w &lt; 1/2 from w &gt; 1/2: outer side 0, inner side 1. Any other value (an inner shell, the part of an
+    /// overlapping shell inside another) is skipped by the distance search, so g is the distance to the boundary
+    /// and has no false zeros inside the solid (projection and snapping stayed on such sheets). A triangle crossed by
+    /// another sheet (no single value) is kept. Classified on first need and kept.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool Buried(int t)
+    {
+        if (_windOut is not { } cache || _allBuried) return false;
+        sbyte w = cache[t];
+        if (w == WindUnknown) cache[t] = w = MeasureOuterWinding(t);
+        return w != 0 && w != WindExact;
+    }
+
+    /// <summary>
+    /// Is the star of vertex v clean: all its triangles well shaped (the smallest angle's sine above 1e-4, so their
+    /// normals and angles mean something) and with the same winding number <paramref name="w"/> on their outer side?
+    /// Then the pseudonormal side test at v and its edges is right (Bærentzen and Aanæs). Kept per vertex.
+    /// </summary>
+    private bool VertexClean(int v, sbyte w)
+    {
+        var flags = _vertexClean!;
+        if (flags[v] == 0)
+        {
+            if (_starStart is null) BuildStars();
+            bool ok = true;
+            for (int i = _starStart![v]; i < _starStart[v + 1] && ok; i++)
+            {
+                int t = _star![i];
+                if (_windOut![t] == WindUnknown) _windOut[t] = MeasureOuterWinding(t);
+                ok = _windOut[t] == w && WellShaped(t);
+            }
+            flags[v] = ok ? (sbyte)1 : (sbyte)-1;
+        }
+        return flags[v] == 1;
+    }
+
+    private bool WellShaped(int t)
+    {
+        int o = t * 9;
+        double ux = _tri[o + 3] - _tri[o], uy = _tri[o + 4] - _tri[o + 1], uz = _tri[o + 5] - _tri[o + 2];
+        double vx = _tri[o + 6] - _tri[o], vy = _tri[o + 7] - _tri[o + 1], vz = _tri[o + 8] - _tri[o + 2];
+        double wx = vx - ux, wy = vy - uy, wz = vz - uz;
+        double cx = uy * vz - uz * vy, cy = uz * vx - ux * vz, cz = ux * vy - uy * vx;
+        double area2 = Math.Sqrt(cx * cx + cy * cy + cz * cz);                  // |u × v| = 2 area
+        double l2 = Math.Max(ux * ux + uy * uy + uz * uz, Math.Max(vx * vx + vy * vy + vz * vz, wx * wx + wy * wy + wz * wz));
+        return area2 > 1e-4 * l2;           // 2 area / longest² bounds the sine of the smallest angle from below
+    }
+
+    private void BuildStars()
+    {
+        int nv = VertexCount, nt = _triangles.Length / 3;
+        var start = new int[nv + 1];
+        foreach (int v in _triangles) start[v + 1]++;
+        for (int v = 0; v < nv; v++) start[v + 1] += start[v];
+        var fill = (int[])start.Clone();
+        var star = new int[_triangles.Length];
+        for (int t = 0; t < nt; t++)
+            for (int c = 0; c < 3; c++) star[fill[_triangles[t * 3 + c]]++] = t;
+        _starStart = start;
+        _star = star;
+    }
+
+    private sbyte MeasureOuterWinding(int tri)
+    {
+        int o = tri * 9;
+        double nx = _faceNormal[tri * 3], ny = _faceNormal[tri * 3 + 1], nz = _faceNormal[tri * 3 + 2];
+        double eps = 1e3 * _tiny;                                   // 1e-6 of the mesh size off the triangle
+        double cx = (_tri[o] + _tri[o + 3] + _tri[o + 6]) / 3, cy = (_tri[o + 1] + _tri[o + 4] + _tri[o + 7]) / 3, cz = (_tri[o + 2] + _tri[o + 5] + _tri[o + 8]) / 3;
+        int value = int.MinValue;
+        for (int k = 0; k < 7; k++)
+        {
+            // the centre, 0.97 of the way to each corner and to each edge midpoint: a sheet crossing the triangle
+            // separates its corners or cuts an edge, so some sample sees the other value
+            double tx, ty, tz;
+            if (k == 0) (tx, ty, tz) = (cx, cy, cz);
+            else if (k <= 3) (tx, ty, tz) = (_tri[o + 3 * (k - 1)], _tri[o + 3 * (k - 1) + 1], _tri[o + 3 * (k - 1) + 2]);
+            else
+            {
+                int i = o + 3 * (k - 4), j = o + 3 * ((k - 3) % 3);
+                (tx, ty, tz) = ((_tri[i] + _tri[j]) / 2, (_tri[i + 1] + _tri[j + 1]) / 2, (_tri[i + 2] + _tri[j + 2]) / 2);
+            }
+            double px = cx + 0.97 * (tx - cx), py = cy + 0.97 * (ty - cy), pz = cz + 0.97 * (tz - cz);
+            double w = WindingNumber(px + eps * nx, py + eps * ny, pz + eps * nz);
+            double r = Math.Round(w);
+            if (!(Math.Abs(w - r) < 0.2) || Math.Abs(r) > 100) return WindExact;
+            if (value == int.MinValue) value = (int)r;
+            else if (value != (int)r) return WindExact;
+        }
+        return (sbyte)value;
     }
 
     /// <summary>The signed distance (negative inside).</summary>
@@ -149,7 +385,7 @@ public sealed class TriangleMeshDistance
     {
         double d = Nearest(x, y, z, out int tri, out int entity, out qx, out qy, out qz);
         var (nx, ny, nz) = Pseudonormal(tri, entity);
-        return (x - qx) * nx + (y - qy) * ny + (z - qz) * nz >= 0 ? d : -d;
+        return Outside(x, y, z, qx, qy, qz, nx, ny, nz, tri, entity) ? d : -d;
     }
 
     /// <summary>
@@ -163,8 +399,14 @@ public sealed class TriangleMeshDistance
         double d = Nearest(x, y, z, out int tri, out int entity, out double qx, out double qy, out double qz);
         var (nx, ny, nz) = Pseudonormal(tri, entity);
         double ux = x - qx, uy = y - qy, uz = z - qz;
-        bool outside = ux * nx + uy * ny + uz * nz >= 0;
-        if (entity == 6 || d <= _tiny) { gx = nx; gy = ny; gz = nz; }
+        bool side = ux * nx + uy * ny + uz * nz >= 0;      // on the pseudonormal's side: (p − q) / d = +n there
+        bool outside = Outside(x, y, z, qx, qy, qz, nx, ny, nz, tri, entity);
+        if (entity == 6 || d <= _tiny)
+        {
+            // the unsigned gradient is ±n; the signed one points outwards (by the sign in use)
+            double f = side == outside ? 1 : -1;
+            gx = f * nx; gy = f * ny; gz = f * nz;
+        }
         else
         {
             double inv = 1 / d;
@@ -217,7 +459,7 @@ public sealed class TriangleMeshDistance
         bestTri = -1; bestEntity = 6; qx = qy = qz = double.NaN;
         // start from the triangle nearest to the previous point: queries come in nearby sequences (grid order, one
         // vertex during smoothing), so this bounds the search tightly from the start; the result is the same
-        if (_lastTri >= 0)
+        if (_lastTri >= 0 && !Buried(_lastTri))
         {
             double d2 = PointTriangle(_tri, _lastTri * 9, x, y, z, out int entity, out double px, out double py, out double pz);
             best = Math.Sqrt(d2);
@@ -235,7 +477,7 @@ public sealed class TriangleMeshDistance
                 int t = _right[node];
                 if (t == bestTri) continue;
                 double d2 = PointTriangle(_tri, t * 9, x, y, z, out int entity, out double px, out double py, out double pz);
-                if (d2 < best * best)
+                if (d2 < best * best && !Buried(t))
                 {
                     best = Math.Sqrt(d2);
                     bestTri = t; bestEntity = entity; qx = px; qy = py; qz = pz;
@@ -260,9 +502,18 @@ public sealed class TriangleMeshDistance
                 if (dr < best) { stack[top] = _right[node]; bound[top] = dr; top++; }
             }
         }
+        if (bestTri < 0 && _windOut is not null && !_allBuried)
+        {
+            // every triangle is buried (no boundary at all, e.g. an inverted mesh): measure to all of them
+            _allBuried = true;
+            try { return Nearest(x, y, z, out bestTri, out bestEntity, out qx, out qy, out qz); }
+            finally { _allBuried = false; }
+        }
         _lastTri = bestTri;
         return best;
     }
+
+    private bool _allBuried;
 
     /// <summary>Squared distance from p to triangle t (coordinates at <paramref name="o"/>), the nearest entity and point (Ericson, as the original).</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

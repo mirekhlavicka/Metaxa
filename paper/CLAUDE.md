@@ -85,6 +85,10 @@ LaTeX source of a scientific article describing it.
   Hart1996, TriangleMeshDistance) are marked `% UNVERIFIED` like the 28 older ones.
 - Code ahead of the paper: `not` / `!` in the domain grammar (2026-12-14); `domain.tex` still says "there is no
   negation". Facts in `notes/implementation-since-draft.md`, section 5.
+- Code ahead of the paper (2026-12-15): invalid STL solids (overlapping parts): the sign-jump certificate
+  (`MeshCheck`), surface topology, the mesh diagnosis, and the winding-number sign option (Jacobson 2013, Barill 2018:
+  `UNVERIFIED`, not in `references.bib` yet). Facts in `notes/implementation-since-draft.md`, section 6 (including what
+  was tried and removed). Possibly a short subsection in `sec:sdf` and a sentence in the limits.
 - FEM (next code step): the conclusion announces adaptation to initial/boundary data and error indicators with
   new boundary vertices projected onto the exact leaves (not implemented yet); update when it exists.
 
