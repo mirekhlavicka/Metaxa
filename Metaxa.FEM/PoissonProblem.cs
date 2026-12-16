@@ -47,6 +47,9 @@ public sealed record PoissonProblem
 /// <summary>Linear solver settings.</summary>
 public sealed record SolverSettings
 {
+    /// <summary>The finite elements: linear, or quadratic with straight or curved (isoparametric) boundary edges.</summary>
+    public Elements Elements { get; init; } = Elements.P1;
+
     public Preconditioner Preconditioner { get; init; } = Preconditioner.IncompleteCholesky;
 
     /// <summary>Stop when ‖r‖ ≤ tolerance · ‖b‖.</summary>
@@ -63,10 +66,36 @@ public sealed record SolverSettings
 
 public enum Preconditioner { None, Jacobi, IncompleteCholesky }
 
+/// <summary>
+/// P1: linear, nodes at the vertices. P2Straight: quadratic, nodes also at the edge midpoints on the straight edges (the
+/// boundary stays the polyhedron of the mesh). P2Curved: as P2Straight, but the midpoint of an edge on the boundary lies on
+/// the exact surface (or curve between two surfaces), and tetrahedra with such an edge are mapped isoparametrically.
+/// </summary>
+public enum Elements { P1, P2Straight, P2Curved }
+
 /// <summary>The result: u at every vertex of the mesh, and numbers of the run.</summary>
 public sealed record PoissonSolution
 {
+    /// <summary>u at the vertices.</summary>
     public required double[] U { get; init; }
+
+    public Elements Elements { get; init; }
+
+    /// <summary>P2: the mesh edges (2 vertex ids each), their midpoint nodes (positions, curved on the boundary) and u there.</summary>
+    public int[] Edges { get; init; } = [];
+    public double[] EdgeX { get; init; } = [];
+    public double[] EdgeY { get; init; } = [];
+    public double[] EdgeZ { get; init; } = [];
+    public double[] EdgeU { get; init; } = [];
+
+    /// <summary>P2: the 6 edge ids of each tetrahedron, in the order of <see cref="P2Element.TetEdges"/>.</summary>
+    public int[] TetEdges { get; init; } = [];
+
+    /// <summary>P2Curved: boundary edges whose midpoint was moved onto the exact geometry.</summary>
+    public int CurvedEdges { get; init; }
+
+    /// <summary>P2Curved: boundary edges left straight because bending them would make a tetrahedron (nearly) inverted.</summary>
+    public int StraightenedEdges { get; init; }
     public int Unknowns { get; init; }
     public long NonZeros { get; init; }
     public int Iterations { get; init; }

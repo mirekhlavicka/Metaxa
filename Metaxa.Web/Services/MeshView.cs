@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using Metaxa.Meshing;
+using Metaxa.FEM;
 
 namespace Metaxa.Web.Services;
 
@@ -91,10 +92,13 @@ public sealed class MeshView
     /// With <paramref name="function"/> (a value per vertex) also its values normalised from [lo, hi] to 0..1 (3 floats per
     /// triangle; NaN becomes −1), which scene.js draws as levels. With <paramref name="errors"/> (colour mode Error: the
     /// interpolation error per tetrahedron relative to the range of g) each face takes its tetrahedron's colour on the
-    /// scale of <see cref="ErrorColor"/> (error / <paramref name="tolerance"/>).
+    /// scale of <see cref="ErrorColor"/> (error / <paramref name="tolerance"/>). With a P2 <paramref name="quadratic"/> solution
+    /// (its vertex values in <paramref name="function"/>) each face is drawn as 4 triangles through its edge midpoint nodes,
+    /// with their values and positions (on the exact surface for curved P2), so the quadratic u shows between the vertices.
     /// </summary>
     public (byte[] Positions, byte[] Colors, byte[]? Values, int Triangles) Build(ClipAxis axis, double clip, bool flip, ColorMode mode,
-        MeshSettings box, double[]? function = null, double low = 0, double high = 1, double[]? errors = null, double tolerance = 1)
+        MeshSettings box, double[]? function = null, double low = 0, double high = 1, double[]? errors = null, double tolerance = 1,
+        PoissonSolution? quadratic = null)
     {
         int nt = _mesh.TetrahedronCount;
         var keep = new bool[nt];
@@ -139,6 +143,30 @@ public sealed class MeshView
                     : mode == ColorMode.Error && errors is not null ? ErrorColor(errors[t] / tolerance)
                     : surface >= 0 ? SurfaceColor(surface) : (0.62f, 0.64f, 0.67f);   // cut faces: grey
 
+                if (quadratic is not null && function is not null)
+                {
+                    // the face's corners (in drawing order) as local ids, and its edge nodes
+                    int la = Local(t, a), lb = Local(t, b), ld = Local(t, d);
+                    int eab = quadratic.TetEdges[t * 6 + EdgeOf[la * 4 + lb]];
+                    int ebd = quadratic.TetEdges[t * 6 + EdgeOf[lb * 4 + ld]];
+                    int eda = quadratic.TetEdges[t * 6 + EdgeOf[ld * 4 + la]];
+                    // corners: vertex ids ≥ 0, edge nodes as −1 − edge
+                    foreach (var (p, q, w) in (ReadOnlySpan<(int, int, int)>)[(a, -1 - eab, -1 - eda), (-1 - eab, b, -1 - ebd), (-1 - eda, -1 - ebd, d), (-1 - eab, -1 - ebd, -1 - eda)])
+                    {
+                        foreach (int node in (ReadOnlySpan<int>)[p, q, w])
+                        {
+                            double nx, ny, nz, nu;
+                            if (node >= 0) { nx = x[node]; ny = y[node]; nz = z[node]; nu = function[node]; }
+                            else { int e = -1 - node; nx = quadratic.EdgeX[e]; ny = quadratic.EdgeY[e]; nz = quadratic.EdgeZ[e]; nu = quadratic.EdgeU[e]; }
+                            positions.Add((float)nx); positions.Add((float)ny); positions.Add((float)nz);
+                            colors.Add(r); colors.Add(g); colors.Add(bl);
+                            values!.Add(double.IsFinite(nu) ? (float)(scale > 0 ? (nu - low) * scale : 0.5) : -1f);
+                        }
+                    }
+                    triangleSurface.Add(surface); triangleSurface.Add(surface); triangleSurface.Add(surface);   // 4 per face
+                    continue;
+                }
+
                 foreach (int v in (ReadOnlySpan<int>)[a, b, d])
                 {
                     positions.Add((float)x[v]); positions.Add((float)y[v]); positions.Add((float)z[v]);
@@ -153,6 +181,27 @@ public sealed class MeshView
         }
         TriangleSurface = [.. triangleSurface];
         return (ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9);
+    }
+
+    private int Local(int t, int v)
+    {
+        var tets = _mesh.Tetrahedra;
+        for (int i = 0; i < 4; i++) if (tets[t * 4 + i] == v) return i;
+        throw new InvalidOperationException("Vertex not in its tetrahedron.");
+    }
+
+    /// <summary>Local edge number (as in <see cref="P2Element.TetEdges"/>) of local vertices i, j: EdgeOf[i * 4 + j].</summary>
+    private static readonly int[] EdgeOf = BuildEdgeOf();
+
+    private static int[] BuildEdgeOf()
+    {
+        var r = new int[16];
+        for (int k = 0; k < 6; k++)
+        {
+            var (i, j) = P2Element.TetEdges[k];
+            r[i * 4 + j] = r[j * 4 + i] = k;
+        }
+        return r;
     }
 
     private static byte[] ToBytes(List<float> values) => MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(values)).ToArray();

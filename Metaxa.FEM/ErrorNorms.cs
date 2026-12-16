@@ -78,4 +78,63 @@ public static class ErrorNorms
         }
         return Math.Sqrt(sum);
     }
+
+    /// <summary>‖u − u_h‖ in L² for a solution of any element type (P2 over its own, possibly curved, elements).</summary>
+    public static double L2(TetMesh mesh, PoissonSolution sol, Function3 exact)
+    {
+        if (sol.Elements == Elements.P1) return L2(mesh, sol.U, exact);
+        double sum = 0;
+        P2Integrate(mesh, sol, (w, x, y, z, u, ux, uy, uz) => { double e = exact(x, y, z) - u; sum += w * e * e; });
+        return Math.Sqrt(sum);
+    }
+
+    /// <summary>|u − u_h| in the H¹ seminorm for a solution of any element type.</summary>
+    public static double H1Semi(TetMesh mesh, PoissonSolution sol, Function3 dx, Function3 dy, Function3 dz)
+    {
+        if (sol.Elements == Elements.P1) return H1Semi(mesh, sol.U, dx, dy, dz);
+        double sum = 0;
+        P2Integrate(mesh, sol, (w, x, y, z, u, ux, uy, uz) =>
+        {
+            double ex = dx(x, y, z) - ux, ey = dy(x, y, z) - uy, ez = dz(x, y, z) - uz;
+            sum += w * (ex * ex + ey * ey + ez * ez);
+        });
+        return Math.Sqrt(sum);
+    }
+
+    private delegate void Sample(double w, double x, double y, double z, double u, double ux, double uy, double uz);
+
+    /// <summary>Visits the Keast points of every P2 element: weight × det J, physical point, u_h and ∇u_h there.</summary>
+    private static void P2Integrate(TetMesh mesh, PoissonSolution sol, Sample sample)
+    {
+        int nv = mesh.VertexCount;
+        var px = new double[10]; var py = new double[10]; var pz = new double[10]; var pu = new double[10];
+        var n = new double[10]; var dxi = new double[10]; var deta = new double[10]; var dzeta = new double[10];
+        var gx = new double[10]; var gy = new double[10]; var gz = new double[10];
+        var tets = mesh.Tetrahedra;
+        for (int t = 0; t < mesh.TetrahedronCount; t++)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                int v = tets[t * 4 + i];
+                px[i] = mesh.X[v]; py[i] = mesh.Y[v]; pz[i] = mesh.Z[v]; pu[i] = sol.U[v];
+            }
+            for (int k = 0; k < 6; k++)
+            {
+                int e = sol.TetEdges[t * 6 + k];
+                px[4 + k] = sol.EdgeX[e]; py[4 + k] = sol.EdgeY[e]; pz[4 + k] = sol.EdgeZ[e]; pu[4 + k] = sol.EdgeU[e];
+            }
+            foreach (var q in P2Element.Tet11)
+            {
+                P2Element.TetShape(q.L0, q.L1, q.L2, q.L3, n, dxi, deta, dzeta);
+                double det = P2Element.TetMap(px, py, pz, dxi, deta, dzeta, gx, gy, gz);
+                double x = 0, y = 0, z = 0, u = 0, ux = 0, uy = 0, uz = 0;
+                for (int i = 0; i < 10; i++)
+                {
+                    x += n[i] * px[i]; y += n[i] * py[i]; z += n[i] * pz[i]; u += n[i] * pu[i];
+                    ux += gx[i] * pu[i]; uy += gy[i] * pu[i]; uz += gz[i] * pu[i];
+                }
+                sample(q.W * det / 6, x, y, z, u, ux, uy, uz);
+            }
+        }
+    }
 }

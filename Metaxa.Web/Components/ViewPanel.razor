@@ -38,6 +38,11 @@ else
             <label class="check"><input type="checkbox" checked="@Options.ClipFlip" @onchange="e => Change(() => Options.ClipFlip = (bool)e.Value!)" /> keep the other side</label>
         }
         <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
+        @if (Options.Wireframe && Options.ColorMode == ColorMode.Solution && SolutionIsP2)
+        {
+            <label class="check" title="A P2 face is drawn as 4 triangles through its edge midpoints; they are not elements of the mesh">
+                <input type="checkbox" checked="@Options.SubTriangles" @onchange="e => Change(() => Options.SubTriangles = (bool)e.Value!)" /> show the P2 sub-triangles</label>
+        }
         @if (Options.ColorMode is ColorMode.Function or ColorMode.Solution)
         {
             <label class="check"><input type="checkbox" checked="@Options.Contours" @onchange="OnContours" /> contour lines between the levels</label>
@@ -141,6 +146,7 @@ else
 @code {
     /// <summary>A FEM solution exists for the current mesh (colour mode Solution).</summary>
     [Parameter] public bool HasSolution { get; set; }
+    [Parameter] public bool SolutionIsP2 { get; set; }
 
     [Parameter] public TetMesh? Mesh { get; set; }
     [Parameter, EditorRequired] public ViewOptions Options { get; set; } = default!;

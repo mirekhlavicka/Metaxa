@@ -484,3 +484,23 @@ everything after parsing are unchanged; only the grammar paragraph needs updatin
   - sphere cut by a plane, Neumann on the sphere: 925 / 954, 4.294e-3 / 5.145e-3 (−17 %).
   - Reading: Dirichlet data are imposed at the vertices either way; a flux through a curved surface needs its true area
     and normals. To strengthen for the paper: a convergence series (several rounds / tolerances) and P2.
+
+## FEM step 6: P2 elements, straight and curved (2026-12-16)
+
+- Nodes: vertices + edge midpoints. `P2Straight`: midpoints on the straight edges (the domain is the mesh polyhedron). `P2Curved`: the midpoint of each boundary edge is projected onto the exact geometry with the mesher's min-norm Newton method: onto the surface of its boundary faces, or onto the intersection curve when its two boundary faces lie on different surfaces (sharp edges). Interior edges stay straight, also when both ends are on the boundary.
+- Isoparametric map from the 10 nodes on every tetrahedron (affine when straight); stiffness and load by Keast's 11-point rule (degree 4); boundary data and the Robin mass on the 6-node triangle by Dunavant's 6-point rule (degree 4). Dirichlet values at vertices and at the edge nodes of Dirichlet faces.
+- Validity: det J of a curved tetrahedron checked at the 11 quadrature points, its vertices and edge midpoints; below 0.1 × the straight det J its curved edges are made straight again (iterated). Sphere r = 0.9 with a bore r = 0.2, 8 divisions (h = 0.25): 40 of 1 011 curved edges straightened; all 25 mesher test domains: at most 64.
+- Same solver (CSR, RCM, IC(0)-CG, tolerance 1e-10).
+- Convergence (manufactured solutions, 4/8/16 divisions, fast mode; L² and H¹-seminorm errors over the discrete (curved) domain, Keast 11 points):
+
+| case | P1 L² @16 | P2 straight L² @16 (rates L²/H¹) | P2 curved L² @16 (rates L²/H¹) |
+|---|---|---|---|
+| sphere r = 0.9, u = (0.81 − r²)eˣ, u = 0 on the sphere | 9.04e-3 | 6.00e-3 (2.00 / 1.40) | 7.08e-5 (3.07 / 2.06) |
+| sphere ∩ z > −0.3, u = sin x eʸ cos z, Neumann on the sphere, Dirichlet on the plane | 1.43e-3 | 4.10e-4 (1.84 / 1.55) | 1.78e-5 (3.13 / 2.13) |
+| sphere, Robin α = 3 | 1.11e-3 | 2.43e-4 (2.01 / 1.41) | 2.07e-5 (3.03 / 2.07) |
+| cylinder r = 0.8, |z| < 0.7, Dirichlet ends, Neumann side | 1.23e-3 | 1.76e-4 (2.01 / 1.80) | 1.85e-5 (3.22 / 2.24) |
+
+  Unknowns at 16 div: P1 2 700–4 000, P2 21 000–29 000; IC(0) CG iterations P1 20–30, P2 38–64.
+- Caveat for the paper: with the analytic u imposed as Dirichlet data everywhere (sphere, u = sin x eʸ cos z), straight P2 reaches rate 3 too (1.91e-5 vs curved 2.14e-5 at 16 div), because the data are exact on the polyhedral faces as well; real Dirichlet data are known only on the true boundary, hence the zero-Dirichlet case above.
+- All mesher test domains (25, both modes), u = eˣ sin y + z², Dirichlet everywhere: curved P2 valid everywhere, CG 12–51, relative L² error 2–400× below P1 on the same mesh. Gyroid: 127 361 unknowns, 2.78M nonzeros, assembly 1.6 s + solve 0.17 s native (P1: 12 026 unknowns, 0.23 s).
+

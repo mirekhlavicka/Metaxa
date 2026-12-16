@@ -120,6 +120,110 @@ public class PoissonTests(ITestOutputHelper output)
         }
     }
 
+    // ---- P2
+
+    private const string Quadratic = "1 + x - 2*y + z + x*x - 0.5*y*y + 2*z*z + x*y - y*z + 0.5*x*z";
+    private static double QuadraticU(double x, double y, double z) => 1 + x - 2 * y + z + x * x - 0.5 * y * y + 2 * z * z + x * y - y * z + 0.5 * x * z;
+
+    private static double MaxNodeError(TetMesh m, PoissonSolution s, Function3 exact)
+    {
+        double e = MaxError(m, s.U, exact);
+        for (int i = 0; i < s.EdgeU.Length; i++) e = Math.Max(e, Math.Abs(s.EdgeU[i] - exact(s.EdgeX[i], s.EdgeY[i], s.EdgeZ[i])));
+        return e;
+    }
+
+    [Theory]
+    [InlineData(Elements.P2Straight)]
+    [InlineData(Elements.P2Curved)]
+    public async Task P2_reproduces_a_quadratic_function_on_the_box(Elements elements)
+    {
+        // −Δu = −(2 − 1 + 4) = −5; Dirichlet on the x faces, Neumann on y, Robin (α = 2) on z
+        var m = await Mesh("", 6);
+        string dy = "(-2 - y + x - z)", dz = "(1 + 4*z - y + 0.5*x)";
+        var conditions = new List<BoundaryCondition>
+        {
+            new() { Surface = "x = -1", Kind = BoundaryKind.Dirichlet, Value = Quadratic },
+            new() { Surface = "x = 1", Kind = BoundaryKind.Dirichlet, Value = Quadratic },
+            new() { Surface = "y = -1", Kind = BoundaryKind.Neumann, Value = $"-{dy}" },
+            new() { Surface = "y = 1", Kind = BoundaryKind.Neumann, Value = dy },
+            new() { Surface = "z = -1", Kind = BoundaryKind.Robin, Value = $"-{dz} + 2*({Quadratic})", Alpha = 2 },
+            new() { Surface = "z = 1", Kind = BoundaryKind.Robin, Value = $"{dz} + 2*({Quadratic})", Alpha = 2 },
+        };
+        var s = await PoissonSolver.SolveAsync(m, new PoissonProblem { Source = "-5", Conditions = conditions }, new SolverSettings { Elements = elements });
+        Assert.True(s.Converged);
+        Assert.Equal(0, s.CurvedEdges);                       // plane faces: nothing to bend
+        Assert.True(MaxNodeError(m, s, QuadraticU) < 1e-8, $"{MaxNodeError(m, s, QuadraticU)}");
+        Assert.True(ErrorNorms.L2(m, s, QuadraticU) < 1e-8);
+    }
+
+    [Theory]
+    [InlineData("x*x+y*y+z*z < 0.81")]
+    [InlineData("x*x+y*y+z*z < 0.81 and x*x+y*y > 0.04")]
+    public async Task Curved_P2_reproduces_a_linear_function_on_curved_domains(string constraints)
+    {
+        var m = await Mesh(constraints, 8);
+        var s = await PoissonSolver.SolveAsync(m, new PoissonProblem { Source = "0", Conditions = All(m, BoundaryKind.Dirichlet, Linear) },
+            new SolverSettings { Elements = Elements.P2Curved });
+        Assert.True(s.CurvedEdges > 100, $"{s.CurvedEdges}");
+        output.WriteLine($"curved {s.CurvedEdges}, straightened {s.StraightenedEdges}");
+        Assert.True(MaxNodeError(m, s, LinearU) < 1e-8, $"{MaxNodeError(m, s, LinearU)}");
+        // the curved midpoints lie on the sphere
+        for (int i = 0; i < s.EdgeX.Length; i++)
+        {
+            double r = Math.Sqrt(s.EdgeX[i] * s.EdgeX[i] + s.EdgeY[i] * s.EdgeY[i] + s.EdgeZ[i] * s.EdgeZ[i]);
+            Assert.True(r < 0.9 + 1e-9);
+        }
+    }
+
+    public static TheoryData<string> P2Cases => new() { "sphere zero Dirichlet", "sphere Neumann", "sphere Robin", "cylinder mixed" };
+
+    // u = (0.81 − r²) eˣ, zero on the sphere: Dirichlet data known only on the true surface (an analytic u would give
+    // straight P2 exact values on its polyhedral faces as well and hide the geometry error)
+    private const string Bubble = "(0.81 - x*x - y*y - z*z)*exp(x)";
+    private static double BubbleU(double x, double y, double z) => (0.81 - x * x - y * y - z * z) * Math.Exp(x);
+
+    [Theory]
+    [MemberData(nameof(P2Cases))]
+    public async Task P2_converges_and_curved_beats_straight(string name)
+    {
+        bool bubble = name == "sphere zero Dirichlet";
+        var (constraints, conditions) = bubble
+            ? ("x*x+y*y+z*z < 0.81", m => All(m, BoundaryKind.Dirichlet, "0"))
+            : Convergence(name);
+        string source = bubble ? "exp(x)*(6 + 4*x - (0.81 - x*x - y*y - z*z))" : U;
+        Function3 ue = bubble ? BubbleU : Ux;
+        Function3 dx = bubble ? (x, y, z) => Math.Exp(x) * (0.81 - x * x - y * y - z * z - 2 * x) : Dx;
+        Function3 dy = bubble ? (x, y, z) => -2 * y * Math.Exp(x) : Dy;
+        Function3 dz = bubble ? (x, y, z) => -2 * z * Math.Exp(x) : Dz;
+        var table = new Dictionary<Elements, List<(int Div, int N, double L2, double H1, int It)>>();
+        foreach (var el in new[] { Elements.P1, Elements.P2Straight, Elements.P2Curved }) table[el] = [];
+        foreach (int div in new[] { 4, 8, 16 })
+        {
+            var m = await Mesh(constraints, div);
+            foreach (var el in table.Keys)
+            {
+                var s = await PoissonSolver.SolveAsync(m, new PoissonProblem { Source = source, Conditions = conditions(m) }, new SolverSettings { Elements = el });
+                Assert.True(s.Converged);
+                table[el].Add((div, s.Unknowns, ErrorNorms.L2(m, s, ue), ErrorNorms.H1Semi(m, s, dx, dy, dz), s.Iterations));
+            }
+        }
+        foreach (var (el, rows) in table)
+        {
+            for (int i = 0; i < rows.Count; i++)
+            {
+                var r = rows[i];
+                string rates = i == 0 ? "" : $"  rates L2 {Math.Log2(rows[i - 1].L2 / r.L2):F2}  H1 {Math.Log2(rows[i - 1].H1 / r.H1):F2}";
+                output.WriteLine($"{name} {el,-10} {r.Div,3}: unknowns {r.N,7}  L2 {r.L2:E3}  H1 {r.H1:E3}  CG {r.It,3}{rates}");
+            }
+        }
+        var curved = table[Elements.P2Curved];
+        double cL2 = Math.Log2(curved[1].L2 / curved[2].L2), cH1 = Math.Log2(curved[1].H1 / curved[2].H1);
+        Assert.True(cL2 > 2.6, $"curved L2 rate {cL2}");
+        Assert.True(cH1 > 1.7, $"curved H1 rate {cH1}");
+        Assert.True(curved[2].L2 < 0.5 * table[Elements.P2Straight][2].L2, "curved P2 should beat straight P2");
+        Assert.True(curved[2].L2 < 0.2 * table[Elements.P1][2].L2, "P2 should beat P1");
+    }
+
     // ---- pure Neumann: cos(πx)cos(πy)cos(πz) on the box, ∂u/∂n = 0, −Δu = 3π²u (mean zero)
 
     [Fact]
@@ -273,6 +377,19 @@ public class PoissonTests(ITestOutputHelper output)
         Assert.True(s.Iterations < 150, $"{s.Iterations}");
         // faces at an undefined region are Neumann 0, which u does not satisfy; the whole box has only 6 divisions
         if (!c.HasNaNRegion) Assert.True(relative < (c.Divisions < 10 ? 2e-2 : 5e-3), $"{relative}");
+
+        // curved P2 on the same mesh: valid elements everywhere (straightened where needed), clearly more accurate
+        var s2 = await PoissonSolver.SolveAsync(m, new PoissonProblem
+        {
+            Source = "-2",
+            Conditions = All(m, BoundaryKind.Dirichlet, "exp(x)*sin(y) + z*z"),
+        }, new SolverSettings { Elements = Elements.P2Curved });
+        Assert.True(s2.Converged);
+        double l2p2 = ErrorNorms.L2(m, s2, Exact) / Math.Sqrt(volume);
+        output.WriteLine($"  P2 curved: unknowns {s2.Unknowns}, CG {s2.Iterations}, L2 / sqrt(vol) {l2p2:E2}, curved {s2.CurvedEdges}, " +
+                         $"straightened {s2.StraightenedEdges}, assembly {s2.AssemblyMilliseconds:F0} ms, solve {s2.SolveMilliseconds:F0} ms");
+        Assert.True(s2.Iterations < 300, $"{s2.Iterations}");
+        if (!c.HasNaNRegion) Assert.True(l2p2 < 0.5 * relative, $"P2 {l2p2} vs P1 {relative}");
     }
 
     // ---- input

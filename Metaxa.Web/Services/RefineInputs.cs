@@ -27,6 +27,9 @@ public sealed class ViewOptions
 
     /// <summary>Contour lines between the levels of the function (colour mode Function); off by default.</summary>
     public bool Contours { get; set; }
+
+    /// <summary>With a P2 solution shown: the wireframe also draws the 4 triangles each face is drawn as (off: only the mesh edges).</summary>
+    public bool SubTriangles { get; set; }
 }
 
 public static class Fmt

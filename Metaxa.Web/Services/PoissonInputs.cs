@@ -22,6 +22,11 @@ public sealed class PoissonInputs
     public string Source { get; set; } = "1";
     public List<ConditionRow> Rows { get; } = [];
 
+    /// <summary>The finite elements (not reset by examples: a choice of the user).</summary>
+    public Elements Elements { get; set; } = Elements.P1;
+
+    public SolverSettings ToSolverSettings() => new() { Elements = Elements };
+
     // ---- adapting the mesh to the data (f and the boundary values)
     public bool AdaptToSource { get; set; } = true;
     public bool AdaptToBoundary { get; set; } = true;

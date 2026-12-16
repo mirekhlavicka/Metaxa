@@ -1,6 +1,6 @@
-@* The FEM Poisson panel: −∇·(k∇u) = f with a condition per surface (P1 elements). It edits Inputs; the shell solves
+@* The FEM Poisson panel: −∇·(k∇u) = f with a condition per surface (P1 or P2 elements). It edits Inputs; the shell solves
    and draws u. Surfaces without a condition are insulated (Neumann 0). *@
-<p class="hint">Click a surface on the model to find its row (or point at a row to see its surface). Solves −∇·(k ∇u) = f on the mesh with linear (P1) elements. Each surface gets a condition: Dirichlet
+<p class="hint">Click a surface on the model to find its row (or point at a row to see its surface). Solves −∇·(k ∇u) = f on the mesh with finite elements. Each surface gets a condition: Dirichlet
     u = g, Neumann k ∂u/∂n = g (0 = insulated, the default) or Robin k ∂u/∂n + α u = g. Formulas in x, y, z.</p>
 @if (Mesh is null)
 {
@@ -15,6 +15,17 @@ else
                       @bind="Inputs.Source" @bind:event="oninput"></textarea>
         </label>
         <NumberInput Label="Conductivity k" Title="A positive constant" @bind-Value="Inputs.Conductivity" min="0.001" step="0.1" />
+        <label>
+            Elements
+            <select @bind="Inputs.Elements" aria-label="Elements">
+                <option value="@Elements.P1">P1: linear</option>
+                <option value="@Elements.P2Curved">P2: quadratic, curved boundary</option>
+                <option value="@Elements.P2Straight">P2: quadratic, straight edges</option>
+            </select>
+        </label>
+        <p class="hint">P2 adds a node at the midpoint of every edge (about 8× the unknowns of P1) and is far more accurate for
+            smooth u. With a curved boundary the midpoints of boundary edges lie on the exact surfaces and the elements there
+            are curved; with straight edges the boundary stays the polyhedron of the mesh, which limits the accuracy.</p>
     </Section>
 
     <Section Title="Boundary conditions">
@@ -126,17 +137,27 @@ else
         @if (Solution is not null)
         {
             <table class="stats">
+                <tr><td>Elements</td><td>@ElementsText(Solution.Elements)</td></tr>
                 <tr><td>Unknowns</td><td>@Solution.Unknowns.ToString("N0")</td></tr>
+                @if (Solution.Elements == Elements.P2Curved)
+                {
+                    <tr><td>Curved boundary edges</td><td>@Solution.CurvedEdges.ToString("N0")@(Solution.StraightenedEdges > 0 ? $" ({Solution.StraightenedEdges:N0} left straight)" : "")</td></tr>
+                }
                 <tr><td>Nonzeros of the matrix</td><td>@Solution.NonZeros.ToString("N0")</td></tr>
                 <tr><td>CG iterations (IC(0))</td><td>@Solution.Iterations@(Solution.Converged ? "" : " (not converged)")</td></tr>
                 <tr><td>Relative residual</td><td>@Solution.RelativeResidual.ToString("E1", CultureInfo.InvariantCulture)</td></tr>
-                <tr><td>Range of u</td><td>@Num(Solution.U.Min()) … @Num(Solution.U.Max())</td></tr>
+                <tr><td>Range of u</td><td>@Num(Solution.U.Concat(Solution.EdgeU).Min()) … @Num(Solution.U.Concat(Solution.EdgeU).Max())</td></tr>
                 <tr><td>Assembly / solve</td><td>@Ms(Solution.AssemblyMilliseconds) / @Ms(Solution.SolveMilliseconds)</td></tr>
                 @if (Solution.PureNeumann)
                 {
                     <tr><td>Imbalance (∫f + ∫g) / ∫|…|</td><td>@Solution.CompatibilityMismatch.ToString("E1", CultureInfo.InvariantCulture)</td></tr>
                 }
             </table>
+            @if (Solution.StraightenedEdges > 0)
+            {
+                <p class="hint">Some boundary edges were left straight: bending them would have made a tetrahedron (nearly)
+                    inverted, because the surface curves strongly within one element. Refining there helps.</p>
+            }
             @if (Solution.PureNeumann && Math.Abs(Solution.CompatibilityMismatch) > 1e-3)
             {
                 <p class="hint warn">The sources do not balance: this u solves the problem with the imbalance spread evenly over the
@@ -211,4 +232,11 @@ else
 
     private static string Num(double v) => double.IsFinite(v) ? v.ToString("G4", CultureInfo.InvariantCulture) : "–";
     private static string Ms(double ms) => ms < 1000 ? $"{ms:F0} ms" : $"{(ms / 1000).ToString("F2", CultureInfo.InvariantCulture)} s";
+
+    private static string ElementsText(Elements e) => e switch
+    {
+        Elements.P2Curved => "P2, curved boundary",
+        Elements.P2Straight => "P2, straight edges",
+        _ => "P1",
+    };
 }

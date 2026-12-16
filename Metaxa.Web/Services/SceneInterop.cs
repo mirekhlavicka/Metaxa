@@ -74,12 +74,12 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
     /// Non-indexed triangles: 9 floats of positions and 9 of colours per triangle; with <paramref name="values"/> (3 floats
     /// per triangle, a function normalised to 0..1, negative = undefined) they are drawn as levels of that function.
     /// </summary>
-    public async Task<string?> SetTrianglesAsync(byte[] positions, byte[] colors, byte[]? values = null)
+    public async Task<string?> SetTrianglesAsync(byte[] positions, byte[] colors, byte[]? values = null, bool quadratic = false)
     {
         if (_module is null) return null;
         try
         {
-            await _module.InvokeVoidAsync("setTriangles", positions, colors, values);
+            await _module.InvokeVoidAsync("setTriangles", positions, colors, values, quadratic);
             return null;
         }
         catch (JSException ex)

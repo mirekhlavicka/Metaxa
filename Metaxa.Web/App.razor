@@ -83,7 +83,7 @@
 
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             <ViewPanel Mesh="_mesh" Options="_viewOptions" FaceCounts="_faceCounts" DrawnTriangles="_drawnTriangles"
-                       Function="@_shownFunction" HasSolution="CurrentSolution is not null"
+                       Function="@_shownFunction" HasSolution="CurrentSolution is not null" SolutionIsP2="@(CurrentSolution is { Elements: not Elements.P1 })"
                        OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnResetView="ResetViewAsync" />
         </div>
     </aside>
@@ -683,13 +683,13 @@
         await RunAsync(async (progress, ct) =>
         {
             await progress("Assembling", 0);
-            var solution = await PoissonSolver.SolveAsync(mesh, problem, null, progress, ct);
+            var solution = await PoissonSolver.SolveAsync(mesh, problem, _poisson.ToSolverSettings(), progress, ct);
             _solution = solution;
             _solutionMesh = mesh;
             _solvedSource = problem.Source;
             _solutionMin = double.PositiveInfinity;
             _solutionMax = double.NegativeInfinity;
-            foreach (double v in solution.U)
+            foreach (double v in solution.U.Concat(solution.EdgeU))
             {
                 _solutionMin = Math.Min(_solutionMin, v);
                 _solutionMax = Math.Max(_solutionMax, v);
@@ -842,9 +842,11 @@
             }
         }
         double low = _functionMin, high = _functionMax;
+        PoissonSolution? quadratic = null;
         if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is { } solution)
         {
             function = solution.U;
+            if (solution.Elements != Elements.P1) quadratic = solution;
             (low, high) = (_solutionMin, _solutionMax);
         }
         double[]? errors = null;
@@ -867,9 +869,9 @@
             }
         }
         var (positions, colors, values, count) = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
-            _built, function, low, high, errors, _adapt.Tolerance);
+            _built, function, low, high, errors, _adapt.Tolerance, quadratic);
         _drawnTriangles = count;
-        if (await Scene.SetTrianglesAsync(positions, colors, values) is string error) _error = $"Drawing failed: {error}";
+        if (await Scene.SetTrianglesAsync(positions, colors, values, quadratic is not null && !_viewOptions.SubTriangles) is string error) _error = $"Drawing failed: {error}";
         await UpdatePickingAsync();
         await UpdateHighlightAsync();
     }

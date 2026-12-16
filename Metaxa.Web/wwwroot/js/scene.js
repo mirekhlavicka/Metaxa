@@ -247,9 +247,11 @@ export function isNarrow() {
 /**
  * Triangles to draw: positions (9 floats per triangle) and colours (9 floats per triangle, linear RGB),
  * both as raw bytes of float32 arrays. With valueBytes (3 floats per triangle: a function normalised to 0..1, negative =
- * undefined) the triangles show the levels of that function instead of the colours.
+ * undefined) the triangles show the levels of that function instead of the colours. With quadratic = true every 4 triangles
+ * are one face split through its edge midpoints (a P2 solution: (a, mab, mda), (mab, b, mbd), (mda, mbd, d), centre):
+ * the lines then show only the face's own edges, each as two segments through its midpoint (curved for curved P2).
  */
-export function setTriangles(positionBytes, colorBytes, valueBytes) {
+export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic) {
     clearMesh();
     const positions = asFloat32(positionBytes);
     if (positions.length === 0) return;
@@ -261,10 +263,37 @@ export function setTriangles(positionBytes, colorBytes, valueBytes) {
     if (valueBytes) geometry.setAttribute("value", new THREE.BufferAttribute(new Float32Array(asFloat32(valueBytes)), 1));
 
     mesh = new THREE.Mesh(geometry, valueBytes ? levelMaterial : material);
-    wire = new THREE.LineSegments(new THREE.WireframeGeometry(geometry), wireMaterial);
+    wire = new THREE.LineSegments(quadratic ? faceEdges(positions) : new THREE.WireframeGeometry(geometry), wireMaterial);
     wire.visible = wireVisible;
     mesh.add(wire);
     scene.add(mesh);
+}
+
+/**
+ * The edges of faces drawn as 4 triangles each: per face 6 segments (vertex – midpoint – vertex on each edge). A segment
+ * shared by two faces is kept once (as WireframeGeometry does for P1): the lines are transparent, twice drawn looks darker.
+ */
+function faceEdges(p) {
+    const lines = new Float32Array(p.length / 36 * 36);
+    const seen = new Set();
+    const key = (i) => `${p[i]},${p[i + 1]},${p[i + 2]}`;
+    // per face, (triangle, corner) pairs: tri0 0-1, tri1 0-1, tri1 1-2, tri2 1-2, tri2 2-0, tri0 2-0
+    const pairs = [[0, 0, 0, 1], [1, 0, 1, 1], [1, 1, 1, 2], [2, 1, 2, 2], [2, 2, 2, 0], [0, 2, 0, 0]];
+    let o = 0;
+    for (let f = 0; f < p.length; f += 36) {
+        for (const [t0, c0, t1, c1] of pairs) {
+            const i = f + t0 * 9 + c0 * 3, j = f + t1 * 9 + c1 * 3;
+            const ki = key(i), kj = key(j);
+            const k = ki < kj ? ki + "|" + kj : kj + "|" + ki;
+            if (seen.has(k)) continue;
+            seen.add(k);
+            lines[o++] = p[i]; lines[o++] = p[i + 1]; lines[o++] = p[i + 2];
+            lines[o++] = p[j]; lines[o++] = p[j + 1]; lines[o++] = p[j + 2];
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(lines.slice(0, o), 3));
+    return g;
 }
 
 function clearMesh() {
