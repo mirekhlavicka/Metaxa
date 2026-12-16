@@ -24,6 +24,7 @@ else
                     <option value="Quality">by quality</option>
                     <option value="Function" disabled="@(Function is null)">levels of g</option>
                     <option value="Error" disabled="@(Function is null)">error of g</option>
+                    <option value="Solution" disabled="@(!HasSolution)">solution u</option>
                 </select>
             </label>
         </div>
@@ -37,20 +38,24 @@ else
             <label class="check"><input type="checkbox" checked="@Options.ClipFlip" @onchange="e => Change(() => Options.ClipFlip = (bool)e.Value!)" /> keep the other side</label>
         }
         <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
-        @if (Options.ColorMode == ColorMode.Function)
+        @if (Options.ColorMode is ColorMode.Function or ColorMode.Solution)
         {
             <label class="check"><input type="checkbox" checked="@Options.Contours" @onchange="OnContours" /> contour lines between the levels</label>
         }
         <button @onclick="OnResetView">Reset the camera</button>
     </Section>
 
-    <Section Title="@(Options.ColorMode switch { ColorMode.Quality => "Quality scale", ColorMode.Function => "Levels of g", ColorMode.Error => "Error of g", _ => "Surfaces" })">
+    <Section Title="@(Options.ColorMode switch { ColorMode.Quality => "Quality scale", ColorMode.Function => "Levels of g", ColorMode.Error => "Error of g", ColorMode.Solution => "Solution u", _ => "Surfaces" })">
         @if (Options.ColorMode == ColorMode.Error)
         {
             <p class="hint">Each tetrahedron by the error of linear interpolation of g = <code>@Function</code> (the Adapt tool's indicator:
                 at the centroid, with "edge midpoints" also there), relative to the range of g and divided by the tolerance, on a
                 log scale: blue well below, light at the tolerance, orange to red above it (refined by the next round). The tolerance
                 and the midpoint option are the Adapt tool's; the scale is over the view.</p>
+        }
+        else if (Options.ColorMode == ColorMode.Solution)
+        {
+            <p class="hint">The solution u of the FEM Poisson tool, 16 levels between its smallest and largest value (the scale is over the view).</p>
         }
         else if (Options.ColorMode == ColorMode.Function)
         {
@@ -134,6 +139,9 @@ else
 }
 
 @code {
+    /// <summary>A FEM solution exists for the current mesh (colour mode Solution).</summary>
+    [Parameter] public bool HasSolution { get; set; }
+
     [Parameter] public TetMesh? Mesh { get; set; }
     [Parameter, EditorRequired] public ViewOptions Options { get; set; } = default!;
 

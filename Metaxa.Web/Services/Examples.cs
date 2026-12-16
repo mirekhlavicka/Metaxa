@@ -1,3 +1,5 @@
+using Metaxa.FEM;
+
 namespace Metaxa.Web.Services;
 
 /// <summary>
@@ -6,24 +8,27 @@ namespace Metaxa.Web.Services;
 /// turns on "scale to the cube" and sets "inside by winding number" to Winding); Halvings: the smallest cell of reveal
 /// (h/2^Halvings), 0 = leave the choice alone; Curvature: turns on reveal's "also strongly curved surfaces"; Quality: turns on "quality mesh".
 /// Function: a function g for the Adapt tool (picking the example sets it, with AdaptTolerance if not 0, and shows its
-/// levels after the build).
+/// levels after the build). Poisson: a problem for the FEM Poisson tool (picking the example sets it; it is solved after the
+/// build and u is shown); its conditions name surfaces by the labels the mesher gives this domain.
 /// </summary>
 public sealed record Example(string Name, string Constraints, int Divisions, double Half = 1, bool Reveal = false, string? Mesh = null,
-    bool Winding = false, int Halvings = 0, bool Curvature = false, bool Quality = false, string? Function = null, double AdaptTolerance = 0)
+    bool Winding = false, int Halvings = 0, bool Curvature = false, bool Quality = false, string? Function = null, double AdaptTolerance = 0,
+    PoissonProblem? Poisson = null)
 {
     /// <summary>Where the example menu shows it: general examples at the top level, the others in a submenu.</summary>
-    public ExampleGroup Group => Mesh is not null ? ExampleGroup.Mesh
+    public ExampleGroup Group => Poisson is not null ? ExampleGroup.Poisson
+        : Mesh is not null ? ExampleGroup.Mesh
         : Reveal ? ExampleGroup.Reveal
         : Function is not null ? ExampleGroup.Adapt
         : Name.EndsWith("(refine)", StringComparison.Ordinal) ? ExampleGroup.Refine
         : ExampleGroup.General;
 
-    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)", " (adapt)"), for the submenu, which already says it.</summary>
+    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)", " (adapt)", " (Poisson)"), for the submenu, which already says it.</summary>
     public string ShortName => Group == ExampleGroup.General ? Name : Name[..Name.LastIndexOf(" (", StringComparison.Ordinal)];
 }
 
 /// <summary>The groups of the example menu; all but General are submenus.</summary>
-public enum ExampleGroup { General, Refine, Reveal, Mesh, Adapt }
+public enum ExampleGroup { General, Refine, Reveal, Mesh, Adapt, Poisson }
 
 /// <summary>The examples offered in the Domain panel (and by name in the address: ?example=Torus).</summary>
 public static class Examples
@@ -81,6 +86,39 @@ public static class Examples
             Function: "exp(-30*((x*x + y*y + z*z - 1)**2/4 + (x + y - z*z)**2/2))", AdaptTolerance: 0.01),
         new("Two balls, front through the neck (adapt)", "(x - 0.35)**2 + y*y + z*z < 0.3 or (x + 0.35)**2 + y*y + z*z < 0.3", 20,
             Function: "tanh(20*x)", AdaptTolerance: 0.01),
+        // FEM Poisson: −∇·(k∇u) = f; Neumann k ∂u/∂n = g with the outward normal (g > 0 = heat flows in); surfaces not
+        // named are insulated. Labels as the mesher writes them (spaces and case do not matter).
+        // Chosen for several surfaces with sharp edges and for data that need adaptation (AdaptTolerance goes to the Poisson
+        // panel's "Adapt the mesh to the data"): f with a peak near the boundary, or boundary values with a hot spot.
+        // Peaks sit on the sides the default camera sees (+x, -y, +z).
+        new("Bracket: heat source at the inner corner, cold bolt hole (Poisson)", "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7", 24,
+            AdaptTolerance: 0.01, Poisson: Problem("40*exp(-50*((x + 0.35)**2 + (z + 0.55)**2))",
+                D("(x + 0.6)**2 + (z - 0.3)**2 = 0.05", "0"), R("x = 0.9", "0", 2))),
+        new("Pipe tee: hot jet entering one end (Poisson)", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24,
+            AdaptTolerance: 0.003, Poisson: Problem("0",
+                D("-(x) = 0.9", "exp(-60*(y*y + z*z))"), D("x = 0.9", "0"), D("z = 0.9", "0"),
+                R("y*y + z*z = 0.16", "0", 1), R("x*x + y*y = 0.16", "0", 1))),
+        new("Cube with three cooling bores, hot spot at a corner (Poisson)", "max(abs(x), abs(y), abs(z)) < 0.7 and not (x*x + y*y < 0.12 or y*y + z*z < 0.07 or x*x + z*z < 0.04)", 20,
+            AdaptTolerance: 0.01, Poisson: Problem("60*exp(-40*((x - 0.55)**2 + (y + 0.55)**2 + (z - 0.55)**2))",
+                D("x*x + y*y = 0.12", "0"), D("y*y + z*z = 0.07", "0"), D("x*x + z*z = 0.04", "0"))),
+        new("Cylinder with a wavy top, hot spot on the top (Poisson)", "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)", 20,
+            AdaptTolerance: 0.003, Poisson: Problem("0",
+                D("z = 0.3 + 0.2*sin(4*x)*cos(4*y)", "exp(-20*(x*x + (y + 0.3)**2))"), D("z = -0.6", "0"))),
+        new("Ellipsoid heated through a slanted bore (Poisson)", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03", 20,
+            AdaptTolerance: 0.01, Poisson: Problem("0",
+                N("(x - z)**2/2 + y*y = 0.03", "6*exp(-30*(x + z)**2)"), R("x*x/0.64 + y*y/0.25 + z*z/0.36 = 1", "0", 1))),
+        new("Sphere cut by a curved surface, with a rod: heat along the sharp edge (Poisson)", "(\n    x**2 + y**2 + z**2 < 1 &&\n    x + y < z**2\n) ||\n(\n    x**2 + z**2 < 0.25\n)", 24,
+            AdaptTolerance: 0.01, Poisson: Problem("30*exp(-20*((x*x + y*y + z*z - 1)**2/4 + (x + y - z*z)**2/2))",
+                D("y = -1", "1"), D("y = 1", "0"), R("x + y = z**2", "0", 2))),
+        new("Pipe heated around a side hole (Poisson)", "x*x + y*y < 0.36 and x*x + y*y > 0.25 and abs(z) < 0.7 and y*y + z*z > 0.02", 24,
+            AdaptTolerance: 0.003, Poisson: Problem("0",
+                D("x*x + y*y = 0.25", "exp(-15*(y*y + z*z))"), R("x*x + y*y = 0.36", "0", 3), R("y*y + z*z = 0.02", "0", 3))),
+        new("Insulated cube with a cavity: a source and a sink (Poisson)", "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5", 20,
+            AdaptTolerance: 0.01,     // pure Neumann: f is odd and the domain symmetric, so the sources balance; u has mean 0
+            Poisson: Problem("20*(exp(-30*((x - 0.45)**2 + (y + 0.45)**2 + (z - 0.45)**2)) - exp(-30*((x + 0.45)**2 + (y - 0.45)**2 + (z + 0.45)**2)))")),
+        new("Bunny with a cold bite, heat source at its rim (Poisson)", "sdf(bunny) < 0 and (x - 0.1)**2 + (y + 0.55)**2 + (z + 0.3)**2 > 0.16", 24, 1.05, Mesh: "bunny",
+            AdaptTolerance: 0.01, Poisson: Problem("1 + 30*exp(-30*((x - 0.1)**2 + (y + 0.15)**2 + (z + 0.3)**2))",
+                D("(x - 0.1)**2 + (y + 0.55)**2 + (z + 0.3)**2 = 0.16", "0"))),
         new("Whole box", "", 8),
     ];
 
@@ -91,7 +129,13 @@ public static class Examples
         (ExampleGroup.Reveal, "Small features (reveal)"),
         (ExampleGroup.Mesh, "Triangle meshes (sdf)"),
         (ExampleGroup.Adapt, "Adaptation to a function"),
+        (ExampleGroup.Poisson, "FEM: Poisson equation"),
     ];
+
+    private static PoissonProblem Problem(string source, params BoundaryCondition[] conditions) => new() { Source = source, Conditions = conditions };
+    private static BoundaryCondition D(string surface, string value) => new() { Surface = surface, Kind = BoundaryKind.Dirichlet, Value = value };
+    private static BoundaryCondition N(string surface, string value) => new() { Surface = surface, Kind = BoundaryKind.Neumann, Value = value };
+    private static BoundaryCondition R(string surface, string value, double alpha) => new() { Surface = surface, Kind = BoundaryKind.Robin, Value = value, Alpha = alpha };
 
     /// <summary>The example of this name (case-insensitive), or null.</summary>
     public static Example? ByName(string? name)

@@ -468,3 +468,19 @@ everything after parsing are unchanged; only the grammar paragraph needs updatin
   - rates L² 1.97–2.26, H¹ 0.98–1.07.
 - All 25 mesher test domains (u = e^x sin y + z², Dirichlet everywhere), fast and quality mode: CG 4–26 iterations;
   gyroid 12 000 unknowns: assembly 90 ms, solve 4 ms (native). Jacobi about 3× the iterations of IC(0).
+
+## FEM step 5: adapting the mesh to the data (2026-12-16)
+
+- `AdaptSettings.SurfaceFunctions`: functions on surfaces (boundary data). Per boundary triangle of such a surface the
+  interpolation error at its centroid (optionally its 3 edge midpoints) relative to that surface's range; its longest edge
+  is split if above the tolerance. Same bisection, projection and quality stage as the volume adaptation; one edge list
+  ordered by error / limit.
+- Poisson: adapt to f (tetrahedra) and to each surface's g (triangles). Comparison (manufactured u = sin x e^y cos z,
+  coarse mesh of 8 divisions, adapted to f and the boundary data, tolerance 0.002, 4 rounds, smallest edge h/8; L² error
+  of P1, projected new boundary vertices / at edge midpoints on the old facets):
+  - sphere, Dirichlet: 808 / 785 vertices, 3.921e-3 / 3.922e-3 (equal);
+  - cylinder, Dirichlet ends + Neumann side: 1 539 / 1 589, 4.642e-3 / 4.667e-3;
+  - sphere, Robin α 3: 920 / 866, 4.131e-3 / 4.486e-3 (−8 %);
+  - sphere cut by a plane, Neumann on the sphere: 925 / 954, 4.294e-3 / 5.145e-3 (−17 %).
+  - Reading: Dirichlet data are imposed at the vertices either way; a flux through a curved surface needs its true area
+    and normals. To strengthen for the paper: a convergence series (several rounds / tolerances) and P2.

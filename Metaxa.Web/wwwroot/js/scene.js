@@ -10,6 +10,12 @@ let wireVisible = true;
 let boxLines = null;      // the input box
 let lastBox = null;       // [x0, x1, y0, y1, z0, z1] of the current box, for resetView
 let fitted = false;
+let highlight = null;     // overlay of the selected / hovered surface (child of `mesh`)
+let picker = null;        // .NET object told about clicked triangles (OnTrianglePicked), or null when picking is off
+let pressX = 0, pressY = 0, pressId = -1, pressMoved = false;
+const raycaster = new THREE.Raycaster();
+const highlightMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+const highlightEdgeMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
 
 const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
 const wireMaterial = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 });
@@ -129,6 +135,22 @@ export function init(hostElement) {
     camera.add(rim);
     scene.add(camera);
 
+    // picking: a click (pointer up within 5 px of where it went down) is not a drag of the trackball
+    const canvas = renderer.domElement;
+    canvas.addEventListener("pointerdown", e => {
+        if (!e.isPrimary || e.button !== 0) { pressId = -1; return; }
+        pressX = e.clientX; pressY = e.clientY; pressId = e.pointerId; pressMoved = false;
+    }, { capture: true });
+    canvas.addEventListener("pointermove", e => {
+        if (e.pointerId === pressId && Math.hypot(e.clientX - pressX, e.clientY - pressY) > 5) pressMoved = true;
+    }, { capture: true });
+    canvas.addEventListener("pointerup", e => {
+        if (e.pointerId !== pressId) return;
+        pressId = -1;
+        if (!pressMoved) pick(e.clientX, e.clientY);
+    }, { capture: true });
+    canvas.style.cursor = "";
+
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(host);
     window.addEventListener("resize", resize);
@@ -246,12 +268,65 @@ export function setTriangles(positionBytes, colorBytes, valueBytes) {
 }
 
 function clearMesh() {
+    clearHighlight();
     if (!mesh) return;
     scene.remove(mesh);
     mesh.geometry.dispose();
     if (wire) wire.geometry.dispose();
     mesh = null;
     wire = null;
+}
+
+// ---- picking surfaces (FEM boundary conditions) ----
+
+/** Picking on (a DotNetObjectReference with OnTrianglePicked(index)) or off (null). */
+export function setPicking(dotNetRef) {
+    picker = dotNetRef;
+    if (renderer) renderer.domElement.style.cursor = picker ? "crosshair" : "";
+}
+
+function pick(clientX, clientY) {
+    if (!picker || !mesh) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = raycaster.intersectObject(mesh, false)[0];
+    if (hit && hit.faceIndex !== undefined) picker.invokeMethodAsync("OnTrianglePicked", hit.faceIndex);
+}
+
+/**
+ * Highlights the drawn triangles given by their indices (raw int32 bytes; empty = none): a light overlay with outlines,
+ * over both materials (surface colours and levels).
+ */
+export function setHighlight(indexBytes) {
+    clearHighlight();
+    if (!mesh || !indexBytes || indexBytes.byteLength === 0) return;
+    const idx = indexBytes.byteOffset % 4 === 0
+        ? new Int32Array(indexBytes.buffer, indexBytes.byteOffset, indexBytes.byteLength / 4)
+        : new Int32Array(indexBytes.slice().buffer);
+    const src = mesh.geometry.getAttribute("position").array;
+    const pos = new Float32Array(idx.length * 9);
+    for (let k = 0; k < idx.length; k++) pos.set(src.subarray(idx[k] * 9, idx[k] * 9 + 9), k * 9);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    highlight = new THREE.Mesh(geometry, highlightMaterial);
+    highlight.renderOrder = 1;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geometry, 30), highlightEdgeMaterial);
+    highlight.add(edges);
+    mesh.add(highlight);
+}
+
+function clearHighlight() {
+    if (!highlight) return;
+    highlight.parent?.remove(highlight);
+    highlight.geometry.dispose();
+    highlight.children.forEach(c => c.geometry.dispose());
+    highlight = null;
+}
+
+/** Scrolls the element with this id into view (the panel row of a picked surface). */
+export function scrollToElement(id) {
+    document.getElementById(id)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 /** Contour lines on the level borders of a function on or off. */

@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Metaxa.Meshing\Metaxa.Meshing.csproj" />
+    <ProjectReference Include="..\Metaxa.FEM\Metaxa.FEM.csproj" />
   </ItemGroup>
 
   <!-- Cache busting for wwwroot/js/scene.js, which SceneInterop loads with import(): a hash of the file goes into the

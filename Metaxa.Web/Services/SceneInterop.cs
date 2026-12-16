@@ -88,6 +88,58 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         }
     }
 
+    // ---- picking surfaces
+
+    private DotNetObjectReference<PickHandler>? _pickRef;
+
+    /// <summary>A drawn triangle was clicked (its index in the last drawn triangles).</summary>
+    public event Action<int>? TrianglePicked;
+
+    /// <summary>Clicks on the model report triangles (<see cref="TrianglePicked"/>), or not.</summary>
+    public async Task SetPickingAsync(bool on)
+    {
+        if (_module is null) return;
+        if (on) _pickRef ??= DotNetObjectReference.Create(new PickHandler(this));
+        try
+        {
+            await _module.InvokeVoidAsync("setPicking", on ? _pickRef : null);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    /// <summary>Highlights the drawn triangles with these indices (int32 bytes; empty = none).</summary>
+    public async Task SetHighlightAsync(byte[] triangles)
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("setHighlight", triangles);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    public async Task ScrollToElementAsync(string id)
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("scrollToElement", id);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    public sealed class PickHandler(SceneInterop owner)
+    {
+        [JSInvokable]
+        public void OnTrianglePicked(int index) => owner.TrianglePicked?.Invoke(index);
+    }
+
     /// <summary>Contour lines between the levels of a function on or off.</summary>
     public async Task<string?> SetContoursAsync(bool visible)
     {
@@ -164,6 +216,7 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         try
         {
             await _module.InvokeVoidAsync("dispose");
+            _pickRef?.Dispose();
             await _module.DisposeAsync();
         }
         catch (JSDisconnectedException)

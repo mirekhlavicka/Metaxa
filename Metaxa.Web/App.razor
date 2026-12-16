@@ -21,6 +21,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17c4 0 5-10 9-10s5 10 9 10" /><path d="M3 21h18" /><path d="M9 21v-6M12 21V7M15 21v-6" /></svg>
             <span>Adapt</span>
         </button>
+        <button class="rail-btn @RailActive(Tool.Poisson)" @onclick="() => SelectTool(Tool.Poisson)" aria-pressed="@(_panelOpen && _tool == Tool.Poisson)" title="FEM: the Poisson equation −∇·(k∇u) = f">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 12 4l9 16z M7.5 12h9 M12 4v16 M7.5 12 12 20l4.5-8" /></svg>
+            <span>Poisson</span>
+        </button>
         <button class="rail-btn @RailActive(Tool.View)" @onclick="() => SelectTool(Tool.View)" aria-pressed="@(_panelOpen && _tool == Tool.View)" title="View and mesh statistics">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>View</span>
@@ -68,9 +72,18 @@
                         OnAdapt="AdaptMeshAsync" OnUndo="UndoAdaptAsync" OnCancel="Cancel" />
         </div>
 
+        <div class="panel-body" hidden="@(_tool != Tool.Poisson)">
+            <PoissonPanel Inputs="_poisson" Mesh="_mesh" Solution="CurrentSolution" Selected="_selectedSurface" Building="_building" Error="@_error"
+                          OnSolve="SolvePoissonAsync" OnShow="ShowSolutionAsync" OnCancel="Cancel"
+                          OnSelect="SelectSurfaceAsync" OnHover="HoverSurfaceAsync"
+                          AdaptReport="_poissonAdaptReport" AdaptInfo="@_poissonAdaptInfo" CanUndoAdapt="_poissonUnadapted is not null"
+                          OnAdaptCheck="CheckPoissonAdaptAsync" OnAdapt="AdaptPoissonAsync" OnAdaptUndo="UndoPoissonAdaptAsync"
+                          OnAdaptSettingsChanged="() => _poissonAdaptReport = null" />
+        </div>
+
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             <ViewPanel Mesh="_mesh" Options="_viewOptions" FaceCounts="_faceCounts" DrawnTriangles="_drawnTriangles"
-                       Function="@_shownFunction"
+                       Function="@_shownFunction" HasSolution="CurrentSolution is not null"
                        OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnResetView="ResetViewAsync" />
         </div>
     </aside>
@@ -87,7 +100,7 @@
                     <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
                 </div>
             }
-            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine or Tool.Adapt))
+            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine or Tool.Adapt or Tool.Poisson))
             {
                 <div class="status-card error">@_error</div>
             }
@@ -119,6 +132,19 @@
                 <div class="level-scale"><span>@Num(_functionMin)</span><span>@Num(0.5 * (_functionMin + _functionMax))</span><span>@Num(_functionMax)</span></div>
             </div>
         }
+        @if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is not null)
+        {
+            <div class="level-legend">
+                <div class="level-title">solution u (FEM Poisson, f = @_solvedSource)</div>
+                <div class="level-bar">
+                    @for (int i = 0; i < MeshView.Levels; i++)
+                    {
+                        <span style="background:@MeshView.LevelCss(i)"></span>
+                    }
+                </div>
+                <div class="level-scale"><span>@Num(_solutionMin, _solutionMin, _solutionMax)</span><span>@Num(0.5 * (_solutionMin + _solutionMax), _solutionMin, _solutionMax)</span><span>@Num(_solutionMax, _solutionMin, _solutionMax)</span></div>
+            </div>
+        }
         <button class="icon-btn view-reset" @onclick="ResetViewAsync" title="Reset the camera" aria-label="Reset the camera">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" /></svg>
         </button>
@@ -131,6 +157,7 @@
     private readonly RefineInputs _refine = new();
     private readonly AdaptInputs _adapt = new();
     private readonly ViewOptions _viewOptions = new();
+    private readonly PoissonInputs _poisson = new();
 
     // running work
     private ElementReference _host;
@@ -165,6 +192,24 @@
     private AdaptReport? _errorReport;        // the indicator per tetrahedron (colour mode Error), for _errorKey
     private (TetMesh Mesh, string Function, bool Midpoints, double Tolerance, double MinEdge)? _errorKey;
 
+    // FEM Poisson: the last solution and the mesh it belongs to
+    private PoissonSolution? _solution;
+    private TetMesh? _solutionMesh;
+    private string _solvedSource = "";
+    private double _solutionMin, _solutionMax;
+
+    /// <summary>The solution, if it was computed on the mesh shown now.</summary>
+    private TetMesh? _poissonUnadapted;      // the mesh before the first adaptation to the data ("back")
+    private AdaptReport? _poissonAdaptReport; // the last check, for the current mesh
+    private string? _poissonAdaptInfo;        // what the last adaptation did
+    private int _selectedSurface = -1;     // highlighted on the model (picked or chosen by its row)
+    private int _hoveredSurface = -1;      // the row under the pointer (highlighted while there)
+    private bool _picking;
+    private bool _poissonFromExample;      // the Poisson inputs were set by picking an example
+    private bool _openPoissonAfterBuild;   // a Poisson example was picked: show the Poisson panel once its mesh is built
+
+    private PoissonSolution? CurrentSolution => _solution is not null && _solutionMesh == _mesh ? _solution : null;
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (!firstRender) return;
@@ -175,6 +220,7 @@
             return;
         }
         _narrow = await Scene.IsNarrowAsync();
+        Scene.TrianglePicked += index => _ = InvokeAsync(() => OnTrianglePickedAsync(index));
         if (_narrow) _panelOpen = false;     // phones: start with the view
 
         // ?example=<name> (a shared link): start with that example
@@ -186,6 +232,7 @@
             {
                 _domain.Apply(ex);
                 ApplyExampleFunction(ex);
+                ApplyExamplePoisson(ex);
             }
             await SetExampleInUrlAsync(ex?.Name ?? "");     // its exact name, or nothing for an unknown one
         }
@@ -197,7 +244,7 @@
     // ------------------------------------------------------------------ panel and tools
 
     /// <summary>The tools on the rail; each has a panel. FEM will be added here.</summary>
-    private enum Tool { Domain, Refine, Adapt, View }
+    private enum Tool { Domain, Refine, Adapt, Poisson, View }
 
     private Tool _tool = Tool.Domain;
     private bool _panelOpen = true;
@@ -208,17 +255,30 @@
         Tool.Domain => "Domain",
         Tool.Refine => "Curvature refinement",
         Tool.Adapt => "Adaptation to a function",
+        Tool.Poisson => "FEM: Poisson equation",
         _ => "View",
     };
 
     private string RailActive(Tool tool) => _panelOpen && _tool == tool ? "active" : "";
 
     /// <summary>Opens the tool's panel; the tool already shown closes it (like a tab bar that toggles).</summary>
-    private void SelectTool(Tool tool)
+    private async Task SelectTool(Tool tool)
     {
-        if (_panelOpen && _tool == tool) { _panelOpen = false; return; }
-        _tool = tool;
-        _panelOpen = true;
+        if (_panelOpen && _tool == tool) _panelOpen = false;
+        else { _tool = tool; _panelOpen = true; }
+        await UpdatePickingAsync();
+    }
+
+    /// <summary>Picking surfaces on the model is on while the Poisson tool is the current one (also with its panel closed on a phone).</summary>
+    private async Task UpdatePickingAsync()
+    {
+        bool on = _tool == Tool.Poisson && _mesh is not null;
+        if (on != _picking)
+        {
+            _picking = on;
+            await Scene.SetPickingAsync(on);
+            await UpdateHighlightAsync();
+        }
     }
 
     private void ClosePanel() => _panelOpen = false;
@@ -235,6 +295,7 @@
     {
         _error = null;
         ApplyExampleFunction(ex);
+        ApplyExamplePoisson(ex);
         await SetExampleInUrlAsync(ex.Name);     // the address can be shared: ?example=Torus
     }
 
@@ -261,6 +322,31 @@
         }
     }
 
+    /// <summary>
+    /// An example with a Poisson problem sets the Poisson tool's inputs; after the next build the Poisson panel opens, and the
+    /// user solves (the mesh may be refined first: the user's choice, not solved automatically). Picking another
+    /// example resets inputs that came from an example (inputs entered by hand stay).
+    /// </summary>
+    private void ApplyExamplePoisson(Example ex)
+    {
+        if (ex.Poisson is not null)
+        {
+            _poisson.Apply(ex.Poisson);
+            if (ex.AdaptTolerance > 0) _poisson.AdaptTolerance = ex.AdaptTolerance;
+            _poisson.AdaptToSource = _poisson.AdaptToBoundary = true;
+            _poissonFromExample = true;
+            _openPoissonAfterBuild = true;
+            _selectedSurface = -1;
+        }
+        else if (_poissonFromExample)
+        {
+            _poissonFromExample = false;
+            _openPoissonAfterBuild = false;
+            _poisson.Reset();
+            _selectedSurface = -1;
+        }
+    }
+
     /// <summary>Puts the example's name in the address bar (no reload, no history entry); empty removes it.</summary>
     private Task SetExampleInUrlAsync(string name) => Scene.SetQueryParamAsync("example", name);
 
@@ -276,6 +362,17 @@
         if (_narrow) _panelOpen = false;
         await BuildAsync();
         ShowPanelOnError(Tool.Domain);
+    }
+
+    /// <summary>After a build: for a Poisson example picked before it, the Poisson panel opens with its conditions (not on a phone, where the view comes first).</summary>
+    private async Task OpenPoissonIfExampleAsync()
+    {
+        if (!_openPoissonAfterBuild || _mesh is null || _error is not null) return;
+        _openPoissonAfterBuild = false;
+        if (_narrow) return;
+        _tool = Tool.Poisson;
+        _panelOpen = true;
+        await UpdatePickingAsync();
     }
 
     private async Task BuildAsync()
@@ -296,8 +393,12 @@
             _unadapted = null;
             _adaptReport = null;
             _adaptInfo = null;
+            _poissonUnadapted = null;
+            _poissonAdaptReport = null;
+            _poissonAdaptInfo = null;
             await ShowMeshAsync(mesh);
         });
+        await OpenPoissonIfExampleAsync();
     }
 
     /// <summary>Runs a meshing job (build, check or refinement) with progress over the view and Cancel; errors go to the panel.</summary>
@@ -365,6 +466,10 @@
                       || _built.YMax != settings.YMax || _built.ZMin != settings.ZMin || _built.ZMax != settings.ZMax;
         _mesh = mesh;
         _view = new MeshView(mesh);
+        _poisson.SyncSurfaces(mesh);
+        _poissonAdaptReport = null;      // a check belongs to its mesh
+        if (_selectedSurface >= 0 && mesh.SurfaceLabels[_selectedSurface] is null) _selectedSurface = -1;
+        if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is null) _viewOptions.ColorMode = ColorMode.Surface;
         _built = settings;
         _faceCounts = new int[64];
         foreach (int s in mesh.FaceSurface) if (s >= 0) _faceCounts[s]++;
@@ -397,6 +502,8 @@
             var refined = await TetMesher.RefineAsync(before, _refine.ToSettings(), progress, ct);
             _unrefined ??= before;
             _deviation = null;
+            _poissonUnadapted = null;
+            _poissonAdaptReport = null;
             _unadapted = null;          // "back" in one tool only: going back past the other tool's work would undo it
             _adaptReport = null;
             _adaptInfo = null;
@@ -456,6 +563,8 @@
             var adapted = await TetMesher.AdaptAsync(before, settings, progress, ct);
             _unadapted ??= before;
             _unrefined = null;
+            _poissonUnadapted = null;
+            _poissonAdaptReport = null;
             _deviation = null;
             _refineInfo = null;
             _adaptReport = null;
@@ -563,6 +672,133 @@
     private string Num(double v)
         => Math.Abs(v) < 1e-4 * (_functionMax - _functionMin) ? "0" : v.ToString("G4", CultureInfo.InvariantCulture);
 
+    // ------------------------------------------------------------------ FEM: Poisson
+
+    private async Task SolvePoissonAsync()
+    {
+        if (_mesh is null || _building || !Scene.Ready) return;
+        var mesh = _mesh;
+        var problem = _poisson.ToProblem(mesh);
+        if (_narrow) _panelOpen = false;
+        await RunAsync(async (progress, ct) =>
+        {
+            await progress("Assembling", 0);
+            var solution = await PoissonSolver.SolveAsync(mesh, problem, null, progress, ct);
+            _solution = solution;
+            _solutionMesh = mesh;
+            _solvedSource = problem.Source;
+            _solutionMin = double.PositiveInfinity;
+            _solutionMax = double.NegativeInfinity;
+            foreach (double v in solution.U)
+            {
+                _solutionMin = Math.Min(_solutionMin, v);
+                _solutionMax = Math.Max(_solutionMax, v);
+            }
+            _viewOptions.ColorMode = ColorMode.Solution;
+            await DrawAsync();
+        });
+        ShowPanelOnError(Tool.Poisson);
+    }
+
+    // ---- adapting the mesh to f and the boundary values
+
+    private async Task CheckPoissonAdaptAsync()
+    {
+        if (_mesh is null || _building) return;
+        var mesh = _mesh;
+        await RunAsync(async (progress, ct) =>
+        {
+            _poissonAdaptReport = await TetMesher.MeasureAdaptationAsync(mesh, _poisson.ToAdaptSettings(mesh), progress, ct);
+        });
+    }
+
+    private async Task AdaptPoissonAsync()
+    {
+        if (_mesh is null || _building || !Scene.Ready) return;
+        var before = _mesh;
+        if (_narrow) _panelOpen = false;
+        await RunAsync(async (progress, ct) =>
+        {
+            var settings = _poisson.ToAdaptSettings(before);
+            var adapted = await TetMesher.AdaptAsync(before, settings, progress, ct);
+            _poissonUnadapted ??= before;
+            _unadapted = null;          // "back" in one tool only
+            _unrefined = null;
+            _deviation = null;
+            _refineInfo = null;
+            _adaptReport = null;
+            _adaptInfo = null;
+            _poissonAdaptReport = null;
+            int splits = adapted.Statistics.AdaptSplits - before.Statistics.AdaptSplits;
+            _poissonAdaptInfo = splits == 0
+                ? "Nothing to refine: f and the boundary values are within the tolerance (or the edges are at the smallest length)."
+                : $"{splits:N0} edges split in {adapted.Statistics.AdaptRounds - before.Statistics.AdaptRounds} rounds: "
+                  + $"{before.VertexCount:N0} → {adapted.VertexCount:N0} vertices, "
+                  + $"{((adapted.Statistics.AdaptMilliseconds - before.Statistics.AdaptMilliseconds) / 1000).ToString("F2", CultureInfo.InvariantCulture)} s"
+                  + (adapted.VertexCount >= settings.MaxVertices ? " (vertex limit reached)." : ". Solve again.");
+            await ShowMeshAsync(adapted);
+        });
+        ShowPanelOnError(Tool.Poisson);
+    }
+
+    private async Task UndoPoissonAdaptAsync()
+    {
+        if (_poissonUnadapted is null || _building || !Scene.Ready) return;
+        var mesh = _poissonUnadapted;
+        await RunAsync(async (_, _) =>
+        {
+            _poissonUnadapted = null;
+            _poissonAdaptReport = null;
+            _poissonAdaptInfo = null;
+            await ShowMeshAsync(mesh);
+        });
+    }
+
+    private async Task ShowSolutionAsync()
+    {
+        if (CurrentSolution is null || _building) return;
+        _viewOptions.ColorMode = ColorMode.Solution;
+        await DrawAsync();
+    }
+
+    /// <summary>A triangle of the model was clicked (picking is on only in the Poisson tool): select its surface's row.</summary>
+    private async Task OnTrianglePickedAsync(int index)
+    {
+        if (_view is null || _tool != Tool.Poisson || index < 0 || index >= _view.TriangleSurface.Length) return;
+        int surface = _view.TriangleSurface[index];
+        if (surface < 0) return;                      // a face of the clip cut
+        _selectedSurface = surface;
+        _panelOpen = true;                            // a phone: show the row
+        StateHasChanged();
+        await UpdateHighlightAsync();
+        await Task.Yield();                           // the row exists after the render
+        await Scene.ScrollToElementAsync($"bc-row-{surface}");
+    }
+
+    private async Task SelectSurfaceAsync(int surface)
+    {
+        _selectedSurface = _selectedSurface == surface ? -1 : surface;   // clicking the selected row again ends the selection
+        await UpdateHighlightAsync();
+    }
+
+    private async Task HoverSurfaceAsync(int surface)
+    {
+        _hoveredSurface = surface;
+        await UpdateHighlightAsync();
+    }
+
+    /// <summary>The overlay on the model: the hovered row's surface, else the selected one; only in the Poisson tool.</summary>
+    private async Task UpdateHighlightAsync()
+    {
+        if (_view is null) return;
+        int s = !_picking ? -1 : _hoveredSurface >= 0 ? _hoveredSurface : _selectedSurface;
+        await Scene.SetHighlightAsync(s >= 0 ? _view.TrianglesOf(s) : []);
+    }
+
+    /// <summary>A legend value: 4 digits, 0 for rounding noise against the range.</summary>
+    private static string Num(double v, double min, double max)
+        => Math.Abs(v) < 1e-4 * (max - min) ? "0" : v.ToString("G4", CultureInfo.InvariantCulture);
+
     // ------------------------------------------------------------------ drawing
 
     private bool _drawing, _drawAgain;
@@ -605,6 +841,12 @@
                 _shownFunction = null;
             }
         }
+        double low = _functionMin, high = _functionMax;
+        if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is { } solution)
+        {
+            function = solution.U;
+            (low, high) = (_solutionMin, _solutionMax);
+        }
         double[]? errors = null;
         if (_viewOptions.ColorMode == ColorMode.Error && _shownFunction is not null && _mesh is not null)
         {
@@ -625,9 +867,11 @@
             }
         }
         var (positions, colors, values, count) = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
-            _built, function, _functionMin, _functionMax, errors, _adapt.Tolerance);
+            _built, function, low, high, errors, _adapt.Tolerance);
         _drawnTriangles = count;
         if (await Scene.SetTrianglesAsync(positions, colors, values) is string error) _error = $"Drawing failed: {error}";
+        await UpdatePickingAsync();
+        await UpdateHighlightAsync();
     }
 
     private async Task SetContoursAsync()

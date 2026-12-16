@@ -55,6 +55,21 @@ details.help[open] > summary { margin-bottom:4px; }
 .hint code { color:#c9d6e3; }
 .hint.warn { color:#e3b341; }
 
+/* FEM boundary conditions: one row per surface */
+.bc-list { display:flex; flex-direction:column; gap:10px; }
+.bc-row { display:flex; flex-direction:column; gap:4px; }
+.bc-head { display:flex; align-items:center; gap:6px; font-size:12px; min-width:0; }
+.bc-head .swatch { width:12px; height:12px; border-radius:3px; flex:0 0 auto; border:1px solid #0006; }
+.bc-head .label { font-family:Consolas, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bc-head .link { margin-left:auto; }
+.bc-fields { display:grid; grid-template-columns:110px minmax(0, 1fr); gap:6px; align-items:end; }
+.bc-fields > label { grid-column:1 / -1; }
+.bc-list.stale .label { color:var(--muted); }
+.bc-row { padding:4px 6px; margin:0 -6px; border-radius:6px; border:1px solid transparent; }
+.bc-row.selected { border-color:var(--accent); background:#ffffff0a; }
+.bc-row .bc-head { cursor:pointer; }
+input.formula-line { width:100%; padding:6px 8px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; font-family:Consolas, "Cascadia Mono", monospace; font-size:13px; min-height:32px; }
+
 /* inputs */
 label { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--muted); }
 label.check { flex-direction:row; align-items:center; gap:8px; font-size:13px; color:var(--text); min-height:28px; }

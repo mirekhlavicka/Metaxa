@@ -8,11 +8,18 @@ namespace Metaxa.Meshing;
 /// cancel). A tetrahedron whose largest error is above <see cref="Tolerance"/> × (max g − min g) gets its longest edge
 /// split, as in the curvature refinement (conforming bisection, new boundary vertices projected onto the exact surfaces,
 /// curves and corners, quality improvement around them). Rounds repeat until nothing is marked or a limit is reached.
+/// <see cref="SurfaceFunctions"/> adds functions given on surfaces (e.g. boundary data of FEM): a boundary triangle of
+/// surface s is measured the same way (its centroid, with <see cref="Midpoints"/> its 3 edge midpoints) against the
+/// linear interpolation of that surface's function, relative to its range over the surface, and its longest edge is split
+/// when it is above the tolerance. <see cref="Function"/> may then be empty.
 /// </summary>
 public sealed record AdaptSettings
 {
     /// <summary>The function g(x, y, z), in the syntax of the constraints (sdf(...) of the domain's meshes is allowed).</summary>
     public string Function { get; init; } = "";
+
+    /// <summary>Functions on surfaces, by surface id (0..63, as <see cref="TetMesh.FaceSurface"/>), in the same syntax.</summary>
+    public IReadOnlyDictionary<int, string>? SurfaceFunctions { get; init; }
 
     /// <summary>Largest allowed interpolation error, relative to the range of g over the mesh.</summary>
     public double Tolerance { get; init; } = 0.02;
@@ -38,8 +45,11 @@ public sealed record AdaptSettings
     /// <summary>Throws <see cref="ArgumentException"/> when the settings are not usable.</summary>
     public void Validate()
     {
-        if (string.IsNullOrWhiteSpace(Function))
+        bool surfaces = SurfaceFunctions is { Count: > 0 };
+        if (string.IsNullOrWhiteSpace(Function) && !surfaces)
             throw new ArgumentException("Enter the function g(x, y, z).");
+        if (surfaces && SurfaceFunctions!.Keys.Any(s => s < 0 || s > 63))
+            throw new ArgumentException("Surface ids must be 0 to 63.");
         if (!(Tolerance > 0 && Tolerance < 1))
             throw new ArgumentException("The tolerance must be between 0 and 1.");
         if (Rounds < 1 || Rounds > 20)
@@ -56,5 +66,9 @@ public sealed record AdaptSettings
 /// largest interpolation error relative to that range, the tetrahedra a round of adaptation would refine now (above the
 /// tolerance and with an edge above the smallest), and the tetrahedra where g is undefined (NaN) somewhere. Errors: the
 /// indicator of every tetrahedron relative to the range (NaN where undefined), e.g. for colouring the mesh by it.
+/// With surface functions also the boundary triangles above the tolerance (MarkedTriangles; with an edge above the
+/// smallest) and the largest triangle error relative to its surface's range (MaxSurfaceError). Without g (only surface
+/// functions) Min and Max are NaN, Marked is 0 and Errors is null.
 /// </summary>
-public sealed record AdaptReport(double Min, double Max, double MaxError, int Marked, int Tetrahedra, int Undefined, double[]? Errors = null);
+public sealed record AdaptReport(double Min, double Max, double MaxError, int Marked, int Tetrahedra, int Undefined, double[]? Errors = null,
+    int MarkedTriangles = 0, double MaxSurfaceError = 0);

@@ -305,4 +305,44 @@ public class PoissonTests(ITestOutputHelper output)
             new SolverSettings { Preconditioner = Preconditioner.None },
             (_, _) => { cts.Cancel(); return ValueTask.CompletedTask; }, cts.Token));
     }
+    // ---- adapting to the data: new boundary vertices on the exact surface against at the edge midpoints
+
+    [Theory]
+    [InlineData("sphere Dirichlet")]
+    [InlineData("sphere Neumann")]
+    [InlineData("sphere Robin")]
+    [InlineData("cylinder mixed")]
+    public async Task Adapting_with_projected_boundary_vertices_beats_midpoints(string name)
+    {
+        var (constraints, conditions) = Convergence(name);
+        var coarse = await Mesh(constraints, 8);
+        var rows = new List<string>();
+        double? projectedL2 = null, midpointL2 = null;
+        var c0 = conditions(coarse);
+        var s0 = await PoissonSolver.SolveAsync(coarse, new PoissonProblem { Source = U, Conditions = c0 });
+        rows.Add($"coarse: vertices {coarse.VertexCount}, L2 {ErrorNorms.L2(coarse, s0.U, Ux):E3}, H1 {ErrorNorms.H1Semi(coarse, s0.U, Dx, Dy, Dz):E3}");
+        foreach (bool project in new[] { true, false })
+        {
+            var surfaceFunctions = new Dictionary<int, string>();
+            foreach (var bc in c0)
+                for (int sid = 0; sid < 64; sid++)
+                    if (coarse.SurfaceLabels[sid] == bc.Surface) surfaceFunctions[sid] = bc.Value;
+            var adapted = await TetMesher.AdaptAsync(coarse, new AdaptSettings
+            {
+                Function = U, SurfaceFunctions = surfaceFunctions, Tolerance = 0.002, Rounds = 4, MinEdgeFraction = 0.125,
+                ProjectBoundary = project,
+            });
+            var s = await PoissonSolver.SolveAsync(adapted, new PoissonProblem { Source = U, Conditions = conditions(adapted) });
+            Assert.True(s.Converged);
+            double l2 = ErrorNorms.L2(adapted, s.U, Ux), h1 = ErrorNorms.H1Semi(adapted, s.U, Dx, Dy, Dz);
+            rows.Add($"{(project ? "projected" : "midpoints")}: vertices {adapted.VertexCount}, L2 {l2:E3}, H1 {h1:E3}, " +
+                     $"worst tet {adapted.Statistics.MinQuality:F2}");
+            if (project) projectedL2 = l2; else midpointL2 = l2;
+        }
+        foreach (var r in rows) output.WriteLine($"{name} {r}");
+        // Dirichlet values are imposed at the vertices either way: about equal. A flux through the curved sphere (Neumann,
+        // Robin) needs its true area and normals: there the projected vertices win clearly.
+        Assert.True(projectedL2 <= midpointL2 * 1.01, $"projected {projectedL2} midpoints {midpointL2}");
+        if (name is "sphere Neumann" or "sphere Robin") Assert.True(projectedL2 < 0.95 * midpointL2, $"projected {projectedL2} midpoints {midpointL2}");
+    }
 }

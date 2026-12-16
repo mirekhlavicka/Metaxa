@@ -5,7 +5,7 @@ namespace Metaxa.Web.Services;
 
 public enum ClipAxis { None, X, Y, Z }
 
-public enum ColorMode { Surface, Quality, Function, Error }
+public enum ColorMode { Surface, Quality, Function, Error, Solution }
 
 /// <summary>
 /// Turns a <see cref="TetMesh"/> into triangles for the renderer. With a clip plane only the tetrahedra whose
@@ -74,6 +74,17 @@ public sealed class MeshView
     /// <summary>Faces drawn per surface id (with the current clip).</summary>
     public int[] SurfaceFaceCounts { get; } = new int[64];
 
+    /// <summary>Surface id of each triangle of the last <see cref="Build"/> (−1 for faces of the clip cut), for picking.</summary>
+    public int[] TriangleSurface { get; private set; } = [];
+
+    /// <summary>The drawn triangles of a surface (indices into the last <see cref="Build"/>), as raw int32 bytes for scene.js.</summary>
+    public byte[] TrianglesOf(int surface)
+    {
+        var list = new List<int>();
+        for (int i = 0; i < TriangleSurface.Length; i++) if (TriangleSurface[i] == surface) list.Add(i);
+        return MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(list)).ToArray();
+    }
+
     /// <summary>
     /// Triangles to draw: positions and colours (9 floats per triangle each) as raw bytes for scene.js.
     /// <paramref name="clip"/> is 0..1 across the box along <paramref name="axis"/>; <paramref name="flip"/> keeps the other side.
@@ -103,6 +114,7 @@ public sealed class MeshView
         var positions = new List<float>();
         var colors = new List<float>();
         var values = function is null ? null : new List<float>();
+        var triangleSurface = new List<int>();
         double scale = high > low ? 1 / (high - low) : 0;
         var tets = _mesh.Tetrahedra;
         var (x, y, z) = (_mesh.X, _mesh.Y, _mesh.Z);
@@ -122,6 +134,7 @@ public sealed class MeshView
 
                 int surface = _surface[t * 4 + f];
                 if (surface >= 0) SurfaceFaceCounts[surface]++;
+                triangleSurface.Add(surface);
                 var (r, g, bl) = mode == ColorMode.Quality ? QualityColor(_quality[t])
                     : mode == ColorMode.Error && errors is not null ? ErrorColor(errors[t] / tolerance)
                     : surface >= 0 ? SurfaceColor(surface) : (0.62f, 0.64f, 0.67f);   // cut faces: grey
@@ -138,6 +151,7 @@ public sealed class MeshView
                 }
             }
         }
+        TriangleSurface = [.. triangleSurface];
         return (ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9);
     }
 

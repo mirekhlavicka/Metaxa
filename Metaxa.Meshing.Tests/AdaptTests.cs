@@ -144,4 +144,59 @@ public class AdaptTests(ITestOutputHelper output)
         var v = TetMesher.EvaluateFunction(m, "x + 2*y");
         Assert.Equal(m.X[5] + 2 * m.Y[5], v[5], 12);
     }
+    // ---- functions on surfaces (boundary data)
+
+    private static int SurfaceId(TetMesh m, Func<string, bool> which) => Array.FindIndex(m.SurfaceLabels, l => l is not null && which(l));
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public async Task Surface_functions_refine_only_their_surface(bool midpoints, bool quality)
+    {
+        // a narrow peak on the side of the cylinder; nothing on the ends, no volume function
+        var before = await Build("cylinder", quality);
+        int side = SurfaceId(before, l => l.Contains("x*x"));
+        var adapt = new AdaptSettings
+        {
+            SurfaceFunctions = new Dictionary<int, string> { [side] = "exp(-30*((x - 0.8)**2 + y*y + z*z))" },
+            Tolerance = 0.005, Midpoints = midpoints, Rounds = 5,
+        };
+        var r0 = await TetMesher.MeasureAdaptationAsync(before, adapt);
+        var m = await TetMesher.AdaptAsync(before, adapt);
+        var r1 = await TetMesher.MeasureAdaptationAsync(m, adapt);
+        output.WriteLine($"vertices {before.VertexCount} -> {m.VertexCount}, surface error {r0.MaxSurfaceError:F4} -> {r1.MaxSurfaceError:F4}, "
+            + $"triangles marked {r0.MarkedTriangles} -> {r1.MarkedTriangles}, worst tet {m.Statistics.MinQuality:F2}");
+
+        AssertValid(m);
+        Assert.True(double.IsNaN(r0.Min) && r0.Marked == 0 && r0.Errors is null);     // no volume function
+        Assert.True(r0.MarkedTriangles > 0);
+        Assert.True(r1.MaxSurfaceError < 0.5 * r0.MaxSurfaceError, $"{r0.MaxSurfaceError} -> {r1.MaxSurfaceError}");
+        Assert.True(m.Statistics.MinQuality > 0.25);
+        // the new vertices are near the peak at (0.8, 0, 0): the far side x < -0.3 keeps its vertex count
+        int Far(TetMesh t) => Enumerable.Range(0, t.VertexCount).Count(v => t.X[v] < -0.3);
+        Assert.True(Far(m) <= Far(before) * 1.05 + 5, $"far side {Far(before)} -> {Far(m)}");
+        Assert.True(m.VertexCount > before.VertexCount);
+    }
+
+    [Fact]
+    public async Task Volume_and_surface_functions_together_and_validation()
+    {
+        var before = await Build("sphere");
+        int sphere = SurfaceId(before, _ => true);
+        var both = new AdaptSettings { Function = Peak, SurfaceFunctions = new Dictionary<int, string> { [sphere] = "tanh(10*z)" }, Rounds = 3 };
+        var r = await TetMesher.MeasureAdaptationAsync(before, both);
+        Assert.True(r.Marked > 0 && r.MarkedTriangles > 0);
+        var m = await TetMesher.AdaptAsync(before, both);
+        AssertValid(m);
+        var r1 = await TetMesher.MeasureAdaptationAsync(m, both);
+        Assert.True(r1.MaxError < r.MaxError && r1.MaxSurfaceError < r.MaxSurfaceError);
+
+        // a surface with a constant function or with no faces changes nothing
+        var still = await TetMesher.AdaptAsync(before, new AdaptSettings { SurfaceFunctions = new Dictionary<int, string> { [sphere] = "2", [40] = "x" } });
+        Assert.Equal(before.VertexCount, still.VertexCount);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => TetMesher.AdaptAsync(before, new AdaptSettings()));
+        await Assert.ThrowsAsync<ArgumentException>(() => TetMesher.AdaptAsync(before, new AdaptSettings { SurfaceFunctions = new Dictionary<int, string> { [64] = "x" } }));
+        await Assert.ThrowsAsync<ArgumentException>(() => TetMesher.AdaptAsync(before, new AdaptSettings { SurfaceFunctions = new Dictionary<int, string> { [sphere] = "x +" } }));
+    }
 }

@@ -1,0 +1,214 @@
+@* The FEM Poisson panel: −∇·(k∇u) = f with a condition per surface (P1 elements). It edits Inputs; the shell solves
+   and draws u. Surfaces without a condition are insulated (Neumann 0). *@
+<p class="hint">Click a surface on the model to find its row (or point at a row to see its surface). Solves −∇·(k ∇u) = f on the mesh with linear (P1) elements. Each surface gets a condition: Dirichlet
+    u = g, Neumann k ∂u/∂n = g (0 = insulated, the default) or Robin k ∂u/∂n + α u = g. Formulas in x, y, z.</p>
+@if (Mesh is null)
+{
+    <p class="hint">Build a mesh first.</p>
+}
+else
+{
+    <Section Title="Equation">
+        <label>
+            Right side f(x, y, z)
+            <textarea class="formula" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Right side f"
+                      @bind="Inputs.Source" @bind:event="oninput"></textarea>
+        </label>
+        <NumberInput Label="Conductivity k" Title="A positive constant" @bind-Value="Inputs.Conductivity" min="0.001" step="0.1" />
+    </Section>
+
+    <Section Title="Boundary conditions">
+        <div class="bc-list">
+            @for (int s = 0; s < 64; s++)
+            {
+                var label = Mesh.SurfaceLabels[s];
+                if (label is null) continue;
+                var row = Inputs.Find(label);
+                if (row is null) continue;     // the shell adds the rows when it shows a mesh
+                int surface = s;
+                <div class="bc-row @(Selected == s ? "selected" : "")" id="bc-row-@s"
+                     @onmouseenter="() => OnHover.InvokeAsync(surface)" @onmouseleave="() => OnHover.InvokeAsync(-1)">
+                    <div class="bc-head" @onclick="() => OnSelect.InvokeAsync(surface)" title="Show this surface on the model">
+                        <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
+                        <span class="label" title="@label">@label</span>
+                    </div>
+                    <div class="bc-fields">
+                        <select value="@row.Kind" aria-label="Kind of condition on @label"
+                                @onchange="e => row.Kind = Enum.Parse<BoundaryKind>((string)e.Value!)">
+                            <option value="Neumann">Neumann</option>
+                            <option value="Dirichlet">Dirichlet</option>
+                            <option value="Robin">Robin</option>
+                        </select>
+                        <input class="formula-line" spellcheck="false" autocapitalize="off" autocomplete="off"
+                               aria-label="g on @label" title="@ValueTitle(row.Kind)" @bind="row.Value" @bind:event="oninput" />
+                        @if (row.Kind == BoundaryKind.Robin)
+                        {
+                            <NumberInput Label="α" Title="α ≥ 0 in k ∂u/∂n + α u = g" @bind-Value="row.Alpha" min="0" step="0.5" />
+                        }
+                    </div>
+                </div>
+            }
+        </div>
+        @{ var stale = Inputs.Rows.Where(r => !PoissonInputs.InMesh(r, Mesh)).ToList(); }
+        @if (stale.Count > 0)
+        {
+            <p class="hint">Conditions kept for surfaces the current mesh does not have (used again if they come back):</p>
+            <div class="bc-list stale">
+                @foreach (var r in stale)
+                {
+                    <div class="bc-head">
+                        <span class="label" title="@r.Surface">@r.Surface: @r.Kind @r.Value</span>
+                        <button class="link" @onclick="() => Inputs.Rows.Remove(r)">remove</button>
+                    </div>
+                }
+            </div>
+        }
+        @if (!Inputs.FixesU(Mesh))
+        {
+            <p class="hint warn">No Dirichlet or Robin surface: u is fixed only up to a constant (shown with mean 0), and a solution
+                exists only if the sources balance, ∫f + ∫g = 0 over the Neumann surfaces.</p>
+        }
+    </Section>
+
+    <Section Title="Adapt the mesh to the data" Open="false">
+        <p class="hint">Refines where linear interpolation does not resolve f (in the tetrahedra) or a surface's value g (on its
+            boundary triangles), each relative to its own range. New boundary vertices go onto the exact surfaces. Smooth data
+            do not guarantee a small error in u: corners and edges of the domain can still need more. Solve again afterwards.</p>
+        <label class="check"><input type="checkbox" @bind="Inputs.AdaptToSource" @bind:after="AdaptChanged" /> the right side f</label>
+        <label class="check"><input type="checkbox" @bind="Inputs.AdaptToBoundary" @bind:after="AdaptChanged" /> the boundary values g</label>
+        <div class="row2">
+            <NumberInput Label="Tolerance" Title="Largest allowed interpolation error, relative to the range of each function"
+                         @bind-Value="Inputs.AdaptTolerance" @bind-Value:after="AdaptChanged" min="0.0005" max="0.5" step="0.005" />
+            <NumberInput Label="Rounds" Title="Most mark-and-split rounds" @bind-Value="Inputs.AdaptRounds" min="1" max="20" />
+        </div>
+        <div class="row2">
+            <NumberInput Label="Smallest edge (cells)" Title="Edges up to this length (in cells) are not split"
+                         @bind-Value="Inputs.AdaptMinEdgeFraction" @bind-Value:after="AdaptChanged" min="0.01" max="1" step="0.0625" />
+            <NumberInput Label="Most vertices" Title="No more splits once the mesh has this many vertices"
+                         @bind-Value="Inputs.AdaptMaxVertices" min="1000" step="10000" />
+        </div>
+        <label class="check" title="Also at the edge midpoints (finds saddles; about 2.5× the evaluations)">
+            <input type="checkbox" @bind="Inputs.AdaptMidpoints" @bind:after="AdaptChanged" /> also measure at the edge midpoints
+        </label>
+        <label class="check" title="Off: new boundary vertices stay at the edge midpoints, on the old flat facets (for a comparison)">
+            <input type="checkbox" @bind="Inputs.AdaptProjectBoundary" /> new boundary vertices on the exact surfaces
+        </label>
+        @if (AdaptReport is { } r)
+        {
+            <table class="stats">
+                @if (Inputs.AdaptToSource)
+                {
+                    <tr><td>f: largest error / range</td><td>@(double.IsNaN(r.Min) ? "–" : r.MaxError.ToString("F4", CultureInfo.InvariantCulture))</td></tr>
+                    <tr><td>Tetrahedra above the tolerance</td><td>@r.Marked.ToString("N0") of @r.Tetrahedra.ToString("N0")</td></tr>
+                }
+                @if (Inputs.AdaptToBoundary)
+                {
+                    <tr><td>g: largest error / range</td><td>@r.MaxSurfaceError.ToString("F4", CultureInfo.InvariantCulture)</td></tr>
+                    <tr><td>Boundary triangles above the tolerance</td><td>@r.MarkedTriangles.ToString("N0")</td></tr>
+                }
+            </table>
+        }
+        <div class="row2">
+            <button @onclick="OnAdaptCheck" disabled="@Building" title="Measure the interpolation errors (does not change the mesh)">Check</button>
+            <button @onclick="OnAdapt" disabled="@Building" title="Refine the mesh to the data">Adapt the mesh</button>
+        </div>
+        @if (CanUndoAdapt)
+        {
+            <button @onclick="OnAdaptUndo" disabled="@Building">Back to the mesh before adaptation</button>
+        }
+        @if (AdaptInfo is not null)
+        {
+            <p class="hint">@AdaptInfo</p>
+        }
+    </Section>
+
+    <Section Title="Solution">
+        @if (Solution is not null)
+        {
+            <table class="stats">
+                <tr><td>Unknowns</td><td>@Solution.Unknowns.ToString("N0")</td></tr>
+                <tr><td>Nonzeros of the matrix</td><td>@Solution.NonZeros.ToString("N0")</td></tr>
+                <tr><td>CG iterations (IC(0))</td><td>@Solution.Iterations@(Solution.Converged ? "" : " (not converged)")</td></tr>
+                <tr><td>Relative residual</td><td>@Solution.RelativeResidual.ToString("E1", CultureInfo.InvariantCulture)</td></tr>
+                <tr><td>Range of u</td><td>@Num(Solution.U.Min()) … @Num(Solution.U.Max())</td></tr>
+                <tr><td>Assembly / solve</td><td>@Ms(Solution.AssemblyMilliseconds) / @Ms(Solution.SolveMilliseconds)</td></tr>
+                @if (Solution.PureNeumann)
+                {
+                    <tr><td>Imbalance (∫f + ∫g) / ∫|…|</td><td>@Solution.CompatibilityMismatch.ToString("E1", CultureInfo.InvariantCulture)</td></tr>
+                }
+            </table>
+            @if (Solution.PureNeumann && Math.Abs(Solution.CompatibilityMismatch) > 1e-3)
+            {
+                <p class="hint warn">The sources do not balance: this u solves the problem with the imbalance spread evenly over the
+                    vertices. Add a Dirichlet or Robin surface, or change f or g.</p>
+            }
+            <button @onclick="OnShow" disabled="@Building">Show u</button>
+        }
+        else
+        {
+            <p class="hint">Not solved for the current mesh.</p>
+        }
+    </Section>
+
+    <div class="panel-foot">
+        @if (Building)
+        {
+            <button class="primary" @onclick="OnCancel">Cancel</button>
+        }
+        else
+        {
+            <button class="primary" @onclick="OnSolve">Solve</button>
+        }
+        @if (Error is not null)
+        {
+            <div class="msg error">@Error</div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public PoissonInputs Inputs { get; set; } = default!;
+    [Parameter] public TetMesh? Mesh { get; set; }
+
+    /// <summary>The solution on the current mesh, or null.</summary>
+    [Parameter] public PoissonSolution? Solution { get; set; }
+
+    /// <summary>The surface picked on the model or by its row (highlighted), or −1.</summary>
+    [Parameter] public int Selected { get; set; } = -1;
+
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    [Parameter] public EventCallback OnSolve { get; set; }
+    [Parameter] public EventCallback OnShow { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    /// <summary>The last check of the adaptation to the data on the current mesh, or null.</summary>
+    [Parameter] public AdaptReport? AdaptReport { get; set; }
+    [Parameter] public string? AdaptInfo { get; set; }
+    [Parameter] public bool CanUndoAdapt { get; set; }
+    [Parameter] public EventCallback OnAdaptCheck { get; set; }
+    [Parameter] public EventCallback OnAdapt { get; set; }
+    [Parameter] public EventCallback OnAdaptUndo { get; set; }
+
+    /// <summary>A setting of the check changed: the last check no longer applies.</summary>
+    [Parameter] public EventCallback OnAdaptSettingsChanged { get; set; }
+
+    private Task AdaptChanged() => OnAdaptSettingsChanged.InvokeAsync();
+
+    /// <summary>A row's surface was chosen (its header clicked).</summary>
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+
+    /// <summary>The pointer is over a row (its surface), or left it (−1).</summary>
+    [Parameter] public EventCallback<int> OnHover { get; set; }
+
+    private static string ValueTitle(BoundaryKind kind) => kind switch
+    {
+        BoundaryKind.Dirichlet => "u = g",
+        BoundaryKind.Robin => "k ∂u/∂n + α u = g",
+        _ => "k ∂u/∂n = g (outward normal; 0 = insulated)",
+    };
+
+    private static string Num(double v) => double.IsFinite(v) ? v.ToString("G4", CultureInfo.InvariantCulture) : "–";
+    private static string Ms(double ms) => ms < 1000 ? $"{ms:F0} ms" : $"{(ms / 1000).ToString("F2", CultureInfo.InvariantCulture)} s";
+}
