@@ -7,6 +7,7 @@ Guidance for Claude Code in this repository.
 A 3D tetrahedral mesher for domains given by inequalities in x, y, z, plus a client-side Blazor WebAssembly viewer. It is the 3D successor of the 2D mesher in `../ThreeChartDemo` and a rewrite of the older `../Ineq3DOnline/Ineq3DMesh`. FEM (heat or wave) on these meshes comes later.
 
 - `Metaxa.Meshing/` is a class library with no UI. It depends only on NCalc 6.2.0.
+- `Metaxa.FEM/` (2026-12-16) is the finite element library on `TetMesh`; it depends only on `Metaxa.Meshing`. Tests: `Metaxa.FEM.Tests` (references `Metaxa.Meshing.Tests` for its domain list, and CSparse.NET 4.4.1, LGPL, as a reference direct solver, tests only).
 - `Metaxa.Web/` is Blazor WebAssembly with ThreeJS. It references the library and only builds input settings and draws the result.
 
 ## Commands
@@ -17,6 +18,7 @@ dotnet run --project Metaxa.Web --launch-profile http        # http://localhost:
 dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish   # AOT + SIMD, about 2 min, needs wasm-tools
 run-aot.cmd [serve]                                                  # publish (unless "serve") and serve publish/wwwroot on http://localhost:5180 (python http.server; 8080 is reserved by Windows on this machine)
 dotnet test Metaxa.Meshing.Tests -c Release                          # about 20 s; Release, Debug is much slower
+dotnet test Metaxa.FEM.Tests -c Release                              # about 10 s
 ```
 
 - The SDK is pinned in `global.json` (.NET 11, `net11.0`).
@@ -105,6 +107,16 @@ dotnet test Metaxa.Meshing.Tests -c Release                          # about 20 
   - each vertex has its flags;
   - `SurfaceLabels` holds the text of each surface;
   - `Statistics` holds the numbers of the run.
+
+## Library: Metaxa.FEM
+
+- **P1 Poisson** (2026-12-16, step 1 of FEM; plan in the user's memory: own solver, no numeric library in the product): `PoissonSolver.SolveAsync(mesh, PoissonProblem, SolverSettings?, MeshProgress?, ct)` solves −∇·(k∇u) = f, k a constant, f a formula. `BoundaryCondition` per surface, keyed by the label text (`TetMesh.SurfaceLabels`, whitespace and case ignored, so it survives rebuilds; all surfaces with that label): Dirichlet u = g, Neumann k∂u/∂n = g, Robin k∂u/∂n + αu = g (α constant). Surfaces without a condition and faces without a surface (NaN region) are Neumann 0 (the user's choice). Labels the mesh lacks go to `UnmatchedSurfaces`.
+  - Dirichlet vertices = vertices flagged with any Dirichlet surface (value of the lowest-numbered one), eliminated into the right side. Stiffness exact, load by the 4-point degree-2 rule, boundary data by the 3-point degree-2 rule, Robin mass exact (A/12 (1 + δ)).
+  - Pure Neumann (no Dirichlet, no Robin): `CompatibilityMismatch` = Σb / Σ|contributions| (the examples must make it about 0); the discrete right side gets its mean subtracted, the last unknown is pinned, u is shifted to ∫u = 0.
+  - `SparseMatrix` (CSR, both triangles, pattern from edge keys), `Ordering.ReverseCuthillMcKee` (pseudo-peripheral start), `ConjugateGradient.SolveAsync` (progress "Solving" every 25 iterations, cancellation), preconditioners `None` / `Jacobi` / `IncompleteCholesky` (IC(0), diagonal shift 1e-3 doubled on breakdown; the default). Tolerance 1e-10 relative.
+  - `ErrorNorms.L2` / `H1Semi` (Keast 11-point degree 4) against an exact solution: for tests and the paper only; the UI will not show exact solutions or errors (the user's decision).
+  - Results (native): manufactured u = sin x e^y cos z, 8/16/32 divisions: L² rate 1.97–2.26, H¹ 0.98–1.07 for the sphere with Dirichlet, Neumann (+ a Dirichlet plane), Robin, and the cylinder with Dirichlet ends and a Neumann side; IC(0) CG iterations 11–20–37 (Dirichlet), 16–27–52 (Robin), 17–30–57 (Neumann). All 25 mesher test domains, both modes: 4–26 iterations, 12k unknowns (gyroid) in 90 ms assembly + 4 ms solve. Jacobi needs about 3× the iterations of IC(0); all preconditioners agree with CSparse's Cholesky to 1e-12.
+  - Tests (`PoissonTests`): linear patch tests (Dirichlet on box, sphere, sphere with a bore; Neumann and Robin on box faces) exact to 1e-8; convergence rates; pure Neumann (cos πx cos πy cos πz) and an incompatible case reported; preconditioners vs direct; IC(0) exact on a tridiagonal matrix; RCM a permutation that narrows the band; all mesher domains; bad input; cancellation.
 
 ## Web: Metaxa.Web
 

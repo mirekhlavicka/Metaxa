@@ -1,4 +1,6 @@
 <Solution>
+  <Project Path="Metaxa.FEM/Metaxa.FEM.csproj" />
+  <Project Path="Metaxa.FEM.Tests/Metaxa.FEM.Tests.csproj" />
   <Project Path="Metaxa.Meshing/Metaxa.Meshing.csproj" />
   <Project Path="Metaxa.Meshing.Tests/Metaxa.Meshing.Tests.csproj" />
   <Project Path="Metaxa.Web/Metaxa.Web.csproj" />

@@ -450,3 +450,21 @@ everything after parsing are unchanged; only the grammar paragraph needs updatin
   ellipsoid with a slanted bore 2 665 → 25 385, +2 196 / +27, 0.153 → 0.017, −2.4e-3; sphere cut by a curved surface,
   edge 6 833 → 14 167, +1 546 / +86, 0.117 → 0.012; half ball, peak at the sharp edge 2 256 → 4 527, +424 / +19,
   2.4e-4. Worst tetrahedron 0.40–0.53 (pipe tee at tol 0.02: 0.24). Candidates for the paper's comparison figure.
+
+## FEM step 1: P1 Poisson (2026-12-16, `Metaxa.FEM`)
+
+- −∇·(k∇u) = f, k constant; conditions per surface (leaf or box face, keyed by label text): Dirichlet u = g,
+  Neumann k∂u/∂n = g, Robin k∂u/∂n + αu = g; default Neumann 0 (also faces at an undefined region).
+- P1 on the mesh vertices; Dirichlet vertices (flag of any Dirichlet surface) eliminated; stiffness exact; load 4-point
+  degree-2 rule per tetrahedron; boundary data 3-point degree-2 rule per triangle; Robin mass exact. Pure Neumann: mean of
+  the discrete right side subtracted, one unknown pinned, u shifted to ∫u = 0; mismatch reported.
+- Own solver (WebAssembly, single thread): CSR, reverse Cuthill–McKee, CG with IC(0) (diagonal shift on breakdown),
+  tolerance 1e-10 relative. CSparse.NET Cholesky only as a test reference (agreement 1e-12).
+- Manufactured u = sin x e^y cos z (−Δu = u), 8 / 16 / 32 divisions (fast mode), L² and H¹-seminorm errors (Keast 11-point):
+  - sphere r 0.9, Dirichlet: unknowns 307 / 2 733 / 23 413; L² 4.34e-3, 1.10e-3, 2.69e-4; H¹ 0.163, 0.0817, 0.0408; CG 11 / 20 / 37.
+  - sphere cut by z > −0.3, Neumann on the sphere, Dirichlet on the plane: L² 5.65e-3, 1.43e-3, 3.64e-4; H¹ 0.142, 0.0710, 0.0357; CG 17 / 30 / 57.
+  - sphere, Robin α = 3: L² 4.44e-3, 1.11e-3, 2.71e-4; H¹ 0.161, 0.0814, 0.0407; CG 16 / 27 / 52.
+  - cylinder r 0.8, |z| < 0.7, Dirichlet ends, Neumann side: L² 5.91e-3, 1.23e-3, 3.13e-4; H¹ 0.164, 0.0777, 0.0388; CG 16 / 27 / 53.
+  - rates L² 1.97–2.26, H¹ 0.98–1.07.
+- All 25 mesher test domains (u = e^x sin y + z², Dirichlet everywhere), fast and quality mode: CG 4–26 iterations;
+  gyroid 12 000 unknowns: assembly 90 ms, solve 4 ms (native). Jacobi about 3× the iterations of IC(0).
