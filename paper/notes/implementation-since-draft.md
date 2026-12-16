@@ -14,8 +14,11 @@ Contents:
 2. Reveal small features (a priori refinement of the background mesh) — `TetMesher.Reveal.cs`
 3. SDF leaves: signed distance to a triangle mesh — `Sdf/`, `Expressions/GradientCompiler.cs`, `TetMesher.Apriori.cs`
 4. Where it could go in the paper, and references to check
-5. Negation `not` / `!` in the domain text (2026-12-14, **not yet in the paper**: `domain.tex` still says "there is no
-   negation") — `DomainExpression.cs`
+5. Negation `not` / `!` in the domain text — `DomainExpression.cs`
+6. Invalid solids and the mesh check — `Sdf/MeshCheck.cs`, `Sdf/TriangleMeshDistance.cs`, `MeshDiagnostics.cs`
+7. Adaptation to a function — `TetMesher.Adapt.cs`
+
+Sections 5–7 were incorporated into the paper on 2026-12-16 (domain.tex, adaptation.tex, results.tex).
 
 ---
 

@@ -1,0 +1,56 @@
+\section{Adaptation to a function with exact projection}\label{sec:adapt}
+% Code: TetMesher.Adapt.cs (AdaptAsync, InterpolationErrorAsync, MarkForFunctionAsync, MeasureAdaptationAsync),
+%       AdaptSettings.cs, TetMesher.Refine.cs (RefineEdge, SplitEdge, ImproveAfterSplitsAsync; _projectNew, _adapting)
+
+A finite element computation needs a mesh that resolves not only the geometry but also the data and,
+later, the solution: a boundary layer, a steep front, a load concentrated near an edge. The first step
+towards this is to adapt a finished mesh to a function $g(x,y,z)$ given by the user---an initial
+condition, a boundary datum, or a known solution---by refining it where the piecewise linear interpolant
+of $g$ is poor. The function is a formula of the same grammar as the leaves, and may contain signed
+distances to triangle meshes. The refinement reuses the bisection of Section~\ref{sec:refinement}, and
+with it the property that matters here: every new vertex on the boundary is projected onto the exact
+surface, curve or corner it belongs to. A solution-based error indicator can later take the place of
+$g$ without changing anything else.
+
+\paragraph{Indicator.}
+For a tetrahedron $T$ with vertices $v_1,\dots,v_4$ and centroid $c_T$, the indicator is the
+interpolation error at the centroid,
+\begin{equation}\label{eq:adapt-indicator}
+  e_T = \Bigl| g(c_T) - \tfrac14\textstyle\sum_{i=1}^4 g(v_i) \Bigr| ,
+\end{equation}
+and, optionally, also the largest error at the midpoints $m_{ab}$ of its six edges,
+$\max_{ab}|g(m_{ab})-\tfrac12(g(a)+g(b))|$. The centroid alone can miss saddles: for $g=x^2-y^2$ the curvatures along $x$ and $y$
+cancel at the centroid of a tetrahedron that extends equally in both directions, but not at its edge
+midpoints (on a cube with two crossing holes the largest centroid error is $0.0042$ of the range of $g$,
+the largest midpoint error $0.0092$). Midpoint values are computed once per edge in each round. A tetrahedron is
+\emph{marked} if
+\begin{equation}
+  e_T > \tau_g\,\bigl(\max g - \min g\bigr)
+\end{equation}
+and its longest edge is longer than $h/16$, where the range of $g$ is taken over all points evaluated in
+the round and $\tau_g$ is a relative tolerance (default $0.02$). A tetrahedron where $g$ is undefined at
+one of these points is never marked.
+
+\paragraph{Splitting and projection.}
+The longest edge of every marked tetrahedron is split, each edge once, in the order of decreasing error
+(ties broken by the edge key, so the result is deterministic), by the bisection of
+Section~\ref{sec:refinement}: weakened longest-edge propagation with ratio $1.25$, bisection of the edge in all
+tetrahedra around it, and, for a boundary edge, the new vertex placed at the projection of the midpoint
+onto the surfaces of the edge---one surface for an edge on a surface, two for an edge on a curve. After the
+splits of a round, the mesh is improved around the new vertices as after a curvature refinement (smoothing,
+flips and angle flips, with the boundary chords kept within $\delta/L\le0.03$), except that edge collapses are
+switched off, since they would remove the vertices just added. Rounds of measuring, marking and splitting
+repeat until nothing is marked, or up to six rounds or $300\,000$ vertices.
+
+\paragraph{Why the projection matters.}
+For comparison, a switch leaves every new boundary vertex at the midpoint of its edge, on the facet of
+the mesh it refines, and keeps it fixed there; this is what a mesher that keeps only the mesh can do.
+The interior then resolves $g$ just as well, but the boundary stays the polyhedron of the coarse mesh,
+however small the new elements become: the distance of the boundary from the true surface is frozen at
+its value for the coarse cell size $h$, precisely where $g$---and later the solution---varies most. With
+the projection the new boundary vertices lie on the exact surfaces and curves, the local boundary error
+falls with the square of the local edge length, and the sharp curves stay sharp and exact. Finite
+element systems that keep a description of the geometry place new boundary vertices on it in the same way
+(Netgen for its primitives and their edges~\cite{Schoberl1997}); here the description is the tree of
+arbitrary leaf functions, and the curves are those that the cutting produced. Section~\ref{sec:results-adapt}
+measures both variants.

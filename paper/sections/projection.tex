@@ -75,7 +75,7 @@ the gradient of the distance jumps. Such leaves get exact gradients instead (Sec
 distance query itself returns $\grad d$ (the face normal when the closest point lies inside a face,
 $(\vx-q)/d$ otherwise), and forward-mode automatic differentiation propagates it through the rest of the
 formula. One query then gives the value and the gradient of the leaf, which is exactly what a Newton step
-needs. On a scanned model (a bunny of 23\,thousand triangles, 32 cells) this reduced the number of distance queries of a
+needs. On a model of 23\,thousand triangles (32 cells) this reduced the number of distance queries of a
 build from about 285 thousand to 193 thousand; the build time fell less (8\,\%), because smoothing already
 uses the chord method below, which needs one gradient per vertex visit. Formulas without \verb|sdf| keep
 finite differences on purpose: exact gradients would change their meshes slightly (in the last digits),

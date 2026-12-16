@@ -22,6 +22,7 @@
 \State smooth; flip rounds with edge collapse, each followed by smoothing \Comment{Section~\ref{sec:improvement}}
 \Statex \emph{on request, later, on the finished mesh:}
 \State split boundary edges whose chords deviate from the exact surface or curve; project the new vertices; improve \Comment{Section~\ref{sec:refinement}}
+\State split edges where a given function $g$ is poorly interpolated; project the new boundary vertices; improve \Comment{Section~\ref{sec:adapt}}
 \end{algorithmic}
 \end{algorithm}
 
@@ -40,7 +41,9 @@ and each boundary face gets the one surface its vertices share. The third part
 surface, curve or corner and then improves the mesh by smoothing, flips and edge collapses, re-projecting
 every boundary vertex it moves. A fourth part, curvature refinement (Section~\ref{sec:refinement}), can be run on the
 finished mesh at any later time: it splits boundary edges whose chords are too far from the exact surface
-or curve, and puts every new vertex exactly onto that surface or curve. An optional pass before the
+or curve, and puts every new vertex exactly onto that surface or curve. Adaptation to a function
+(Section~\ref{sec:adapt}) refines the finished mesh where a given function is poorly interpolated, with the
+same bisection and the same projection of the new boundary vertices. An optional pass before the
 second part refines the lattice where a feature smaller than a cell may hide (Section~\ref{sec:reveal}).
 
 The invariant that ties the parts together is the surface set $\flags(v)$ of each vertex: the set of

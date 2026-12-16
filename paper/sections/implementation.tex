@@ -1,9 +1,9 @@
 \section{Implementation}\label{sec:implementation}
 % Code: Metaxa.Meshing (library), Metaxa.Web (Blazor WebAssembly viewer), Internal.cs (PairKey), Sdf/*.cs,
 %       RefineSettings.cs, Metaxa.Meshing.Tests (MeshTests, RefineTests, RevealTests, SdfTests, ExpressionTests),
-%       MeshChecks, MeshSettings.cs (MeshProgress).
+%       MeshChecks, MeshSettings.cs (MeshProgress), AdaptSettings.cs, Metaxa.Meshing.Tests/AdaptTests.cs.
 
-The mesher is a C\# class library (.NET~11, about 5\,900 lines) whose only dependency is the NCalc
+The mesher is a C\# class library (.NET~11, about 6\,900 lines) whose only dependency is the NCalc
 parser. It has no user interface: its input is a settings record (the formula, the box, the numbers of
 cells, the switches of Table~\ref{tab:settings}, and the triangle meshes named in \verb|sdf| leaves) and its output a mesh object with positively oriented
 tetrahedra, outward-oriented boundary faces with their surface ids, the surface set of every vertex, the
@@ -31,6 +31,14 @@ parameter & default & meaning \\
 \code{Tolerance} $\tau$ & 0.03 & largest relative chord deviation $\delta/L$\\
 \code{Rounds} & 2 & rounds of measure, split and improve\\
 \code{MinEdgeFraction} $\lambda$ & 0.25 & no split of edges shorter than $\lambda h$\\
+\midrule
+\multicolumn{3}{@{}l}{adaptation of a finished mesh to a function $g$ (Section~\ref{sec:adapt})}\\
+\code{Tolerance} $\tau_g$ & 0.02 & largest interpolation error, relative to the range of $g$\\
+\code{Midpoints} & off & also measure the error at the six edge midpoints\\
+\code{Rounds} & 6 & rounds of measure, split and improve\\
+\code{MinEdgeFraction} & 1/16 & no split of edges shorter than $h/16$\\
+\code{MaxVertices} & 300\,000 & no splits beyond this number of vertices\\
+\code{ProjectBoundary} & on & off: new boundary vertices stay at the edge midpoints\\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -77,8 +85,9 @@ to the user interface every 40\,ms, so that the page stays responsive and the bu
 The viewer is a Blazor WebAssembly application compiled ahead of time to WebAssembly with SIMD, which
 runs entirely in the browser; it renders with three.js, colours the boundary by surface or the
 tetrahedra by quality, and shows the interior by a clipping plane through the tetrahedra (as in
-Figure~\ref{fig:meshes}). A live demonstration is available at
-\url{https://mirekhlavicka.github.io/Metaxa/}. \todo{state code availability and licence: is the GitHub repository public, which licence?}
+Figure~\ref{fig:meshes}), or by the levels of a function $g$ (as in Figure~\ref{fig:adapt}). The source
+code is available under the MIT licence at \url{https://github.com/mirekhlavicka/Metaxa}, and a live
+demonstration at \url{https://mirekhlavicka.github.io/Metaxa/}.
 
 The library is accompanied by a test suite that meshes 24 domains, each in both modes, and checks for every mesh:
 no inverted tetrahedra; every face in at most two tetrahedra, and boundary faces exactly those in one;
@@ -87,7 +96,12 @@ sum of the tetrahedron volumes); no unused vertices; every vertex lies on every 
 set to within $10^{-9}$; the volume against its exact value where known; and floors on the quality
 (Section~\ref{sec:results}). The same checks are run on refined meshes (with at most 1\,\% of the edges above the tolerance and a
 volume at least as accurate as before), on meshes built with reveal (a ball smaller than a cell must
-appear; ordinary domains must stay bit-identical), and on meshes of \verb|sdf| leaves. The distance port
+appear; ordinary domains must stay bit-identical), on meshes of \verb|sdf| leaves, and on adapted meshes
+(the largest interpolation error at least halved, the new boundary vertices on their surfaces, and, with the
+vertices at the midpoints instead, the volume less accurate). Negation is tested by comparing twelve domains
+with their rewritten forms at random points, and two of them by bit-identical meshes; the winding-number
+sign by overlapping and nested shells, which must give a valid mesh of one piece of genus~0 with the volume of
+the union. The distance port
 is tested against brute force and exact distances to a box, its gradients and the compiled gradients of
 formulas against central differences, and the recognition of distance leaves on formulas that are and
 are not rigid motions. It also checks determinism, cancellation and the domain tree of the

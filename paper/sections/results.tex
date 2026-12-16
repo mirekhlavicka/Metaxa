@@ -15,8 +15,9 @@ a surface that is clipped by the box, a domain whose leaf function is undefined 
 and periodic geometry, and cells with aspect ratio two. Each domain is meshed in fast mode and in
 quality mode with the default parameters (Table~\ref{tab:settings}). Times are the median of three runs
 of the library in one thread on a desktop computer (Intel Core Ultra~7~265, .NET~11 with JIT
-compilation), after a warm-up run of all domains; the same code compiled to WebAssembly in a browser is
-slower. \todo{measure the browser (WebAssembly AOT) time for a few domains and give the factor}
+compilation), after a warm-up run of all domains. The same code compiled ahead of time to WebAssembly
+(with SIMD) and run in a browser (Microsoft Edge) takes two to three times as long: the gyroid 1.4\,s instead of
+0.57\,s, and a distance query to a triangle mesh about the same 1.1\,$\mu$s.
 
 \begin{table}[tbp]
 \centering
@@ -114,7 +115,6 @@ moves further, but the improvement removes them. The final tetrahedra depend lit
 0.3 and 0.45, while the boundary triangles of fast mode keep improving and the vertex count keeps
 falling (the mean relative volume error of the domains with known volume stays between 0.33 and
 0.36\,\%). We keep $\alpha=0.35$ as the default.
-\todo{decide the default alpha (0.35 vs 0.40); see the alpha2 study}
 
 \begin{table}[tbp]
 \centering
@@ -146,7 +146,8 @@ mode.}\label{fig:scaling}
 
 % ------------------------------------------------------------------------------------------------
 % Code: paper/scripts/Experiments (RefineExperiment, RefineConvergenceExperiment, RevealExperiment,
-%       SdfExperiment, FigureMeshesExperiment) -> data/refine.csv, refineconv.csv, reveal.csv, sdf.csv
+%       SdfExperiment, FigureMeshesExperiment, AdaptExperiment) -> data/refine.csv, refineconv.csv, reveal.csv,
+%       sdf.csv, adapt.csv, adaptconv.csv
 
 \subsection{Curvature refinement}\label{sec:results-refine}
 
@@ -250,13 +251,13 @@ like any other.}\label{fig:reveal}
 \subsection{Leaves given by triangle meshes}\label{sec:results-sdf}
 
 Table~\ref{tab:sdf} compares analytic leaves with signed distances to triangulations of the same shapes
-(a sphere of radius 0.8 with 20\,480 triangles, a torus with 49\,152 triangles), and meshes a scanned bunny
-of 23\,220 triangles, alone, cut by a ball and a plane (Figure~\ref{fig:bunny}), and as the union of two
+(a sphere of radius 0.8 with 20\,480 triangles, a torus with 49\,152 triangles), and meshes the Stanford bunny~\cite{Turk1994,StanfordRepo},
+a scanned model of 69\,451 triangles whose five holes in the base we closed (69\,664 triangles), alone, cut by a ball and a plane (Figure~\ref{fig:bunny}), and as the union of two
 moved copies. The meshes of the triangulated sphere and torus have the same numbers of vertices (within
 0.2\,\%) and the same quality as those of the analytic leaves; the volume errors are measured against the
 volumes of the triangulations. The bound for far vertices (Section~\ref{sec:prune}) skips 58--83\,\% of the background vertices
 (more on finer lattices) and leaves the meshes bit-identical (the variants ``no bound'' compute every
-distance); it saves 29\,\% of the time of the bunny at $n=16$, 46\,\% at $n=32$, and 56\,\% on the
+distance); it saves 30\,\% of the time of the bunny at $n=16$, 48\,\% at $n=32$, and 55\,\% on the
 triangulated sphere at $n=32$. Even so, a mesh leaf costs two to three times the time of the analytic
 leaf of the same shape, because every evaluation near the surface is a tree search. The two moved copies are recognised as distance leaves, because their arguments
 are a rigid motion of $(x,y,z)$, and also use the bound.
@@ -275,8 +276,76 @@ time.}\label{tab:sdf}
 \begin{figure}[tbp]
 \centering
 \includegraphics[width=\textwidth]{figures/bunny.pdf}
-\caption{The signed distance to a triangle mesh of a bunny (23\,220 triangles, fitted to $[-1,1]^3$) as one
+\caption{The signed distance to a triangle mesh of the Stanford bunny (69\,664 triangles, fitted to $[-1,1]^3$) as one
 leaf, minus a ball and above a plane, 32 cells, quality mode. The curve where the mesh leaf meets the
 sphere is a curve of the tetrahedral mesh, its vertices projected onto both zero sets with the exact
-gradient of the distance. \todo{source and licence of the bunny STL file}}\label{fig:bunny}
+gradient of the distance.}\label{fig:bunny}
+\end{figure}
+
+\subsection{Adaptation to a function}\label{sec:results-adapt}
+
+Table~\ref{tab:adapt} adapts meshes of eight domains to functions built from their own leaf functions, so
+that $g$ changes fastest at curved surfaces and at curved sharp edges: boundary layers
+$\exp(k\,g_k)$, layers along a curve $\exp(-k(\hat g_1^2+\hat g_2^2))$ with the two leaves scaled to about
+a distance, a peak centred on the sharp edge of a half ball, and a front $\tanh(20x)$ through the neck of
+two overlapping balls. Each mesh was built in fast mode and adapted with the default settings and the
+tolerance in the table, once with the new boundary vertices projected and once with them left at the edge
+midpoints. In the six rounds, adaptation brings the largest interpolation error from $0.04$--$0.25$ of the
+range of $g$ down to 1.1--2 times the tolerance, with at most 1.4\,\% of the tetrahedra still above it; only
+the sphere with a bore, whose layer is the narrowest, keeps 6\,\% above the tolerance and a largest error of
+$0.038$. It adds 424--2\,426 vertices on surfaces and up to 130 on curves, and they lie on their
+surfaces to $10^{-14}$, as all others. The worst tetrahedron has a mean ratio of $0.47$--$0.53$; only the
+pipe tee, whose layer follows the saddle-shaped curve where the two cylinders meet, ends at $0.40$, with a
+smallest boundary angle of $11^\circ$. Adaptation takes $0.17$--$1.5$\,s.
+
+With the new vertices at the edge midpoints, the indicator reaches the same values with about as many
+vertices, but the boundary does not improve. The new boundary vertices lie up to $1.8\cdot10^{-3}$--$8.1\cdot10^{-3}$
+off their surfaces (the cell size is $0.083$--$0.125$); the boundary faces at the new vertices are on average
+$2.6$ to $4.7$ times as far from the exact surface as with projection; and where the domain is convex or
+concave throughout, the volume error stays that of the coarse mesh (ellipsoid: $-1.06$\,\% as built,
+$-1.02$\,\% with midpoints, $-0.42$\,\% with projection). The boundary triangles and tetrahedra at the
+midpoints are also worse shaped, because those vertices cannot move: the smallest boundary angle is
+$16^\circ$--$21^\circ$, against $19^\circ$--$28^\circ$ with projection (except the pipe tee).
+
+Figure~\ref{fig:adapt} shows the half ball with a peak of $g$ on its sharp edge, and
+Figure~\ref{fig:adapt-conv} the same domain adapted with tolerances from $0.016$ down to $0.0005$ (up to twelve
+rounds, smallest edge $h/64$). The interpolation error is the same with and without projection, and it falls
+with the tolerance. Where $g$ is large ($g\ge0.1$ of its maximum), the mean distance of the boundary from the
+exact surface falls from $5.9\cdot10^{-4}$ to $1.8\cdot10^{-5}$ with projection, about in proportion to the
+area of the boundary triangles there; with the vertices at the midpoints it stays between $8\cdot10^{-4}$ and
+$10^{-3}$, the value of the coarse mesh, however fine the mesh becomes. With the projection, the mesh is
+refined towards the domain that the user described, not towards the first polyhedron; how much this gains
+in the accuracy of a finite element solution is yet to be measured (Section~\ref{sec:conclusion}).
+
+\begin{table}[tbp]
+\centering
+\caption{Adaptation to a function $g$ (fast mode, default settings, tolerance $\tau_g$ in the second column):
+vertices as built and adapted; new vertices on surfaces and on curves; largest interpolation error relative to
+the range of $g$; worst mean ratio after adaptation; area-weighted mean distance of the boundary faces
+at new vertices from the exact surface, with projection and with the new vertices at the edge
+midpoints; volume error where the exact volume is known; and the time of the adaptation (desktop).}\label{tab:adapt}
+\footnotesize
+\setlength{\tabcolsep}{2.2pt}
+\input{tables/adapt}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/adapt.pdf}
+\caption{Adaptation of the half ball $x^2+y^2+z^2<0.8$, $x<0$ (16 cells, fast mode) to a peak
+$g=\exp(-40(x^2+(y+1)^2+z^2))$ centred just outside its sharp edge, tolerance $\tau_g=0.002$. Top: the mesh as built
+and adapted, faces coloured by sixteen levels of $g$, the sharp circle bold. Bottom: the boundary near the
+peak, faces coloured by the distance of their centroid from the exact surface (faces on the plane $x=0$ lie on
+it). With projection (c) the new vertices are on the sphere and on the circle, and the refined faces approach
+the sphere; with the new vertices at the edge midpoints (d) the refined faces stay on the facets of the coarse
+mesh.}\label{fig:adapt}
+\end{figure}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/adapt_conv.pdf}
+\caption{The half ball of Figure~\ref{fig:adapt} adapted with tolerances $\tau_g=0.016,\dots,0.0005$. Left:
+area-weighted mean distance of the boundary faces from the exact surface where $g\ge0.1$ of its maximum.
+Right: largest interpolation error relative to the range of $g$. Projection onto the exact surfaces (circles)
+against new boundary vertices at the edge midpoints (squares).}\label{fig:adapt-conv}
 \end{figure}

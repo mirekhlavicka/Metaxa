@@ -1,7 +1,8 @@
 """Tables and figures of the paper from paper/data (written by scripts/Experiments).
 
 Run from paper/:  scripts/.venv/Scripts/python.exe scripts/figures.py [names...]
-Writes figures/*.pdf and tables/*.tex. Names: tables, meshes, quality, scaling, modes, refine, reveal, refineconv, new (default: all).
+Writes figures/*.pdf and tables/*.tex. Names: tables, meshes, quality, scaling, modes, refine, reveal, refineconv, bunny, newtables, adapt, adaptconv,
+adapttable, new (default: all).
 """
 import sys
 from pathlib import Path
@@ -368,9 +369,10 @@ def view_basis(elev, azim):
     return d, right, up
 
 
-def draw_vector(ax, m, centre, radius, elev, azim, lw=0.25, curve_lw=1.1, colours=None):
+def draw_vector(ax, m, centre, radius, elev, azim, lw=0.25, curve_lw=1.1, colours=None, face_colours=None):
     """Boundary faces near `centre` (within `radius`), front faces only, painter's order, as 2D vector
-    polygons. Curve edges (two faces of different surfaces) are drawn bold."""
+    polygons. Curve edges (two faces of different surfaces) are drawn bold. `face_colours`: an RGB colour per boundary
+    face (instead of the colour of its surface)."""
     xyz, faces, surf = m["xyz"], m["faces"], m["surface"]
     d, right, up = view_basis(elev, azim)
     tri = xyz[faces]
@@ -388,8 +390,11 @@ def draw_vector(ax, m, centre, radius, elev, azim, lw=0.25, curve_lw=1.1, colour
     order = {s: i for i, s in enumerate(sorted(set(int(x) for x in surf if x >= 0)))}
     items = []                                                # (depth, polygon, face colour, edge colour, width)
     for f in sel:
-        base = surface_colour(int(surf[f]), order) if colours is None else colours[order.get(int(surf[f]), 0)]
-        base = np.array(matplotlib.colors.to_rgb(base))
+        if face_colours is not None:
+            base = np.asarray(face_colours[f], dtype=float)
+        else:
+            base = surface_colour(int(surf[f]), order) if colours is None else colours[order.get(int(surf[f]), 0)]
+            base = np.array(matplotlib.colors.to_rgb(base))
         shade = 0.55 + 0.45 * max(0.0, n[f] @ light)
         items.append((cen[f] @ d, p2[faces[f]], (*np.clip(0.25 + 0.75 * base * shade, 0, 1), 1.0),
                       (0.15, 0.15, 0.15, 1.0), lw))
@@ -566,15 +571,132 @@ def fig_bunny():
     fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 0.47 * TEXTWIDTH))
     xyz = m["xyz"]
     c = 0.5 * (xyz.min(axis=0) + xyz.max(axis=0))
-    draw_vector(axes[0], m, c, 1.0, 20, -60, lw=0.08, curve_lw=0.8,
+    draw_vector(axes[0], m, c, 1.08, 20, -60, lw=0.08, curve_lw=0.8,
                 colours=["#4C72B0", "#DD8452", "#55A868"])
     axes[0].set_title(r"$\mathrm{sdf}(\mathrm{bunny})<0$, minus a ball, above a plane")
-    draw_vector(axes[1], m, np.array([-0.02, -0.42, 0.05]), 0.40, 20, -60, lw=0.2, curve_lw=1.1,
+    draw_vector(axes[1], m, np.array([-0.05, -0.45, -0.05]), 0.58, 20, -60, lw=0.2, curve_lw=1.1,
                 colours=["#4C72B0", "#DD8452", "#55A868"])
     axes[1].set_title("detail: the curve where the mesh leaf meets the sphere")
     fig.tight_layout(pad=0.3)
     fig.savefig(FIG / "bunny.pdf")
     plt.close(fig)
+
+
+# ------------------------------------------------------------------------------------------------ adaptation to g
+
+ADAPT_CASE = "half-ball-peak-at-its-sharp-edge"
+HALF_BALL_R = np.sqrt(0.8)
+
+
+def read_values(name):
+    return np.loadtxt(DATA / "meshes" / f"{name}.g.txt")
+
+
+def half_ball_face_distance(m):
+    """Distance of each boundary face's centroid from its exact surface (sphere r^2 = 0.8 or the plane x = 0)."""
+    c = m["xyz"][m["faces"]].mean(axis=1)
+    sphere = np.array(["x*x" in m["labels"].get(int(s), "") for s in m["surface"]])
+    return np.where(sphere, np.abs(np.linalg.norm(c, axis=1) - HALF_BALL_R), np.abs(c[:, 0]))
+
+
+def level_colours(values, faces, low, high, levels=16):
+    """16 levels of viridis, as in the web application: face value = mean of its vertex values."""
+    t = np.clip((values[faces].mean(axis=1) - low) / (high - low), 0, 1 - 1e-9)
+    q = (np.floor(t * levels) + 0.5) / levels
+    return plt.get_cmap("viridis")(q)[:, :3]
+
+
+def fig_adapt():
+    """Half ball with a peak of g at its sharp edge: built and adapted meshes coloured by the levels of g (top), and the
+    distance of the boundary faces from the exact surface near the peak, projection against midpoint placement (bottom)."""
+    built, proj, mid = (read_mesh(f"{ADAPT_CASE}-adapt-{v}") for v in ("built", "projected", "midpoint"))
+    gb, gp = read_values(f"{ADAPT_CASE}-adapt-built"), read_values(f"{ADAPT_CASE}-adapt-projected")
+    low, high = min(gb.min(), gp.min()), max(gb.max(), gp.max())
+    elev, azim = 20, -62
+    fig = plt.figure(figsize=(TEXTWIDTH, 0.98 * TEXTWIDTH))
+    gs = fig.add_gridspec(2, 3, width_ratios=[1, 1, 0.06], height_ratios=[1, 1], wspace=0.04, hspace=0.12)
+    whole = np.array([-0.45, 0.0, 0.0])
+    peak = np.array([0.0, -0.89, 0.0])
+    count = lambda m: f"{len(m['xyz']):,}".replace(",", "\u2009")
+    for col, (m, g, title) in enumerate([(built, gb, "as built"), (proj, gp, "adapted to $g$")]):
+        ax = fig.add_subplot(gs[0, col])
+        draw_vector(ax, m, whole, 1.0, elev, azim, lw=0.08, curve_lw=0.7,
+                    face_colours=level_colours(g, m["faces"], low, high))
+        ax.set_title(f"({'ab'[col]}) {title}, {count(m)} vertices")
+    vmax = 3e-3
+    norm = matplotlib.colors.LogNorm(vmin=1e-5, vmax=vmax)
+    cmap = plt.get_cmap("inferno_r")
+    for col, (m, title) in enumerate([(proj, "new vertices projected"), (mid, "new vertices at edge midpoints")]):
+        d = half_ball_face_distance(m)
+        cols = cmap(norm(np.clip(d, 1e-5, vmax)))[:, :3]
+        ax = fig.add_subplot(gs[1, col])
+        draw_vector(ax, m, peak, 0.28, 8, -72, lw=0.15, curve_lw=1.0, face_colours=cols)
+        ax.set_title(f"({'cd'[col]}) {title}")
+    cax = fig.add_subplot(gs[1, 2])
+    sm = matplotlib.cm.ScalarMappable(norm=norm, cmap=matplotlib.colors.ListedColormap(0.25 + 0.75 * cmap(np.linspace(0, 1, 256))[:, :3]))
+    cb = fig.colorbar(sm, cax=cax)
+    cb.set_label("distance from the exact surface")
+    cax2 = fig.add_subplot(gs[0, 2])
+    lv = matplotlib.colors.ListedColormap(plt.get_cmap("viridis")((np.arange(16) + 0.5) / 16)[:, :3])
+    cb2 = fig.colorbar(matplotlib.cm.ScalarMappable(norm=matplotlib.colors.Normalize(low, high), cmap=lv), cax=cax2)
+    cb2.set_label(r"$g=\exp(-40\,(x^2+(y+1)^2+z^2))$")
+    fig.savefig(FIG / "adapt.pdf", bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+
+
+def fig_adapt_conv():
+    """Half ball: distance of the boundary from the exact surface where g is large, and the interpolation error,
+    against the number of vertices, for decreasing tolerances."""
+    c = pd.read_csv(DATA / "adaptconv.csv")
+    fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 0.36 * TEXTWIDTH))
+    for variant, col, mk, lab in [("projected", "C0", "o", "projected onto the exact surfaces"),
+                                  ("midpoint", "C3", "s", "left at the edge midpoints")]:
+        g = c[c["variant"] == variant].sort_values("vertices")
+        axes[0].loglog(g["vertices"], g["mean_region_distance"], marker=mk, color=col, ms=3, lw=1, label=lab)
+        axes[1].loglog(g["vertices"], g["max_error"], marker=mk, color=col, ms=3, lw=1, label=lab)
+    axes[0].set_ylabel("boundary distance from the\nexact surface (mean, $g\\geq0.1$)")
+    axes[1].set_ylabel("largest error / range of $g$")
+    for ax in axes:
+        ax.set_xlabel("vertices")
+        ax.set_xticks([2000, 5000, 10000, 20000])
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}".replace(",", "\u2009")))
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.grid(True, which="major", lw=0.3, alpha=0.5)
+    axes[0].legend(loc="center right", frameon=False)
+    fig.tight_layout(pad=0.3)
+    fig.savefig(FIG / "adapt_conv.pdf")
+    plt.close(fig)
+
+
+def table_adapt():
+    a = pd.read_csv(DATA / "adapt.csv")
+    short = {"half ball, peak at its sharp edge": "half ball, peak",
+             "ellipsoid, boundary layer": "ellipsoid, layer",
+             "cylinder with a wavy top, layer under the top": "wavy cylinder",
+             "pipe tee, layer along the joint": "pipe tee",
+             "sphere with a bore, layer along the rims": "sphere with a bore",
+             "ellipsoid with a slanted bore, layer at the bore": "slanted bore",
+             "sphere cut by a curved surface, layer along the edge": "curved cut",
+             "two balls, front through the neck": "two balls, front"}
+    rows = []
+    for name, g in a.groupby("case", sort=False):
+        b, p, m = (g[g["variant"] == v].iloc[0] for v in ("built", "projected", "midpoint"))
+        vol = lambda x: "--" if pd.isna(x) else f"{100 * x:.2f}".replace("-", "$-$")
+        e3 = lambda x: f"{1000 * x:.2f}"
+        rows.append(short[name] + f" & {b['tolerance']:g} & {int(b['vertices']):,} & {int(p['vertices']):,} & "
+                    f"{int(p['new_surface_vertices']):,}/{int(p['new_curve_vertices'])} & "
+                    f"{b['max_error']:.3f} & {p['max_error']:.3f} & {fmt(p['min_q'])} & "
+                    f"{e3(p['mean_new_face_distance'])} & {e3(m['mean_new_face_distance'])} & "
+                    f"{vol(b['volume_error'])} & {vol(p['volume_error'])} & {vol(m['volume_error'])} & "
+                    f"{p['ms']:.0f} \\\\".replace(",", "\\,"))
+    tex = r"""\begin{tabular}{@{}l r rr r rr r rr rrr r@{}}
+\toprule
+ & & \multicolumn{2}{c}{vertices} & new & \multicolumn{2}{c}{error / range} & & \multicolumn{2}{c}{dist.\ $[10^{-3}]$} & \multicolumn{3}{c}{vol.\ error\,\%} & time\\
+\cmidrule(lr){3-4}\cmidrule(lr){6-7}\cmidrule(lr){9-10}\cmidrule(lr){11-13}
+domain and $g$ & $\tau_g$ & built & adapted & surf./curve & built & adapted & $\eta_{\min}$ & proj. & midp. & built & proj. & midp. & [ms]\\
+\midrule
+""" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "adapt.tex").write_text(tex, encoding="utf-8")
 
 
 def new_tables():
@@ -591,11 +713,15 @@ def new_material():
     fig_refine_detail()
     fig_reveal()
     fig_bunny()
+    table_adapt()
+    fig_adapt()
+    fig_adapt_conv()
 
 if __name__ == "__main__":
     jobs = {"tables": tables, "meshes": fig_meshes, "quality": fig_quality, "scaling": fig_scaling, "modes": fig_modes,
             "refine": fig_refine_detail, "reveal": fig_reveal, "refineconv": fig_refine_conv,
-            "bunny": fig_bunny, "newtables": new_tables, "new": new_material}
+            "bunny": fig_bunny, "newtables": new_tables,
+            "adapt": fig_adapt, "adaptconv": fig_adapt_conv, "adapttable": table_adapt, "new": new_material}
     for name in (sys.argv[1:] or jobs):
         print(name)
         jobs[name]()

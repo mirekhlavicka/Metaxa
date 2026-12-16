@@ -10,3 +10,4 @@ scripts/.venv/
 *.fdb_latexmk
 build/
 data/meshes/
+arxiv.tar.gz

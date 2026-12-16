@@ -1,6 +1,7 @@
 \section{Domain representation}\label{sec:domain}
 % Code: DomainExpression.cs (parser, tree, Classify), Expressions/ExpressionCompiler.cs,
-%       Expressions/GradientCompiler.cs, Sdf/TriangleMeshDistance.cs
+%       Expressions/GradientCompiler.cs, Sdf/TriangleMeshDistance.cs (also WindingNumber, Buried),
+%       Sdf/MeshCheck.cs, SurfaceTopology.cs, MeshDiagnostics.cs
 
 The input of the mesher is an axis-parallel box
 $\Bbox=[x_0,x_1]\times[y_0,y_1]\times[z_0,z_1]$, the numbers of cells $n_x,n_y,n_z$ of the background
@@ -15,8 +16,8 @@ which describes the domain $\Dom\subset\Bbox$ to be meshed. An empty text stands
 The text is parsed into a tree $\Tree$ whose inner nodes are \emph{and} and \emph{or} with any
 number of children (\emph{and} binds more strongly than \emph{or}; brackets group as usual) and whose
 leaves are single inequalities $L<R$ or $L>R$, where $L$ and $R$ are formulas in $x,y,z$
-($\le$ and $\ge$ are read as $<$ and $>$; there is no negation, since $\neg(L<R)$ is $L>R$ up to the
-surface itself). Every leaf is turned into a \emph{leaf function}
+($\le$ and $\ge$ are read as $<$ and $>$; a part of the text can be negated, see below). Every leaf is
+turned into a \emph{leaf function}
 \begin{equation}\label{eq:leaf}
   g(\vx) = L(\vx) - R(\vx)
 \end{equation}
@@ -40,6 +41,23 @@ functions~\cite{Ricci1973,Pasko1995} or in DistMesh~\cite{Persson2004}; every le
 function and its own surface until the end. A tree has at most 58 different leaves, because surface sets
 are stored as 64-bit masks and six bits are reserved for the faces of the box
 (Section~\ref{sec:background}).
+
+\paragraph{Negation.}
+A part of the text can be negated by \verb|not| (or \verb|!|), which binds more strongly than
+\emph{and}: \verb|A or not B and C| means $A\lor((\neg B)\land C)$, and
+\begin{equation*}
+  \texttt{x*x + y*y + z*z < 1 and not (abs(x) < 0.2 or z > 0.5)}
+\end{equation*}
+is a ball without a slab and a cap. Negation adds
+no node type and no leaf. The parser pushes it down to the leaves by De~Morgan's laws, exchanging
+\emph{and} and \emph{or}, and a negated leaf flips its direction $\delta$; its function is \emph{not}
+negated. Negating $g$ would make $-g$ a second leaf with the same zero set, that is, a second copy of
+the surface with its own label and bit; flipping $\delta$ keeps one shared leaf, exactly as for $L<R$ and $L>R$
+in different parts of the tree. Since $\neg(g<0)$ is $g\ge0$ and the zero set is the boundary in either case,
+nothing is lost by reading it as $g>0$. A leaf is false where its function is undefined, for either
+direction, so \verb|not| is the complement within the region where the leaves are defined:
+\verb|not sqrt(x) < 0.5| is the set $x>0.25$, and $x<0$ stays outside. After parsing, a tree with
+negations is an ordinary \emph{and}/\emph{or} tree, and nothing in the rest of the method changes.
 
 \paragraph{What is required of a leaf function.}
 A leaf function may be any closed-form expression in $x,y,z$: polynomials, roots, trigonometric,
@@ -209,3 +227,48 @@ and at six fixed points they must agree with one affine map whose matrix is orth
 treated as ordinary leaves, which is safe.) A distance leaf allows two economies, both exact: background
 vertices far from its surface are not evaluated (Section~\ref{sec:prune}), and the search for hidden
 features needs no gradient (Section~\ref{sec:reveal}).
+
+\paragraph{Invalid solids.}
+The pseudonormal gives the right sign for a closed, consistently oriented mesh without
+self-intersections~\cite{Baerentzen2005}. Many models in practice are closed---every edge belongs to two
+triangles---but are made of overlapping or self-intersecting parts, or contain inner shells. The sign of
+the nearest triangle then jumps inside the model: in one such model it changes from $-0.031$ to $+0.031$
+within one tetrahedron of edge length $0.03$, without a zero in between. The cutting takes such a jump for a
+surface, and the mesh gets spikes and bridges inside the model, which the curvature mark of the reveal
+pass makes worse by refining down to them. A separate check certifies the sign. The signed distance is
+1-Lipschitz and vanishes where it changes sign, so a segment $ab$ with $g(a)\,g(b)<0$ satisfies
+$|g(a)|+|g(b)|\le|ab|$, and a larger sum proves a jump. The check evaluates $g$ on a lattice of about
+$10^5$ points over the bounding box enlarged by 5\,\%, and bisects every lattice edge with a sign change up
+to eight times, keeping the half with the sign change; a jump at distance $d$ from the surface keeps the sum
+near $2d$ while the edge shrinks, so jumps far below the lattice spacing are found. Of nine sample
+models, all closed and of genus~0, two have jumps (59 of 6\,248 and 12 of 6\,996 crossing edges); the check takes
+0.25--1.8\,s.
+
+For such models the sign can optionally be taken from the generalized winding number
+$w$~\cite{Jacobson2013} instead: $\vx$ is inside where $w(\vx)>\tfrac12$. The winding number is evaluated on
+the bounding-sphere tree of the distance query, in the manner of Barill et al.~\cite{Barill2018}: a node whose
+sphere is farther from $\vx$ than twice its radius contributes the dipole term $\mathbf{A}\cdot(\mathbf{c}-\vx)/(4\pi|\mathbf{c}-\vx|^3)$,
+with $\mathbf{c}$ its centre and $\mathbf{A}$ the sum of the area vectors of its triangles, and nearer nodes
+are opened down to the exact solid angles of their triangles~\cite{VanOosterom1983}. Almost no query needs
+this evaluation. With $d$ the unsigned distance and $q$ the nearest point, no triangle meets the open ball
+of radius $d$ about $\vx$, so $w$ is constant in it and equals the value of $w$ next to $q$, on the side of
+the nearest triangle $t$ where $\vx$ lies. That value is a property of $t$: we measure it once per triangle,
+when first needed, at seven points just off the outer side of $t$ (the value on the inner side is larger
+by one). If the seven values disagree or are not integers, another sheet crosses $t$, and queries nearest
+to $t$ evaluate $w$ at $\vx$. When $q$ lies on an edge or at a vertex, its side is taken from the pseudonormal only if the
+triangles around the vertices involved are well shaped and have the same outer value; otherwise $w$ is
+evaluated. Triangles whose outer value is not $0$---inner shells and parts buried inside another part---are
+skipped by the distance search, so that $|g|$ is the distance from the boundary of the solid, and the leaf
+has no zeros inside the material. For a valid solid this gives exactly the same values and gradients as the
+pseudonormal. On the two invalid models the check above then finds no jump. Their meshes have no
+tetrahedra outside the model, except, with the curvature mark of the reveal pass, a few dozen tiny ones in
+real cavities between overlapping parts that are smaller than the smallest cell; the queries cost 1.7--2.2 times as much, and builds without reveal about
+twice as long. Parts of a model that touch, so that the gap between them narrows to zero, cannot be
+resolved by any cell size; there the formula helps: \verb|sdf(m) < -0.005| separates them and
+\verb|sdf(m) < 0.01| fuses gaps narrower than $0.02$.
+
+A finished mesh can be diagnosed in a separate step as well: the topology of its boundary (connected
+pieces, Euler characteristic, genus, edges and vertices that are not manifold) and the tetrahedra whose
+centroid lies outside the domain by more than a quarter of their longest edge, measured by composing the
+leaf estimates $g_k/|\grad g_k|$ by $\max$ for \emph{and} and $\min$ for \emph{or}. The meshes of all test
+domains pass it without a single centroid outside.

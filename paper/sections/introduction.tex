@@ -38,11 +38,10 @@ library of primitives and builds the mesh from the boundary inwards after an exp
 the features. Bagley et al.~\cite{Bagley2016} showed that cutting a background mesh by one implicit
 surface at a time lets intersection curves appear without being supplied; their vertices on such
 curves, however, lie only on the intersection of two surface meshes, not on the curve itself.
-\todo{tighten after the related-work section is written}
 
 \paragraph{Main idea.}
 The domain is kept as what the user wrote: a tree whose inner nodes are \emph{and}/\emph{or}
-and whose leaves are single inequalities with arbitrary closed-form functions or signed distances to
+(negation is pushed down to the leaves) and whose leaves are single inequalities with arbitrary closed-form functions or signed distances to
 triangle meshes. Each leaf $g_k$
 defines its own surface $\surf{k}=\{g_k=0\}$. The mesher never merges the leaves into one function;
 it cuts a background lattice by the leaves one at a time and records, for every vertex, the set of
@@ -50,8 +49,9 @@ surfaces it lies on. Sharp edges and corners of the domain are then not somethin
 detected or supplied: they are vertices lying on two or three surfaces. Because the leaf functions
 remain available, such vertices are placed exactly on their curves and corners and stay there
 during all later mesh improvement. The same holds for vertices added later: when a finished mesh is
-refined where it does not follow the curvature, every new boundary vertex is projected onto the exact
-surface or curve, so refinement improves the geometry and not only the resolution.
+refined where it does not follow the curvature, or adapted to a function such as the data of a finite
+element problem, every new boundary vertex is projected onto the exact surface or curve, so refinement
+improves the geometry and not only the resolution.
 
 We do not aim at the best attainable element quality, which aggressive improvement
 methods~\cite{Klingner2007} push further at a higher cost. The goal is meshes of quality sufficient for
@@ -81,19 +81,24 @@ the exact geometry at any stage: during meshing, improvement, refinement, and la
         decide which operations are admissible (Section~\ref{sec:improvement}). To our knowledge,
         previous methods keep boundary vertices fixed during volume improvement or constrain them
         to a single implicit or polyhedral surface.
-  \item Curvature refinement of a finished mesh in which every new boundary vertex is projected onto
+  \item Curvature refinement of a finished mesh, and its adaptation to a given function by an
+        interpolation-error indicator, in which every new boundary vertex is projected onto
         the exact surface, or onto the exact intersection curve of two surfaces, for arbitrary leaf
         functions; the improvement after it is restricted so that it keeps the approximation
-        (Section~\ref{sec:refinement}). Netgen~\cite{Schoberl1997} projects new vertices onto its
+        (Sections~\ref{sec:refinement} and~\ref{sec:adapt}). Netgen~\cite{Schoberl1997} projects new vertices onto its
         primitives in the same way; here it is done for any formula or mesh, and for curves that
-        were never given as input.
+        were never given as input. A comparison with new vertices left at the edge midpoints shows that
+        only the projection lets the boundary converge where the mesh is adapted.
   \item Leaves given by signed distances to triangle meshes~\cite{Baerentzen2005}, with exact
-        gradients by forward-mode differentiation~\cite{Griewank2008} and a bound that skips distance
-        queries far from the surface, and an a priori refinement of the lattice that reveals features
+        gradients by forward-mode differentiation~\cite{Griewank2008}, a bound that skips distance
+        queries far from the surface, a certificate of sign jumps in invalid solids and an optional
+        sign by the generalized winding number~\cite{Jacobson2013} that is read from the nearest triangle
+        for almost every query;
+        and an a priori refinement of the lattice that reveals features
         smaller than a cell (Sections~\ref{sec:sdf}, \ref{sec:reveal}).
   \item A single-threaded implementation that runs in a web browser, and an evaluation on
         17 domains with measured (not guaranteed) dihedral-angle and boundary-angle
-        statistics, and on further domains for refinement, small features and mesh leaves
+        statistics, and on further domains for refinement, small features, mesh leaves and adaptation
         (Section~\ref{sec:results}).
 \end{enumerate}
 
@@ -101,5 +106,7 @@ the exact geometry at any stage: during meshing, improvement, refinement, and la
 Section~\ref{sec:related} reviews related work. Section~\ref{sec:domain} defines the domain
 representation and its three-valued classification. Section~\ref{sec:overview} gives an overview of
 the algorithm, and Sections~\ref{sec:background}--\ref{sec:improvement} describe its steps.
+Sections~\ref{sec:refinement} and~\ref{sec:adapt} describe curvature refinement and adaptation to a
+function of a finished mesh.
 Section~\ref{sec:implementation} covers the implementation, Section~\ref{sec:results} the results,
 and Section~\ref{sec:conclusion} concludes.

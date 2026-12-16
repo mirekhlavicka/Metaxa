@@ -16,9 +16,14 @@ edges whose chords deviate from the surface and projects every new vertex onto t
 exact intersection curve, so the refined boundary converges to the domain the user described rather than
 to the first polyhedron; on ten curved domains it brought the largest relative chord deviation below
 $0.035$, with vertices still on their surfaces to $4\cdot10^{-14}$, and for the same number of vertices it
-is more accurate than a finer lattice. The same projection works for leaves given by signed distances to
+is more accurate than a finer lattice. Adaptation to a given function uses the same bisection and
+projection: on eight domains with boundary layers, fronts and peaks along curved surfaces and sharp
+edges, it reduced the largest interpolation error to about the tolerance, and only with the projection does
+the boundary follow the exact surface where the mesh is refined---with new vertices at the edge midpoints, the
+distance of the boundary from the surface stays that of the coarse mesh. The same projection works for leaves given by signed distances to
 triangle meshes, with exact gradients, so scanned models and formulas combine in one tree with exact
-curves between them; and an a priori pass over the lattice finds features smaller than a cell before
+curves between them; models made of overlapping parts are detected by a Lipschitz certificate and meshed
+correctly with the sign of the generalized winding number; and an a priori pass over the lattice finds features smaller than a cell before
 they are cut away.
 
 \paragraph{Limitations.}
@@ -32,7 +37,9 @@ a whole side of an inequality, the parser splits it into separate leaves, so its
 elsewhere in a formula (e.g.\ \verb|abs(x) + y < 1|) they stay inside one leaf, and the edges they make
 are rounded off like those of any single-function method. Faces at the boundary of a region where a leaf
 function is undefined belong to no surface, and their vertices stay fixed. The surface of a mesh leaf is polyhedral: its own creases are not features
-and are resolved only at the cell size, and its sign is unreliable near holes of an open mesh.
+and are resolved only at the cell size, and its sign is unreliable near holes of an open mesh. Parts of a
+model that touch each other leave a gap that narrows to zero, which no cell size resolves; there only an
+offset of the distance in the formula separates or fuses them.
 Curvature refinement is measured, not guaranteed: it stops at a minimum edge length, skips splits that
 would invert an element, and leaves boundary angles of $21^\circ$--$26^\circ$ from bisection; the net
 volume of a domain with convex and concave parts can become less accurate when only one of them is
@@ -42,13 +49,17 @@ limited to 58 by the 64-bit surface sets, and all improvement is local, so the w
 
 \paragraph{Future work.}
 The next step is finite element computation on these meshes (heat conduction and wave propagation), and
-with it adaptation of the mesh to the solution and to the data: to initial and boundary conditions given
-as functions, and to error indicators. The property used here for curvature refinement carries over
-unchanged: whatever criterion marks an element, the vertices it adds on the boundary are projected onto
-the exact surfaces, curves and corners of the original leaves, so an adapted mesh keeps the sharp
-features and the exact geometry of the first one. This is not implemented yet. For the same reason,
-second-order elements can have their midside nodes on the exact surfaces and curves. We further plan
+with it adaptation to the solution: an a posteriori error indicator takes the place of the interpolation
+error of a given function, and nothing else changes---whatever criterion marks an element, the vertices it
+adds on the boundary are projected onto the exact surfaces, curves and corners of the original leaves, so
+an adapted mesh keeps the sharp features and the exact geometry of the first one. How much this improves
+the accuracy of a finite element solution, compared with a boundary frozen at the coarse polyhedron, is
+the question we will measure first. For the same reason, second-order elements can have their midside nodes on the exact surfaces and curves. We further plan
 vertex renumbering (reverse Cuthill--McKee), export to common mesh formats, coarsening, and warnings
 for under-resolved thin parts. A conservative classification of the lattice by interval
 arithmetic~\cite{Duff1992,Keeter2020} would detect sign changes that the vertex values miss, at a higher
 cost.
+
+\paragraph{Acknowledgements.}
+The bunny model is from the Stanford 3D Scanning Repository of the Stanford Computer Graphics
+Laboratory~\cite{StanfordRepo}.

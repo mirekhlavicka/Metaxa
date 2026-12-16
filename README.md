@@ -7,6 +7,9 @@ It is the 3D step towards FEM (heat and wave equations) on tetrahedral meshes; n
 
 **Live demo: https://mirekhlavicka.github.io/Metaxa/**
 
+Licence: MIT (see `LICENSE`). The sample meshes in `Metaxa.Web/wwwroot/meshes` are not covered: they come from
+third parties, for testing only.
+
 * `Metaxa.Meshing` - class library, no UI, depends only on NuGet `NCalc`. Usable from any .NET 11 app.
 * `Metaxa.Web` - Blazor WebAssembly (AOT + SIMD in Release) with ThreeJS 0.186.0 served from this site
   (`wwwroot/lib/three`, MIT licence) via `importmap`. No npm, no CDN at run time.

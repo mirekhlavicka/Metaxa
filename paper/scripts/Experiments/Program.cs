@@ -1,7 +1,8 @@
 // Experiments for the paper. Writes CSV files to paper/data and mesh files to paper/data/meshes.
 //   dotnet run -c Release --project paper/scripts/Experiments            (all experiments)
 //   dotnet run -c Release --project paper/scripts/Experiments -- cases   (only some: cases, phases, ablation,
-//                                                                       alpha, scaling, expressions, meshes)
+//                                                                       alpha, scaling, expressions, meshes, refine,
+//                                                                       refineconv, reveal, sdf, figmeshes, adapt)
 // Times are wall-clock times of the .NET JIT build on the machine it runs on (not WebAssembly).
 using System.Diagnostics;
 using System.Globalization;
@@ -37,6 +38,7 @@ if (Run("refineconv")) await RefineConvergenceExperiment();
 if (Run("reveal")) await RevealExperiment();
 if (Run("sdf")) await SdfExperiment();
 if (Run("figmeshes")) await FigureMeshesExperiment();
+if (Run("adapt")) await AdaptExperiment();
 Console.WriteLine("done");
 
 // ---------------------------------------------------------------------------------------------- experiments
@@ -521,6 +523,142 @@ async Task FigureMeshesExperiment()
     WriteMesh(bm, bc, Path.Combine(dataDir, "meshes", "bunny-cut-quality.txt"));
 }
 
+// E13: adaptation to a function g: new boundary vertices projected onto the exact surfaces (the default) against
+// placement at the edge midpoints (on the old facets). The domains and functions are the web application's examples of
+// the "Adaptation to a function" menu (fast mode, the example's tolerance, default rounds and limits).
+async Task AdaptExperiment()
+{
+    var csv = new Csv("case", "variant", "n", "tolerance", "vertices", "tets", "new_surface_vertices", "new_curve_vertices",
+        "max_error", "marked", "min_q", "mean_q", "min_dih", "max_dih", "min_tri_angle", "volume", "exact", "volume_error",
+        "max_vertex_distance", "max_face_distance", "mean_face_distance", "max_new_face_distance", "mean_new_face_distance",
+        "new_faces", "max_surface_dev", "max_curve_dev", "splits", "rounds", "ms");
+    var probe = new RefineSettings { Tolerance = 0.02 };
+    foreach (var c in AdaptCases.All)
+    {
+        var s = Settings(new Case(c.Name, c.Constraints, c.Divisions), false);
+        var built = await TetMesher.BuildAsync(s);
+        var settings = new AdaptSettings { Function = c.Function, Tolerance = c.Tolerance };
+        await TetMesher.AdaptAsync(built, settings);                     // warm-up
+        var variants = new List<(string Name, TetMesh Mesh, double Ms)> { ("built", built, built.Statistics.Milliseconds) };
+        foreach (bool project in new[] { true, false })
+        {
+            var sw = Stopwatch.StartNew();
+            var a = await TetMesher.AdaptAsync(built, settings with { ProjectBoundary = project });
+            variants.Add((project ? "projected" : "midpoint", a, sw.Elapsed.TotalMilliseconds));
+        }
+        foreach (var (name, m, ms) in variants)
+        {
+            var report = await TetMesher.MeasureAdaptationAsync(m, settings);
+            var dev = await TetMesher.MeasureDeviationAsync(m, probe);
+            var st = m.Statistics;
+            int newSurface = 0, newCurve = 0;
+            for (int v = built.VertexCount; v < m.VertexCount; v++)
+            {
+                int bits = System.Numerics.BitOperations.PopCount(m.VertexFlags[v]);
+                if (bits == 1) newSurface++;
+                else if (bits >= 2) newCurve++;
+            }
+            var fd = FaceDistances(m, built.VertexCount);
+            double vol = MeshChecks.Volume(m);
+            csv.Row(c.Name, name, c.Divisions, c.Tolerance, st.Vertices, st.Tetrahedra, newSurface, newCurve,
+                report.MaxError, report.Marked, st.MinQuality, st.MeanQuality, st.MinDihedralDegrees, st.MaxDihedralDegrees,
+                st.MinBoundaryAngleDegrees, vol, c.Exact, double.IsNaN(c.Exact) ? double.NaN : (vol - c.Exact) / c.Exact,
+                MeshChecks.MaxSurfaceDistance(m, s), fd.Max, fd.Mean, fd.MaxNew, fd.MeanNew, fd.NewFaces,
+                dev.MaxSurface, dev.MaxCurve, st.AdaptSplits, st.AdaptRounds, ms);
+            Console.WriteLine($"adapt: {c.Name} {name}: {m.VertexCount} vertices, error {report.MaxError:F4}, " +
+                $"new faces max dist {fd.MaxNew:E2}, {ms:F0} ms");
+        }
+        if (c.Figure)
+        {
+            foreach (var (name, m, _) in variants)
+            {
+                string file = Path.Combine(dataDir, "meshes", $"{Slug(c.Name)}-adapt-{name}.txt");
+                WriteMesh(m, new Case(c.Name, c.Constraints, c.Divisions), file);
+                File.WriteAllLines(Path.ChangeExtension(file, ".g.txt"),
+                    TetMesher.EvaluateFunction(m, c.Function).Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+            }
+        }
+    }
+    csv.Save(Path.Combine(dataDir, "adapt.csv"));
+
+    // Convergence on the half ball: smaller tolerances, distance of the boundary from the exact surface where the peak is
+    // (faces whose centroid has g >= 0.1 of the largest vertex value), projected against midpoint placement
+    var conv = new Csv("case", "variant", "tolerance", "vertices", "boundary_vertices_region", "max_error", "min_q",
+        "max_region_distance", "mean_region_distance", "max_vertex_distance", "volume_error", "ms");
+    var hb = AdaptCases.All[0];
+    var hs = Settings(new Case(hb.Name, hb.Constraints, hb.Divisions), false);
+    var hbuilt = await TetMesher.BuildAsync(hs);
+    var gf = ExpressionCompiler.Compile(hb.Function);
+    foreach (double tol in new[] { 0.016, 0.008, 0.004, 0.002, 0.001, 0.0005 })
+    {
+        foreach (bool project in new[] { true, false })
+        {
+            var a = new AdaptSettings { Function = hb.Function, Tolerance = tol, Rounds = 12, MinEdgeFraction = 1.0 / 64, ProjectBoundary = project };
+            var sw = Stopwatch.StartNew();
+            var m = await TetMesher.AdaptAsync(hbuilt, a);
+            double ms = sw.Elapsed.TotalMilliseconds;
+            double gmax = 0;
+            for (int v = 0; v < m.VertexCount; v++) gmax = Math.Max(gmax, gf(m.X[v], m.Y[v], m.Z[v]));
+            var fd = FaceDistances(m, int.MaxValue, (x, y, z) => gf(x, y, z) >= 0.1 * gmax);
+            var regionVertices = new HashSet<int>();
+            for (int i = 0; i < m.BoundaryFaceCount; i++)
+            {
+                int p0 = m.BoundaryFaces[i * 3], p1 = m.BoundaryFaces[i * 3 + 1], p2 = m.BoundaryFaces[i * 3 + 2];
+                if (gf((m.X[p0] + m.X[p1] + m.X[p2]) / 3, (m.Y[p0] + m.Y[p1] + m.Y[p2]) / 3, (m.Z[p0] + m.Z[p1] + m.Z[p2]) / 3) >= 0.1 * gmax)
+                { regionVertices.Add(p0); regionVertices.Add(p1); regionVertices.Add(p2); }
+            }
+            var report = await TetMesher.MeasureAdaptationAsync(m, a);
+            conv.Row(hb.Name, project ? "projected" : "midpoint", tol, m.VertexCount, regionVertices.Count, report.MaxError,
+                m.Statistics.MinQuality, fd.Max, fd.Mean, MeshChecks.MaxSurfaceDistance(m, hs),
+                (MeshChecks.Volume(m) - hb.Exact) / hb.Exact, ms);
+            Console.WriteLine($"adaptconv: tol {tol} {(project ? "projected" : "midpoint")}: {m.VertexCount} vertices, region {regionVertices.Count}, " +
+                $"mean dist {fd.Mean:E2}, error {report.MaxError:F4}");
+        }
+    }
+    conv.Save(Path.Combine(dataDir, "adaptconv.csv"));
+}
+
+// Distance of each boundary face's centroid from the exact surface of the face (first order: |g|/|grad g|, central
+// differences): maximum and area-weighted mean over all faces with a surface, and over the faces with a vertex id at
+// or above firstNew (vertices added by the adaptation; it never renumbers, as it makes no collapses); only faces whose
+// centroid satisfies `where`, if given.
+static (double Max, double Mean, double MaxNew, double MeanNew, int NewFaces) FaceDistances(TetMesh m, int firstNew,
+    Func<double, double, double, bool>? where = null)
+{
+    var s = m.Settings;
+    var dom = string.IsNullOrWhiteSpace(s.Constraints) ? null : DomainExpression.Parse(s.Constraints, s.Meshes);
+    double max = 0, sum = 0, area = 0, maxNew = 0, sumNew = 0, areaNew = 0, h = 1e-6;
+    int newFaces = 0;
+    var f = m.BoundaryFaces;
+    for (int i = 0; i < m.BoundaryFaceCount; i++)
+    {
+        int k = m.FaceSurface[i];
+        if (k < 0) continue;
+        int a = f[i * 3], b = f[i * 3 + 1], c = f[i * 3 + 2];
+        double x = (m.X[a] + m.X[b] + m.X[c]) / 3, y = (m.Y[a] + m.Y[b] + m.Y[c]) / 3, z = (m.Z[a] + m.Z[b] + m.Z[c]) / 3;
+        if (where is not null && !where(x, y, z)) continue;
+        double d = k switch
+        {
+            TetMesh.BoxXMin => Math.Abs(x - s.XMin), TetMesh.BoxXMax => Math.Abs(x - s.XMax),
+            TetMesh.BoxYMin => Math.Abs(y - s.YMin), TetMesh.BoxYMax => Math.Abs(y - s.YMax),
+            TetMesh.BoxZMin => Math.Abs(z - s.ZMin), TetMesh.BoxZMax => Math.Abs(z - s.ZMax),
+            _ => Math.Abs(dom!.EvaluateLeaf(k, x, y, z)) / Math.Sqrt(
+                Math.Pow((dom.EvaluateLeaf(k, x + h, y, z) - dom.EvaluateLeaf(k, x - h, y, z)) / (2 * h), 2) +
+                Math.Pow((dom.EvaluateLeaf(k, x, y + h, z) - dom.EvaluateLeaf(k, x, y - h, z)) / (2 * h), 2) +
+                Math.Pow((dom.EvaluateLeaf(k, x, y, z + h) - dom.EvaluateLeaf(k, x, y, z - h)) / (2 * h), 2)),
+        };
+        double ux = m.X[b] - m.X[a], uy = m.Y[b] - m.Y[a], uz = m.Z[b] - m.Z[a];
+        double vx = m.X[c] - m.X[a], vy = m.Y[c] - m.Y[a], vz = m.Z[c] - m.Z[a];
+        double ar = 0.5 * Math.Sqrt(Math.Pow(uy * vz - uz * vy, 2) + Math.Pow(uz * vx - ux * vz, 2) + Math.Pow(ux * vy - uy * vx, 2));
+        max = Math.Max(max, d); sum += d * ar; area += ar;
+        if (a >= firstNew || b >= firstNew || c >= firstNew)
+        {
+            maxNew = Math.Max(maxNew, d); sumNew += d * ar; areaNew += ar; newFaces++;
+        }
+    }
+    return (max, area > 0 ? sum / area : 0, maxNew, areaNew > 0 ? sumNew / areaNew : double.NaN, newFaces);
+}
+
 // ---------------------------------------------------------------------------------------------- helpers
 
 static MeshSettings Settings(Case c, bool quality) => new()
@@ -653,6 +791,35 @@ static class Cases
         new("sphere with a curved cut and a rod", "(x**2 + y**2 + z**2 < 1 && x + y < z**2) || (x**2 + z**2 < 0.25)", 24),
         new("torus", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0625", 24),
         new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 24),
+    ];
+}
+
+/// <summary>A domain with a function g for the adaptation (Metaxa.Web Examples, menu "Adaptation to a function").</summary>
+record AdaptCase(string Name, string Constraints, int Divisions, string Function, double Tolerance, double Exact = double.NaN,
+    bool Figure = false);
+
+static class AdaptCases
+{
+    private static readonly double EqualLens = Math.PI * (4 * Math.Sqrt(0.3) + 0.7) * Math.Pow(2 * Math.Sqrt(0.3) - 0.7, 2) / 12;
+
+    public static readonly AdaptCase[] All =
+    [
+        new("half ball, peak at its sharp edge", "x*x + y*y + z*z < 0.8 and x < 0", 16,
+            "exp(-40*(x**2 + (y + 1)**2 + z*z))", 0.002, 2.0 / 3 * Math.PI * Math.Pow(0.8, 1.5), Figure: true),
+        new("ellipsoid, boundary layer", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1", 16,
+            "exp(4*(x*x/0.64 + y*y/0.25 + z*z/0.36 - 1) + 1.5*x)", 0.01, 4.0 / 3 * Math.PI * 0.8 * 0.5 * 0.6),
+        new("cylinder with a wavy top, layer under the top", "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)", 20,
+            "exp(12*(z - 0.3 - 0.2*sin(4*x)*cos(4*y)))", 0.01, Math.PI * 0.49 * 0.9),
+        new("pipe tee, layer along the joint", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24,
+            "exp(-200*((y*y + z*z - 0.16)**2 + (x*x + y*y - 0.16)**2))", 0.015),
+        new("sphere with a bore, layer along the rims", "x*x + y*y + z*z < 0.64 and x*x + y*y > 0.04", 20,
+            "exp(-300*(((x*x + y*y + z*z - 0.64)/1.6)**2 + ((x*x + y*y - 0.04)/0.4)**2))", 0.01, 4.0 / 3 * Math.PI * Math.Pow(0.6, 1.5)),
+        new("ellipsoid with a slanted bore, layer at the bore", "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03", 20,
+            "exp(-60*((x - z)**2/2 + y*y - 0.03))", 0.01),
+        new("sphere cut by a curved surface, layer along the edge", "x**2 + y**2 + z**2 < 1 && x + y < z**2", 20,
+            "exp(-30*((x*x + y*y + z*z - 1)**2/4 + (x + y - z*z)**2/2))", 0.01),
+        new("two balls, front through the neck", "(x - 0.35)**2 + y*y + z*z < 0.3 or (x + 0.35)**2 + y*y + z*z < 0.3", 20,
+            "tanh(20*x)", 0.01, 2 * 4.0 / 3 * Math.PI * Math.Pow(0.3, 1.5) - EqualLens),
     ];
 }
 

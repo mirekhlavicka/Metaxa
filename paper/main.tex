@@ -1,3 +1,4 @@
+\pdfoutput=1 % arXiv: build with pdfLaTeX (must be within the first 5 lines)
 % Metaxa paper -- main file.
 % Class-specific things (document class, title block, bibliography style) live ONLY here,
 % so the target can switch between arXiv (article) and IJNME (Wiley NJD template) by
@@ -46,8 +47,12 @@
 \newcommand{\code}[1]{\texttt{#1}}
 
 \title{Tetrahedral meshing of domains defined by Boolean combinations of inequalities, with exact sharp features}
-\author{Miroslav Hlavi\v{c}ka\thanks{\todo{affiliation, e-mail}}}
-\date{\todo{date}}
+\author{Irena Hlavi\v{c}kov\'a\thanks{Department of Mathematics, Faculty of Electrical Engineering and
+Communication, Brno University of Technology, Technick\'a~2848/8, 616~00~Brno, Czech Republic.
+E-mail: \href{mailto:hlavicka@vut.cz}{\texttt{hlavicka@vut.cz}}.
+ORCID: \href{https://orcid.org/0000-0002-8819-7121}{0000-0002-8819-7121}.}
+\and Miroslav Hlavi\v{c}ka}
+\date{December 2026}
 
 \begin{document}
 \maketitle
@@ -69,6 +74,7 @@ sharp features; mesh quality; finite element method
 \input{sections/projection}
 \input{sections/improvement}
 \input{sections/refinement}
+\input{sections/adaptation}
 \input{sections/implementation}
 \input{sections/results}
 \input{sections/conclusion}
