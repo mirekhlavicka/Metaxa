@@ -1,0 +1,28 @@
+{
+  // from the old project (Ineq3DMesh), a variant of the screw: the same helical blade (two helicoids inside
+  // x² + y² < 0.9), trimmed at the ends (above z = 1.1 only its x < 0 part, below z = -1.1 only y < 0), joined to a
+  // rod x² + y² < 0.1 and bored through: x² + y² > 0.05 (the old !(f) = f > 0). The helicoids meet on the z axis,
+  // which is inside the bore. The box cuts the ends (Boxed). Cell size: 30 divisions on the longest side (thin twisted blade: at 20 the smallest
+  // boundary angle drops from 20° to 11°).
+  "name": "Screw on a pipe: hot fluid in the bore, cold casing with a band heater (Poisson)",
+  "constraints": "(x*sin(8*z) - y*cos(8*z) < 0 and x*sin(8*(z + 0.2)) - y*cos(8*(z + 0.2)) > 0 and x*x + y*y < 0.9\n  and (z < 1.1 or x < 0) and (z > -1.1 or y < 0)\n  or x*x + y*y < 0.1)\nand x*x + y*y > 0.05",
+  "min": [-1, -1, -1.4],
+  "max": [1, 1, 1.4],
+  "cellSize": 0.0933,
+  "quality": true,
+  "adaptTolerance": 0.01,
+  // Heat: a heat exchanger. Hot fluid flows up the bore and cools on its way (Robin, α = 5, fluid temperature
+  // T = 0.2 + 0.8 exp(-1.2 (z + 1.4)), 1 at the bottom, 0.23 at the top: g = α T); the blade tips touch a cold
+  // casing (u = 0 on the rim) with a band heater around z = 0.5 (u = 0.8 exp(-40 (z - 0.5)²): warm where the rim
+  // crosses the band, about one turn of the helix; narrow data for "adapt to the boundary values"); the blade faces
+  // lose heat to the air (α = 0.5); the ends and trimmed faces are insulated.
+  "poisson": {
+    "source": "0",
+    "conditions": [
+      { "surface": "x*x + y*y = 0.05", "kind": "robin", "value": "5*(0.2 + 0.8*exp(-1.2*(z + 1.4)))", "alpha": 5 },
+      { "surface": "x*x + y*y = 0.9", "kind": "dirichlet", "value": "0.8*exp(-40*(z - 0.5)**2)" },
+      { "surface": "x*sin(8*z) - y*cos(8*z) = 0", "kind": "robin", "value": "0", "alpha": 0.5 },
+      { "surface": "x*sin(8*(z + 0.2)) - y*cos(8*(z + 0.2)) = 0", "kind": "robin", "value": "0", "alpha": 0.5 },
+    ],
+  },
+}

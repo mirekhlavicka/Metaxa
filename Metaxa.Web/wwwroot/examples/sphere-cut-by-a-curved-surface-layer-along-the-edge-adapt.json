@@ -1,0 +1,7 @@
+{
+  "name": "Sphere cut by a curved surface, layer along the edge (adapt)",
+  "constraints": "x**2 + y**2 + z**2 < 1 && x + y < z**2",
+  "divisions": 20,
+  "function": "exp(-30*((x*x + y*y + z*z - 1)**2/4 + (x + y - z*z)**2/2))",
+  "adaptTolerance": 0.01
+}

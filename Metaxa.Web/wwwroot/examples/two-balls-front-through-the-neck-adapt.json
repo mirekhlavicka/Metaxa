@@ -1,0 +1,7 @@
+{
+  "name": "Two balls, front through the neck (adapt)",
+  "constraints": "(x - 0.35)**2 + y*y + z*z < 0.3 or (x + 0.35)**2 + y*y + z*z < 0.3",
+  "divisions": 20,
+  "function": "tanh(20*x)",
+  "adaptTolerance": 0.01
+}

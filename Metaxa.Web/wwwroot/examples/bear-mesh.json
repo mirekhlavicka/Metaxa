@@ -1,0 +1,7 @@
+{
+  "name": "Bear (mesh)",
+  "constraints": "sdf(bear) < 0",
+  "half": 1.05,
+  "divisions": 24,
+  "mesh": "bear"
+}

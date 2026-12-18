@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\..\Metaxa.Meshing\Metaxa.Meshing.csproj" />
+    <ProjectReference Include="..\..\..\Metaxa.FEM\Metaxa.FEM.csproj" />
     <!-- the validity checks of the test suite, reused as they are -->
     <Compile Include="..\..\..\Metaxa.Meshing.Tests\MeshChecks.cs" Link="MeshChecks.cs" />
   </ItemGroup>

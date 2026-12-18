@@ -1,0 +1,23 @@
+{
+  // from the old project (Ineq3DMesh): three crossing pipes (outer r² = 0.15, bores r² = 0.05), the half x < 0;
+  // the box (Boxed = true) cuts the pipe ends.
+  // Heat: the top end is hot, the y = 1 and bottom ends cold, the -x and -y ends cooled (Robin), the bore along x
+  // cooled by a coolant at 0; a heat source in the wall of the -y arm (the side the camera sees). The cut x = 0 is
+  // insulated (a symmetry plane), so its face shows the levels inside the walls. u from 0 to 1, the source about 0.87.
+  "name": "Half of a pipe cross: hot end and a hot spot (Poisson)",
+  "constraints": "(y*y + z*z < 0.15 or x*x + z*z < 0.15 or x*x + y*y < 0.15)\nand y*y + z*z > 0.05 and x*x + z*z > 0.05 and x*x + y*y > 0.05\nand x < 0",
+  "divisions": 16,
+  "quality": true,
+  "adaptTolerance": 0.01,
+  "poisson": {
+    "source": "40*exp(-80*((x + 0.12)**2 + (y + 0.6)**2 + (z - 0.25)**2))",
+    "conditions": [
+      { "surface": "z = 1", "kind": "dirichlet", "value": "1" },
+      { "surface": "y = 1", "kind": "dirichlet", "value": "0" },
+      { "surface": "z = -1", "kind": "dirichlet", "value": "0" },
+      { "surface": "x = -1", "kind": "robin", "value": "0", "alpha": 2 },
+      { "surface": "y = -1", "kind": "robin", "value": "0", "alpha": 2 },
+      { "surface": "y*y + z*z = 0.05", "kind": "robin", "value": "0", "alpha": 1 },
+    ],
+  },
+}

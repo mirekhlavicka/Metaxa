@@ -1,0 +1,15 @@
+{
+  // from the old project (Ineq3DMesh): a torus (R 0.7, tube 0.15) with 8 rings threaded on it like a chain:
+  // Toruses1(8, 0.7, 0.2, 0.1) = tori of radius 0.2, tube 0.1, centred at 0.7 (cos θ, sin θ, 0), θ = k·45°, axis
+  // (-sin θ, cos θ, 0) tangent to the big circle: (sqrt((c x + s y - 0.7)² + z²) - 0.2)² + (-s x + c y)² < 0.01.
+  // For the Refine tool: the thin ring tubes (radius 0.1, about one cell) are faceted at 24 × 24 × 11, volume -4.3 %;
+  // the default refinement (tolerance 0.03, 2 rounds) gives -0.14 % (3 225 -> 23 446 vertices, 2 s native; worst
+  // tetrahedron 0.58 -> 0.40, smallest boundary angle 29° -> 11°).
+  // The rings reach 0.7 + 0.3 = 1 at θ = 0°, 90°, ...: the old box [-1, 1] touched them; ±1.05 here.
+  "name": "Torus with eight rings threaded on it (refine)",
+  "constraints": "(sqrt(x*x + y*y) - 0.7)**2 + z*z < 0.0225\nor (sqrt((x - 0.7)**2 + z*z) - 0.2)**2 + y*y < 0.01\nor (sqrt((0.707107*x + 0.707107*y - 0.7)**2 + z*z) - 0.2)**2 + (-0.707107*x + 0.707107*y)**2 < 0.01\nor (sqrt((y - 0.7)**2 + z*z) - 0.2)**2 + x*x < 0.01\nor (sqrt((-0.707107*x + 0.707107*y - 0.7)**2 + z*z) - 0.2)**2 + (-0.707107*x - 0.707107*y)**2 < 0.01\nor (sqrt((x + 0.7)**2 + z*z) - 0.2)**2 + y*y < 0.01\nor (sqrt((-0.707107*x - 0.707107*y - 0.7)**2 + z*z) - 0.2)**2 + (0.707107*x - 0.707107*y)**2 < 0.01\nor (sqrt((y + 0.7)**2 + z*z) - 0.2)**2 + x*x < 0.01\nor (sqrt((0.707107*x - 0.707107*y - 0.7)**2 + z*z) - 0.2)**2 + (0.707107*x + 0.707107*y)**2 < 0.01",
+  "min": [-1.05, -1.05, -0.5],
+  "max": [1.05, 1.05, 0.5],
+  "cellSize": 0.0875,
+  "quality": true,
+}

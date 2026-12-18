@@ -9,6 +9,11 @@
         <span class="field-label">Example</span>
         <ExampleMenu Selected="@Inputs.ExampleName" OnPick="OnExampleSelected" />
     </div>
+    @if (Examples.LoadErrors.Count > 0)
+    {
+        <div class="hint warn">Some examples could not be read (wwwroot/examples):
+            <ul>@foreach (var error in Examples.LoadErrors) { <li>@error</li> }</ul></div>
+    }
     <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" autocapitalize="off" autocomplete="off"
               @bind="Inputs.Constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
               placeholder="(empty: the whole box is meshed)" aria-label="Inequalities"></textarea>

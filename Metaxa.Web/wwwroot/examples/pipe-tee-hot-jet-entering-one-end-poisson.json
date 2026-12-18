@@ -1,0 +1,38 @@
+{
+  "name": "Pipe tee: hot jet entering one end (Poisson)",
+  "constraints": "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)",
+  "divisions": 24,
+  "adaptTolerance": 0.003,
+  "poisson": {
+    "source": "0",
+    "conditions": [
+      {
+        "surface": "-(x) = 0.9",
+        "kind": "dirichlet",
+        "value": "exp(-60*(y*y + z*z))"
+      },
+      {
+        "surface": "x = 0.9",
+        "kind": "dirichlet",
+        "value": "0"
+      },
+      {
+        "surface": "z = 0.9",
+        "kind": "dirichlet",
+        "value": "0"
+      },
+      {
+        "surface": "y*y + z*z = 0.16",
+        "kind": "robin",
+        "value": "0",
+        "alpha": 1
+      },
+      {
+        "surface": "x*x + y*y = 0.16",
+        "kind": "robin",
+        "value": "0",
+        "alpha": 1
+      }
+    ]
+  }
+}

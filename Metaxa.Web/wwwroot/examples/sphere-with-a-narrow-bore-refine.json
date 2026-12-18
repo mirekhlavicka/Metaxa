@@ -1,0 +1,5 @@
+{
+  "name": "Sphere with a narrow bore (refine)",
+  "constraints": "x*x + y*y + z*z < 0.64 and x*x + y*y > 0.04",
+  "divisions": 16
+}

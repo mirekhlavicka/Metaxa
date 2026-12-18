@@ -1,0 +1,8 @@
+{
+  // from the old project (Ineq3DMesh): a spherical shell with three bores of radius 0.5, one along each axis
+  "name": "Hollow ball with three bores",
+  "constraints": "x*x + y*y + z*z < 1 and x*x + y*y + z*z > 0.390625\n  and (x + 0.64)**2 + (y - 0.64)**2 > 0.25\n  and (y + 0.64)**2 + (z + 0.64)**2 > 0.25\n  and (z - 0.64)**2 + (x - 0.64)**2 > 0.25",
+  "half": 1.05,      // the ball touches the cube [-1, 1]³
+  "divisions": 16,
+  "quality": true,
+}

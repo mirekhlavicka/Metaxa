@@ -1,0 +1,6 @@
+{
+  "name": "Ball with a small ball on its surface (reveal)",
+  "constraints": "x*x + y*y + z*z < 0.98 or (x - 0.62)**2 + (y - 0.55)**2 + (z - 0.58)**2 < 0.0016",
+  "divisions": 16,
+  "reveal": true
+}

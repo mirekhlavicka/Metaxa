@@ -1,0 +1,76 @@
+\section{Finite elements on the meshes}\label{sec:fem}
+% Code: Metaxa.FEM (PoissonSolver.cs incl. EdgeSpace, P2Element.cs, PoissonProblem.cs, SparseMatrix.cs, Ordering.cs,
+%       ConjugateGradient.cs, ErrorNorms.cs), Metaxa.Meshing/TetMesher.Projector.cs,
+%       Metaxa.Meshing/TetMesher.Adapt.cs (AdaptSettings.SurfaceFunctions), Metaxa.FEM.Tests/PoissonTests.cs.
+
+To test the meshes where they are meant to be used, we solve the Poisson problem
+\begin{equation}\label{eq:poisson}
+  -\nabla\cdot(k\nabla u)=f \ \text{in }\Dom,\qquad
+  u=g_D \ \text{on }\Gamma_D,\qquad
+  k\,\partial_n u=g_N \ \text{on }\Gamma_N,\qquad
+  k\,\partial_n u+\alpha u=g_R \ \text{on }\Gamma_R ,
+\end{equation}
+with a constant $k>0$, a constant $\alpha\ge0$, and $f$ and the boundary data given as formulas of the
+same grammar as the leaves. The solver is a separate library on top of the mesher; it uses nothing but
+the mesh object of Section~\ref{sec:implementation} and, for curved elements, the projection of
+Section~\ref{sec:projection}. Everything below is standard finite element practice; what the mesher
+contributes is that the parts of the boundary, their intersection curves and the exact geometry are all
+known.
+
+\paragraph{Boundary conditions by surface.}
+A condition is attached to a surface---a leaf of the tree or a face of the box---by the text of the
+surface (its label, Section~\ref{sec:boundary}), so it survives a rebuild of the mesh with another
+resolution or after refinement. Every boundary face carries its surface, so the Neumann and Robin
+integrals are sums over the faces of that surface; every vertex carries its surface set, so a vertex is a
+Dirichlet node if any of its surfaces is a Dirichlet surface---also a vertex on the curve where a
+Dirichlet surface meets a Neumann one, which is exactly where a mesh with rounded edges would have to
+guess. Surfaces without a condition, and faces at the edge of a region where a leaf is undefined, are
+homogeneous Neumann boundaries. Without a Dirichlet or Robin part the discrete right side is made
+compatible by subtracting its mean, one unknown is fixed, and $u$ is shifted to zero mean.
+
+\paragraph{Linear elements.}
+For P1 elements the unknowns are the vertex values. The stiffness matrix is exact, the load is integrated
+by the four-point rule of degree two on each tetrahedron, the boundary data by the three-point rule of
+degree two on each boundary triangle, and the Robin mass matrix exactly. Dirichlet nodes are eliminated
+into the right side.
+
+\paragraph{Quadratic elements, straight and curved.}
+P2 elements add a node at the midpoint of every edge. With \emph{straight} P2 elements these nodes lie on
+the straight edges and the discrete domain is the polyhedron of the mesh; the error of the polyhedral
+boundary, of order $h^2$, then limits the accuracy of a second-order method~\cite{Ciarlet1978,Lenoir1986}.
+With \emph{curved} P2 elements the node of every boundary edge is moved onto the exact geometry, and every
+tetrahedron is mapped from the reference tetrahedron by the quadratic isoparametric map through its ten
+nodes~\cite{Ciarlet1978}. For a general mesh this step needs a description of the geometry next to the
+mesh, usually a CAD model; here it is the leaf functions themselves, and the surface sets tell, for each
+boundary edge, onto what to project its node: the boundary faces at the edge lie either on one surface,
+and the node is projected onto that surface, or on two surfaces, and the node is projected onto their
+intersection curve. Both are the minimum-norm Newton projection of Section~\ref{sec:projection}, started
+at the midpoint of the straight edge; the projection of a node onto a curve uses the two leaf functions of
+the curve, so the curved elements follow the sharp edges of the domain exactly, not an approximation of
+them. Interior edges stay straight, also when both their ends are on the boundary. A projection that fails
+or moves the node by more than half the edge length leaves the edge straight.
+
+Stiffness and load are integrated on every tetrahedron by Keast's eleven-point rule of degree
+four~\cite{Keast1986}, and the boundary data and Robin terms on the six-node boundary triangles by
+Dunavant's six-point rule of degree four~\cite{Dunavant1985}; Dirichlet values are imposed at the
+vertices and at the edge nodes of Dirichlet faces. A curved element must stay valid: the Jacobian
+determinant of its map is checked at the quadrature points, the vertices and the edge nodes, and if it falls
+below $0.1$ times that of the straight tetrahedron anywhere, the curved edges of that tetrahedron are made
+straight again (repeated until no element fails, because this changes its neighbours). How often this
+happens depends on how well shaped the boundary tetrahedra are relative to the curvature of the surface
+(Section~\ref{sec:results-fem}).
+
+\paragraph{Solver.}
+The matrices are assembled in compressed row storage, the unknowns are renumbered by reverse
+Cuthill--McKee~\cite{Cuthill1969}, and the system is solved by the conjugate gradient method with an
+incomplete Cholesky preconditioner without fill-in~\cite{Saad2003}, to a relative residual of
+$10^{-10}$; all of it is our own code, single-threaded like the mesher, so it runs in the browser too.
+
+\paragraph{Adaptation to the data.}
+The adaptation of Section~\ref{sec:adapt} refines the mesh for the data of~\eqref{eq:poisson}: for $f$ by
+the indicator~\eqref{eq:adapt-indicator} on the tetrahedra, and for the boundary data surface by surface,
+by the same indicator on the boundary triangles of each surface ($|g(c_F)-\frac13\sum g(v_i)|$ at the
+centroid $c_F$ of the triangle, optionally at its edge midpoints, relative to the range of $g$ on that
+surface); a marked triangle has its longest edge split. Tetrahedra and triangles share one list of edges
+to split, ordered by their error relative to the tolerance. The new boundary vertices are projected as
+before, or, for comparison, left at the edge midpoints.

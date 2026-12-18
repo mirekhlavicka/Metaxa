@@ -89,6 +89,12 @@ the exact geometry at any stage: during meshing, improvement, refinement, and la
         primitives in the same way; here it is done for any formula or mesh, and for curves that
         were never given as input. A comparison with new vertices left at the edge midpoints shows that
         only the projection lets the boundary converge where the mesh is adapted.
+  \item Finite elements on these meshes: P1 and isoparametric P2 elements for the Poisson equation, with
+        boundary conditions attached to the leaf surfaces and the edge nodes of curved P2 elements projected
+        onto the exact surfaces and intersection curves by the same Newton method
+        (Section~\ref{sec:fem}). The meshes as built give the optimal rates, and only projected boundary
+        vertices let adaptation and curved elements work together: with vertices left at the edge midpoints,
+        quadratic elements stay at the error of the coarse polyhedron (Section~\ref{sec:results-fem}).
   \item Leaves given by signed distances to triangle meshes~\cite{Baerentzen2005}, with exact
         gradients by forward-mode differentiation~\cite{Griewank2008}, a bound that skips distance
         queries far from the surface, a certificate of sign jumps in invalid solids and an optional
@@ -98,7 +104,8 @@ the exact geometry at any stage: during meshing, improvement, refinement, and la
         smaller than a cell (Sections~\ref{sec:sdf}, \ref{sec:reveal}).
   \item A single-threaded implementation that runs in a web browser, and an evaluation on
         17 domains with measured (not guaranteed) dihedral-angle and boundary-angle
-        statistics, and on further domains for refinement, small features, mesh leaves and adaptation
+        statistics, and on further domains for refinement, small features, mesh leaves, adaptation and
+        finite elements
         (Section~\ref{sec:results}).
 \end{enumerate}
 
@@ -107,6 +114,6 @@ Section~\ref{sec:related} reviews related work. Section~\ref{sec:domain} defines
 representation and its three-valued classification. Section~\ref{sec:overview} gives an overview of
 the algorithm, and Sections~\ref{sec:background}--\ref{sec:improvement} describe its steps.
 Sections~\ref{sec:refinement} and~\ref{sec:adapt} describe curvature refinement and adaptation to a
-function of a finished mesh.
+function of a finished mesh, and Section~\ref{sec:fem} the finite elements we use to test the meshes.
 Section~\ref{sec:implementation} covers the implementation, Section~\ref{sec:results} the results,
 and Section~\ref{sec:conclusion} concludes.

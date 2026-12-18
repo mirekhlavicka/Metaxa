@@ -1,0 +1,7 @@
+{
+  "name": "Ellipsoid, boundary layer (adapt)",
+  "constraints": "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1",
+  "divisions": 16,
+  "function": "exp(4*(x*x/0.64 + y*y/0.25 + z*z/0.36 - 1) + 1.5*x)",
+  "adaptTolerance": 0.01
+}

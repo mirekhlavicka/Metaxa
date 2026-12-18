@@ -1,0 +1,22 @@
+{
+  "name": "Bracket: heat source at the inner corner, cold bolt hole (Poisson)",
+  "constraints": "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7",
+  "divisions": 24,
+  "adaptTolerance": 0.01,
+  "poisson": {
+    "source": "40*exp(-50*((x + 0.35)**2 + (z + 0.55)**2))",
+    "conditions": [
+      {
+        "surface": "(x + 0.6)**2 + (z - 0.3)**2 = 0.05",
+        "kind": "dirichlet",
+        "value": "0"
+      },
+      {
+        "surface": "x = 0.9",
+        "kind": "robin",
+        "value": "0",
+        "alpha": 2
+      }
+    ]
+  }
+}

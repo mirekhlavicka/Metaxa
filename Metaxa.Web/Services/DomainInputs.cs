@@ -52,9 +52,9 @@ public sealed class DomainInputs
         if (ex.Mesh is { } mesh) { ScaleMeshes = true; MeshName = mesh; WindingMeshes = ex.Winding; }   // written for the fitted mesh
         for (int a = 0; a < 3; a++)
         {
-            Min[a] = -ex.Half;
-            Max[a] = ex.Half;
-            Divisions[a] = ex.Divisions;
+            Min[a] = ex.Min[a];
+            Max[a] = ex.Max[a];
+            Divisions[a] = ex.Divisions[a];
         }
         FieldError = null;
     }

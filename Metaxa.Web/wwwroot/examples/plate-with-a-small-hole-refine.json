@@ -1,0 +1,5 @@
+{
+  "name": "Plate with a small hole (refine)",
+  "constraints": "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x + y*y > 0.02",
+  "divisions": 16
+}

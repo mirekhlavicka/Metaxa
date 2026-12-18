@@ -504,3 +504,75 @@ everything after parsing are unchanged; only the grammar paragraph needs updatin
 - Caveat for the paper: with the analytic u imposed as Dirichlet data everywhere (sphere, u = sin x eʸ cos z), straight P2 reaches rate 3 too (1.91e-5 vs curved 2.14e-5 at 16 div), because the data are exact on the polyhedral faces as well; real Dirichlet data are known only on the true boundary, hence the zero-Dirichlet case above.
 - All mesher test domains (25, both modes), u = eˣ sin y + z², Dirichlet everywhere: curved P2 valid everywhere, CG 12–51, relative L² error 2–400× below P1 on the same mesh. Gyroid: 127 361 unknowns, 2.78M nonzeros, assembly 1.6 s + solve 0.17 s native (P1: 12 026 unknowns, 0.23 s).
 
+
+## In the paper (2026-12-18)
+
+FEM steps 1, 5 and 6 are now in the paper: `sections/fem.tex` and `sec:results-fem`, with fresh numbers from the
+Experiments mode `fem` (data/femconv.csv, femdomains.csv, femadapt.csv). The adaptation comparison there is a tolerance
+sweep (0.008..0.0005, 8 rounds, smallest edge h/16) instead of the single tolerance of the unit test, and it adds P2:
+curved P2 on projected meshes against straight P2 on midpoint meshes (curved P2 on midpoint meshes breaks: vertices on
+the old facets, edge nodes on the true surface).
+
+## Examples as data, and old samples worth showing (2026-12-18, for a revision of the paper)
+
+The user's note for the paper: **an advantage of the algorithm is that it supports arbitrary nonlinear leaf functions,
+not only quadrics and planes.** Most examples in the paper today are spheres, cylinders and planes; this should be
+shown better. After the migration of the old project's samples (`../Ineq3DOnline`) is complete, the paper needs a
+revision: tests, figures and tables from the new examples.
+
+- The web app's examples are now JSON files (`Metaxa.Web/wwwroot/examples`, one file per example, `index.json` = menu
+  order, format in `README.md` there); converted old samples use 30 divisions and the quality mesh.
+- Converted so far (native, quality mode; time, vertices, worst mean ratio, smallest boundary angle, topology):
+  (measured at 30 divisions; the app's examples now use fewer, 2026-12-18: hollow ball 16, superballs 20, star 16,
+  frame 20, hearts 16 on the longest side, pipe cross 16, bumpy spheres 10, screws 30; re-measure for the paper)
+  - Hollow ball with three bores (spherical shell, three bores off-axis): 0.52 s, 13 467, 0.60, 27.0°, genus 2.
+  - Superball with a bore and a ring of small superballs (|x|⁵ + |y|⁵ + |z|⁵ < r⁵, union of 9 superballs): 0.92 s,
+    17 439, 0.60, 27.0°, genus 1. **Non-quadric leaves (degree 5).**
+  - Three cylinders cut by a star (sqrt|x| + sqrt|y| + sqrt|z| < 1.89: not differentiable on the coordinate planes,
+    its creases are inside one leaf and get rounded at the cell size): 0.54 s, 21 794, 0.57, 26.5°, genus 0.
+    **Non-smooth, non-polynomial leaf.**
+  - Tetrahedral frame (4 balls, 6 rods with arbitrary axis directions and flat end caps; 22 leaves): 1.4 s, 8 654,
+    0.54, 24.8°, genus 3.
+  - Half heart on three legs, with a superball hole: (2z² + y² + x² − 1)³ < (0.1z² + y²) x³ (**degree-6 algebraic
+    surface**), z < 0, three legs, minus a degree-4 superball; non-cubic box 30 × 28 × 23: 0.29 s, 6 475, 0.60, 30.5°,
+    genus 0.
+  - Heart cut flat, with a paraboloid spike: (2x² + y² + z² − 1)³ < (0.1x² + y²) z³ and x < 0.25, or
+    y² + (z − 0.2)² < 0.05 (1 − x) and x > 0 (paraboloid tip at x = 1; box widened to 1.1, the tip touched the old
+    box face); 24 × 28 × 30: 0.34 s, 10 195, 0.60, 27.3°, genus 0.
+  - Two bumpy spheres (reveal): r² < (cos 12x + cos 12y + cos 12z)/6 + 0.6 or the same with sin (trigonometric,
+    strongly curved leaves); one solid with 4 enclosed cavities (boundary of 5 pieces, genus 0 each); box ±1.1, 30 div,
+    quality: no reveal 0.49 s, 16 438 vertices, volume error -0.70 % (reference: 90 div + reveal h/4 + curvature);
+    reveal alone identical (nothing hidden); reveal + curvature h/2: 2.7 s, 43 376, -0.17 %, worst 0.46;
+    h/4: 3.4 s, 53 891, -0.15 %, worst 0.50, smallest boundary angle 21.0°; h/8: 3.5 s, 55 750, -0.15 %.
+    Shows the curvature criterion of reveal on a non-quadric surface.
+  - Poisson: half of a pipe cross (3 pipes and 3 bores, x < 0), hot end, cold ends, Robin ends and bore, a heat
+    source in a wall; u 0..1; P1 57 CG iterations.
+- **The user's pick (2026-12-18): "Screw on a pipe: hot fluid in the bore, cold casing with a band heater (Poisson)" is a very
+  good example for the paper** (FEM section; file `Metaxa.Web/wwwroot/examples/screw-on-a-pipe-hot-fluid-cold-casing-poisson.json`).
+  Domain: helical blade between two helicoids x sin 8z − y cos 8z < 0 < x sin 8(z + 0.2) − y cos 8(z + 0.2) (non-polynomial
+  leaves), inside x² + y² < 0.9, trimmed at the ends ((z < 1.1 or x < 0) and (z > −1.1 or y < 0)), joined to a pipe
+  0.05 < x² + y² < 0.1; box ±1 × ±1 × ±1.4, 21 × 21 × 30, quality: 8 481 vertices, worst 0.50, smallest boundary angle
+  20.2°, one piece, genus 1. Poisson (f = 0): bore Robin α = 5 with fluid temperature T = 0.2 + 0.8 exp(−1.2 (z + 1.4))
+  (g = αT); blade rim (casing) Dirichlet u = 0.8 exp(−40 (z − 0.5)²) (cold casing with a band heater); both blade faces
+  Robin α = 0.5, g = 0; ends and trimmed faces insulated. P1: u 0..0.865, 32 CG iterations; near the pipe u falls from
+  about 0.8 (bottom) to 0.23 (top), across the blade to the casing; at the band the blade tips reach 0.72 and heat
+  flows inward. Boundary-data error on the rim 0.077 of its range: 241 rim triangles above tolerance 0.01, so
+  adaptation to the boundary values refines along one turn of the helical rim, with new vertices projected onto the
+  exact helicoid/cylinder curve: shows exact geometry + FEM data adaptation on a non-quadric domain.
+  The sister example "Screw on a rod: a heat sink with a hot spot in the blade (Poisson)" (same helicoids, rod
+  x² + y² < 0.2, box z ±1.51; flat ends cut the blade in a 7.5° wedge at the rim, worst tetrahedron 0.27) is weaker.
+- **The user's pick (2026-12-18): "Torus with eight rings threaded on it (refine)" is good for the paper, section on
+  curvature refinement** (file `Metaxa.Web/wwwroot/examples/torus-with-eight-rings-threaded-on-it-refine.json`).
+  From the old project (`Toruses1(8, 0.7, 0.2, 0.1) | Torus(0, 0, 0, 0.15, 0.7, 0, 0, 1)`): a torus (R 0.7, tube 0.15)
+  with 8 rings (R 0.2, tube 0.1) centred at 0.7 (cos θ, sin θ, 0), θ = k·45°, axis (−sin θ, cos θ, 0) tangent to the big
+  circle: (sqrt((c x + s y − 0.7)² + z²) − 0.2)² + (−s x + c y)² < 0.01; union of 9 tori (quartic leaves), the rings
+  fused into collars around the tube (one piece, genus 1). Box ±1.05 × ±1.05 × ±0.5, 24 × 24 × 11, quality mesh.
+  Default refinement (tolerance 0.03, 2 rounds), native; volume against 80 div + reveal h/4 + curvature (0.583938):
+  vertices 3 225 → 23 446; max deviation surface / curve 0.160 / 0.090 → 0.055 / 0.030 (edges above 3 823 → 1 532);
+  volume −4.33 % → −0.14 %; worst tetrahedron 0.58 → 0.40; smallest boundary angle 29.0° → 11.4°; 2.0 s.
+  From 20 × 20 × 10: −6.55 % → −0.29 %, 12.3°; from 16 × 16 × 8: −10.53 % → −0.50 %, 17.7°. For comparison, reveal +
+  curvature (h/4) from 12 × 12 × 6 gives −0.11 % (relative to 60 div with reveal) with 27 432 vertices in 3.1 s.
+  Weak point to look at before the paper: the 11° boundary angles after refinement (probably at the ring–torus curves).
+- **The user's pick (2026-12-18): the half heart is a good candidate** for the paper (figure and test case).
+- Other candidates: the heart, the superballs and the star (non-quadric, non-smooth leaves) for figures and
+  for the test set (volume can be measured against a fine reference mesh where there is no closed form).

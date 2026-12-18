@@ -1,0 +1,28 @@
+{
+  "name": "Pipe heated around a side hole (Poisson)",
+  "constraints": "x*x + y*y < 0.36 and x*x + y*y > 0.25 and abs(z) < 0.7 and y*y + z*z > 0.02",
+  "divisions": 24,
+  "adaptTolerance": 0.003,
+  "poisson": {
+    "source": "0",
+    "conditions": [
+      {
+        "surface": "x*x + y*y = 0.25",
+        "kind": "dirichlet",
+        "value": "exp(-15*(y*y + z*z))"
+      },
+      {
+        "surface": "x*x + y*y = 0.36",
+        "kind": "robin",
+        "value": "0",
+        "alpha": 3
+      },
+      {
+        "surface": "y*y + z*z = 0.02",
+        "kind": "robin",
+        "value": "0",
+        "alpha": 3
+      }
+    ]
+  }
+}

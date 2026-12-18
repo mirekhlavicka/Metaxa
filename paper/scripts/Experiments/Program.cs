@@ -2,11 +2,12 @@
 //   dotnet run -c Release --project paper/scripts/Experiments            (all experiments)
 //   dotnet run -c Release --project paper/scripts/Experiments -- cases   (only some: cases, phases, ablation,
 //                                                                       alpha, scaling, expressions, meshes, refine,
-//                                                                       refineconv, reveal, sdf, figmeshes, adapt)
+//                                                                       refineconv, reveal, sdf, figmeshes, adapt, fem)
 // Times are wall-clock times of the .NET JIT build on the machine it runs on (not WebAssembly).
 using System.Diagnostics;
 using System.Globalization;
 using System.Text;
+using Metaxa.FEM;
 using Metaxa.Meshing;
 using Metaxa.Meshing.Expressions;
 using Metaxa.Meshing.Sdf;
@@ -39,6 +40,8 @@ if (Run("reveal")) await RevealExperiment();
 if (Run("sdf")) await SdfExperiment();
 if (Run("figmeshes")) await FigureMeshesExperiment();
 if (Run("adapt")) await AdaptExperiment();
+if (Run("fem") || Run("femconv") || Run("femdomains") || Run("femadapt"))
+    await FemExperiment(Run("fem") || Run("femconv"), Run("fem") || Run("femdomains"), Run("fem") || Run("femadapt"));
 Console.WriteLine("done");
 
 // ---------------------------------------------------------------------------------------------- experiments
@@ -616,6 +619,146 @@ async Task AdaptExperiment()
         }
     }
     conv.Save(Path.Combine(dataDir, "adaptconv.csv"));
+}
+
+// FEM (Metaxa.FEM): Poisson problems with manufactured solutions on meshes of the mesher.
+//  femconv.csv:    P1, straight P2 and curved P2 under uniform refinement of the lattice (4 cases)
+//  femdomains.csv: P1 and curved P2 on every test and refinement domain, both modes (u = e^x sin y + z^2, Dirichlet)
+//  femadapt.csv:   adaptation to the data (f and boundary values) with projected new boundary vertices against
+//                  vertices at edge midpoints, a tolerance sweep, P1 (and curved P2 on the same adapted meshes)
+async Task FemExperiment(bool doConv, bool doDomains, bool doAdapt)
+{
+    const string U = "sin(x)*exp(y)*cos(z)";
+    const string Gx = "cos(x)*exp(y)*cos(z)", Gy = "sin(x)*exp(y)*cos(z)", Gz = "-sin(x)*exp(y)*sin(z)";
+    static double Ux(double x, double y, double z) => Math.Sin(x) * Math.Exp(y) * Math.Cos(z);
+    static double Dx(double x, double y, double z) => Math.Cos(x) * Math.Exp(y) * Math.Cos(z);
+    static double Dy(double x, double y, double z) => Math.Sin(x) * Math.Exp(y) * Math.Cos(z);
+    static double Dz(double x, double y, double z) => -Math.Sin(x) * Math.Exp(y) * Math.Sin(z);
+    static IEnumerable<string> Labels(TetMesh m) => m.SurfaceLabels.Where(l => l != null).Select(l => l!);
+    static List<BoundaryCondition> All(TetMesh m, BoundaryKind kind, string value, double alpha = 1) =>
+        Labels(m).Select(l => new BoundaryCondition { Surface = l, Kind = kind, Value = value, Alpha = alpha }).ToList();
+
+    // the cases: domain, source, conditions, exact solution and gradient
+    var bubble = (Source: "exp(x)*(6 + 4*x - (0.81 - x*x - y*y - z*z))",
+        U: (Function3)((x, y, z) => (0.81 - x * x - y * y - z * z) * Math.Exp(x)),
+        Dx: (Function3)((x, y, z) => Math.Exp(x) * (0.81 - x * x - y * y - z * z - 2 * x)),
+        Dy: (Function3)((x, y, z) => -2 * y * Math.Exp(x)),
+        Dz: (Function3)((x, y, z) => -2 * z * Math.Exp(x)));
+    var cases = new (string Name, string Constraints, string Source, Func<TetMesh, List<BoundaryCondition>> Conditions,
+        Function3 U, Function3 Dx, Function3 Dy, Function3 Dz)[]
+    {
+        ("sphere, zero Dirichlet", "x*x+y*y+z*z < 0.81", bubble.Source, m => All(m, BoundaryKind.Dirichlet, "0"),
+            bubble.U, bubble.Dx, bubble.Dy, bubble.Dz),
+        ("sphere cut by a plane, Neumann", "x*x+y*y+z*z < 0.81 and z > -0.3", U, m =>
+        [
+            new() { Surface = Labels(m).Single(l => l.Contains("x*x")), Kind = BoundaryKind.Neumann, Value = $"(x*{Gx} + y*{Gy} + z*{Gz})/0.9" },
+            new() { Surface = Labels(m).Single(l => !l.Contains("x*x")), Kind = BoundaryKind.Dirichlet, Value = U },
+        ], Ux, Dx, Dy, Dz),
+        ("sphere, Robin", "x*x+y*y+z*z < 0.81", U, m => All(m, BoundaryKind.Robin, $"(x*{Gx} + y*{Gy} + z*{Gz})/0.9 + 3*{U}", 3),
+            Ux, Dx, Dy, Dz),
+        ("cylinder, mixed", "x*x+y*y < 0.64 and abs(z) < 0.7", U, m => Labels(m).Select(l => l.Contains("x*x")
+            ? new BoundaryCondition { Surface = l, Kind = BoundaryKind.Neumann, Value = $"(x*{Gx} + y*{Gy})/sqrt(x*x+y*y)" }
+            : new BoundaryCondition { Surface = l, Kind = BoundaryKind.Dirichlet, Value = U }).ToList(), Ux, Dx, Dy, Dz),
+        // u = (0.64 - r^2)(x^2 + y^2 - 0.04): zero on the sphere and on the bore, a sharp circle at each rim
+        ("sphere with a bore, zero Dirichlet", "x*x+y*y+z*z < 0.64 and x*x+y*y > 0.04",
+            "-((x*x+y*y-0.04)*(-6) + 2*(-2*x)*(2*x) + 2*(-2*y)*(2*y) + (0.64-x*x-y*y-z*z)*4)",
+            m => All(m, BoundaryKind.Dirichlet, "0"),
+            (x, y, z) => (0.64 - x * x - y * y - z * z) * (x * x + y * y - 0.04),
+            (x, y, z) => -2 * x * (x * x + y * y - 0.04) + (0.64 - x * x - y * y - z * z) * 2 * x,
+            (x, y, z) => -2 * y * (x * x + y * y - 0.04) + (0.64 - x * x - y * y - z * z) * 2 * y,
+            (x, y, z) => -2 * z * (x * x + y * y - 0.04)),
+    };
+
+    if (doConv) {
+    var conv = new Csv("case", "elements", "n", "vertices", "tets", "min_q", "min_dih", "max_dih", "unknowns", "nonzeros",
+        "l2", "h1", "iterations", "curved", "straightened", "assembly_ms", "solve_ms");
+    foreach (var c in cases)
+    {
+        foreach (int div in new[] { 4, 8, 16, 32 })
+        {
+            var m = await TetMesher.BuildAsync(new MeshSettings { Constraints = c.Constraints, DivisionsX = div, DivisionsY = div, DivisionsZ = div });
+            var st = m.Statistics;
+            foreach (var el in new[] { Elements.P1, Elements.P2Straight, Elements.P2Curved })
+            {
+                var s = await PoissonSolver.SolveAsync(m, new PoissonProblem { Source = c.Source, Conditions = c.Conditions(m) }, new SolverSettings { Elements = el });
+                if (!s.Converged || s.UnmatchedSurfaces.Count > 0) throw new InvalidOperationException($"{c.Name} {el} {div}");
+                double l2 = ErrorNorms.L2(m, s, c.U), h1 = ErrorNorms.H1Semi(m, s, c.Dx, c.Dy, c.Dz);
+                conv.Row(c.Name, el.ToString(), div, m.VertexCount, m.TetrahedronCount, st.MinQuality, st.MinDihedralDegrees,
+                    st.MaxDihedralDegrees, s.Unknowns, s.NonZeros, l2, h1, s.Iterations, s.CurvedEdges, s.StraightenedEdges,
+                    s.AssemblyMilliseconds, s.SolveMilliseconds);
+                Console.WriteLine($"femconv: {c.Name} {el} {div}: unknowns {s.Unknowns}, L2 {l2:E3}, H1 {h1:E3}, CG {s.Iterations}");
+            }
+        }
+    }
+    conv.Save(Path.Combine(dataDir, "femconv.csv"));
+    }
+
+    // every domain, both modes: u = e^x sin y + z^2, Dirichlet on every surface (faces at an undefined region: Neumann 0,
+    // which u does not satisfy: that domain is reported, not compared)
+    if (doDomains) {
+    var dom = new Csv("case", "mode", "n", "vertices", "min_q", "min_dih", "max_dih", "p1_unknowns", "p1_iterations", "p1_l2_rel",
+        "p1_ms", "p2_unknowns", "p2_iterations", "p2_l2_rel", "p2_curved", "p2_straightened", "p2_ms");
+    static double Ex(double x, double y, double z) => Math.Exp(x) * Math.Sin(y) + z * z;
+    foreach (var c in Cases.All.Concat(Cases.Refinement.Where(r => r.Name is not ("torus" or "gyroid"))))
+    {
+        foreach (bool quality in new[] { false, true })
+        {
+            var m = await Build(c, quality);
+            var st = m.Statistics;
+            var problem = new PoissonProblem { Source = "-2", Conditions = All(m, BoundaryKind.Dirichlet, "exp(x)*sin(y) + z*z") };
+            double vol = Math.Sqrt(MeshChecks.Volume(m));
+            var s1 = await PoissonSolver.SolveAsync(m, problem);
+            var s2 = await PoissonSolver.SolveAsync(m, problem, new SolverSettings { Elements = Elements.P2Curved });
+            double e1 = ErrorNorms.L2(m, s1.U, Ex) / vol, e2 = ErrorNorms.L2(m, s2, Ex) / vol;
+            dom.Row(c.Name, quality ? "quality" : "fast", c.Divisions, m.VertexCount, st.MinQuality, st.MinDihedralDegrees, st.MaxDihedralDegrees,
+                s1.Unknowns, s1.Iterations, e1, s1.AssemblyMilliseconds + s1.SolveMilliseconds,
+                s2.Unknowns, s2.Iterations, e2, s2.CurvedEdges, s2.StraightenedEdges, s2.AssemblyMilliseconds + s2.SolveMilliseconds);
+            Console.WriteLine($"femdomains: {c.Name} {(quality ? "quality" : "fast")}: P1 CG {s1.Iterations} {e1:E2}, P2 CG {s2.Iterations} {e2:E2}, straightened {s2.StraightenedEdges}");
+        }
+    }
+    dom.Save(Path.Combine(dataDir, "femdomains.csv"));
+    }
+    if (!doAdapt) return;
+
+    // adaptation to the data, projected against midpoints, tolerance sweep (coarse mesh of 8 divisions, smallest edge h/16)
+    var ad = new Csv("case", "variant", "tolerance", "vertices", "boundary_vertices", "min_q", "p1_l2", "p1_h1", "p2_l2", "p2_h1",
+        "p2s_l2", "p2s_h1", "p1_iterations", "adapt_ms");
+    foreach (var c in cases.Where(k => k.Source == U))
+    {
+        var coarse = await TetMesher.BuildAsync(new MeshSettings { Constraints = c.Constraints, DivisionsX = 8, DivisionsY = 8, DivisionsZ = 8 });
+        var c0 = c.Conditions(coarse);
+        var surfaceFunctions = new Dictionary<int, string>();
+        foreach (var bc in c0)
+            for (int sid = 0; sid < 64; sid++)
+                if (coarse.SurfaceLabels[sid] == bc.Surface) surfaceFunctions[sid] = bc.Value;
+        async Task Row(string variant, double tol, TetMesh m, double ms)
+        {
+            var problem = new PoissonProblem { Source = U, Conditions = c.Conditions(m) };
+            var s1 = await PoissonSolver.SolveAsync(m, problem);
+            var s2 = await PoissonSolver.SolveAsync(m, problem, new SolverSettings { Elements = Elements.P2Curved });
+            var s3 = await PoissonSolver.SolveAsync(m, problem, new SolverSettings { Elements = Elements.P2Straight });
+            int nb = 0;
+            for (int v = 0; v < m.VertexCount; v++) if (m.VertexFlags[v] != 0) nb++;
+            double l1 = ErrorNorms.L2(m, s1.U, Ux), h1 = ErrorNorms.H1Semi(m, s1.U, Dx, Dy, Dz);
+            double l2 = ErrorNorms.L2(m, s2, Ux), h2 = ErrorNorms.H1Semi(m, s2, Dx, Dy, Dz);
+            double l3 = ErrorNorms.L2(m, s3, Ux), h3 = ErrorNorms.H1Semi(m, s3, Dx, Dy, Dz);
+            ad.Row(c.Name, variant, tol, m.VertexCount, nb, m.Statistics.MinQuality, l1, h1, l2, h2, l3, h3, s1.Iterations, ms);
+            Console.WriteLine($"femadapt: {c.Name} {variant} {tol}: {m.VertexCount} vertices, P1 L2 {l1:E3}, P2 L2 {l2:E3}");
+        }
+        await Row("coarse", double.NaN, coarse, 0);
+        foreach (double tol in new[] { 0.008, 0.004, 0.002, 0.001, 0.0005 })
+            foreach (bool project in new[] { true, false })
+            {
+                var sw = Stopwatch.StartNew();
+                var adapted = await TetMesher.AdaptAsync(coarse, new AdaptSettings
+                {
+                    Function = U, SurfaceFunctions = surfaceFunctions, Tolerance = tol, Rounds = 8, MinEdgeFraction = 1.0 / 16,
+                    ProjectBoundary = project,
+                });
+                await Row(project ? "projected" : "midpoint", tol, adapted, sw.Elapsed.TotalMilliseconds);
+            }
+    }
+    ad.Save(Path.Combine(dataDir, "femadapt.csv"));
 }
 
 // Distance of each boundary face's centroid from the exact surface of the face (first order: |g|/|grad g|, central

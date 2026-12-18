@@ -1,0 +1,5 @@
+{
+  "name": "Cylinder with flat ends",
+  "constraints": "x*x + y*y < 0.6 and abs(z) < 0.7",
+  "divisions": 20
+}

@@ -1,0 +1,5 @@
+{
+  "name": "Ellipsoid with a slanted bore (refine)",
+  "constraints": "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03",
+  "divisions": 20
+}

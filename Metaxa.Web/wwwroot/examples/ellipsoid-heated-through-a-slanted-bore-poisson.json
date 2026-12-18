@@ -1,0 +1,22 @@
+{
+  "name": "Ellipsoid heated through a slanted bore (Poisson)",
+  "constraints": "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03",
+  "divisions": 20,
+  "adaptTolerance": 0.01,
+  "poisson": {
+    "source": "0",
+    "conditions": [
+      {
+        "surface": "(x - z)**2/2 + y*y = 0.03",
+        "kind": "neumann",
+        "value": "6*exp(-30*(x + z)**2)"
+      },
+      {
+        "surface": "x*x/0.64 + y*y/0.25 + z*z/0.36 = 1",
+        "kind": "robin",
+        "value": "0",
+        "alpha": 1
+      }
+    ]
+  }
+}

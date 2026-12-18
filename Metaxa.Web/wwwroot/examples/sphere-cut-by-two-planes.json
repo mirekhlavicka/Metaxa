@@ -1,0 +1,5 @@
+{
+  "name": "Sphere cut by two planes",
+  "constraints": "x*x + y*y + z*z < 0.8 and z < 0.3 and x < 0.4",
+  "divisions": 20
+}

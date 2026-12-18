@@ -1,0 +1,5 @@
+{
+  "name": "Half of a thin ring (refine)",
+  "constraints": "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.0144 && x < 0",
+  "divisions": 20
+}

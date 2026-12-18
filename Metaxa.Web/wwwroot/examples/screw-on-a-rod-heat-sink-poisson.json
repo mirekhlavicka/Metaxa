@@ -1,0 +1,32 @@
+{
+  // from the old project (Ineq3DMesh): a helical blade between two helicoids, x sin 8z - y cos 8z < 0 and
+  // x sin 8(z + 0.2) - y cos 8(z + 0.2) > 0 (r sin(8z - φ) < 0 < r sin(8z + 1.6 - φ): the blade turns once per
+  // 2π/8 ≈ 0.785 in z), inside x² + y² < 0.9, joined to a rod x² + y² < 0.2. Both helicoids meet on the z axis
+  // (zero gradient there), but the axis lies inside the rod, where they do not matter. The box cuts the ends (Boxed).
+  // At the rim the blade rises only about 7.5° (one turn per 0.785 in z on a circumference of 6), so the flat ends
+  // cut it in 7.5° wedges: those thin edges are geometry (boundary angles of 7.5° there).
+  // The box is not a cube: the cell size gives 30 divisions on its longest side (the blade is thin and twisted:
+  // a very nonlinear leaf; 24 or fewer gave no better worst tetrahedron, which the 7.5° wedges limit anyway). Box z ±1.51 instead of the old ±1.5:
+  // with ±1.5 the grid has the plane z = -0.2, where the second helicoid is exactly y = 0, another grid plane; the
+  // surface then runs through a row of grid vertices and the mesher left flat tetrahedra (quality 0) at the rim.
+  "name": "Screw on a rod: a heat sink with a hot spot in the blade (Poisson)",
+  "constraints": "x*sin(8*z) - y*cos(8*z) < 0 and x*sin(8*(z + 0.2)) - y*cos(8*(z + 0.2)) > 0 and x*x + y*y < 0.9\nor x*x + y*y < 0.2",
+  "min": [-1, -1, -1.51],
+  "max": [1, 1, 1.51],
+  "cellSize": 0.1,
+  "quality": true,
+  "adaptTolerance": 0.01,
+  // Heat: a heat sink. The bottom end is hot, the top end cold; both blade faces lose heat to the air (Robin), the
+  // rod a little; the rim is insulated. A heat source in the blade on the side the camera sees: at z = 0.5 the blade
+  // spans the angles 8z .. 8z + 1.6, so φ = 4.8 at r = 0.7 is inside it.
+  "poisson": {
+    "source": "40*exp(-60*((x - 0.06)**2 + (y + 0.7)**2 + (z - 0.5)**2))",
+    "conditions": [
+      { "surface": "z = -1.51", "kind": "dirichlet", "value": "1" },
+      { "surface": "z = 1.51", "kind": "dirichlet", "value": "0" },
+      { "surface": "x*sin(8*z) - y*cos(8*z) = 0", "kind": "robin", "value": "0", "alpha": 0.3 },
+      { "surface": "x*sin(8*(z + 0.2)) - y*cos(8*(z + 0.2)) = 0", "kind": "robin", "value": "0", "alpha": 0.3 },
+      { "surface": "x*x + y*y = 0.2", "kind": "robin", "value": "0", "alpha": 0.1 },
+    ],
+  },
+}

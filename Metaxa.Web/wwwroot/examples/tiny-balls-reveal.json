@@ -1,0 +1,6 @@
+{
+  "name": "Tiny balls (reveal)",
+  "constraints": "(x - 0.33)**2 + (y - 0.21)**2 + (z - 0.17)**2 < 0.0025 or (x + 0.41)**2 + (y - 0.37)**2 + (z + 0.29)**2 < 0.0016",
+  "divisions": 16,
+  "reveal": true
+}

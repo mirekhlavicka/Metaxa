@@ -1,0 +1,5 @@
+{
+  "name": "Cube with a spherical hole",
+  "constraints": "x*x + y*y + z*z > 0.45",
+  "divisions": 16
+}

@@ -1,0 +1,7 @@
+{
+  "name": "Ellipsoid with a slanted bore, layer at the bore (adapt)",
+  "constraints": "x*x/0.64 + y*y/0.25 + z*z/0.36 < 1 and (x - z)**2/2 + y*y > 0.03",
+  "divisions": 20,
+  "function": "exp(-60*((x - z)**2/2 + y*y - 0.03))",
+  "adaptTolerance": 0.01
+}

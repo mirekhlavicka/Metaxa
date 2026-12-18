@@ -1,0 +1,5 @@
+{
+  "name": "Pipe with a small side hole (refine)",
+  "constraints": "x*x + y*y < 0.36 and x*x + y*y > 0.25 and abs(z) < 0.7 and y*y + z*z > 0.02",
+  "divisions": 24
+}

@@ -1,0 +1,5 @@
+{
+  "name": "Hollow sphere",
+  "constraints": "x*x + y*y + z*z < 0.81 and x*x + y*y + z*z > 0.49",
+  "divisions": 24
+}

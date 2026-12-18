@@ -1,0 +1,21 @@
+{
+  "name": "Cylinder with a wavy top, hot spot on the top (Poisson)",
+  "constraints": "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)",
+  "divisions": 20,
+  "adaptTolerance": 0.003,
+  "poisson": {
+    "source": "0",
+    "conditions": [
+      {
+        "surface": "z = 0.3 + 0.2*sin(4*x)*cos(4*y)",
+        "kind": "dirichlet",
+        "value": "exp(-20*(x*x + (y + 0.3)**2))"
+      },
+      {
+        "surface": "z = -0.6",
+        "kind": "dirichlet",
+        "value": "0"
+      }
+    ]
+  }
+}

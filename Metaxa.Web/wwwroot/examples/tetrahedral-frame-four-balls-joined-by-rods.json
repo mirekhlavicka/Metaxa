@@ -1,0 +1,13 @@
+{
+  // from the old project (Ineq3DMesh): balls of radius 0.55 at the corners of a regular tetrahedron with edge 1.5,
+  // A (0, 0, 0), B (1.5, 0, 0), C (0.75, 1.5 sin 120°, 0), D (0.75, 1.5 sin 120° / 3, sqrt(1.5)), joined by
+  // Cylinder(p1, p2, r = 0.2, d = 1.5) = distance from the line p1 p2 below 0.2 and |(p - midpoint)·n| < 1.5:
+  // d is the half-length, so each rod sticks out 0.75 past its corners, 0.2 beyond the balls.
+  // Old box [-0.75, 2.25]³ widened by 0.05: the rod along x ended exactly on its faces.
+  "name": "Tetrahedral frame: four balls joined by rods",
+  "constraints": "x*x + y*y + z*z < 0.3025\nor (x - 1.5)**2 + y*y + z*z < 0.3025\nor (x - 0.75)**2 + (y - 1.299038)**2 + z*z < 0.3025\nor (x - 0.75)**2 + (y - 0.433013)**2 + (z - 1.224745)**2 < 0.3025\nor y*y + z*z < 0.04 and abs(x - 0.75) < 1.5\nor x*x + y*y + z*z - (0.5*x + 0.866025*y)**2 < 0.04 and abs(0.5*x + 0.866025*y - 0.75) < 1.5\nor x*x + y*y + z*z - (0.5*x + 0.288675*y + 0.816497*z)**2 < 0.04 and abs(0.5*x + 0.288675*y + 0.816497*z - 0.75) < 1.5\nor (x - 1.5)**2 + y*y + z*z - (-0.5*(x - 1.5) + 0.866025*y)**2 < 0.04 and abs(-0.5*x + 0.866025*y) < 1.5\nor (x - 1.5)**2 + y*y + z*z - (-0.5*(x - 1.5) + 0.288675*y + 0.816497*z)**2 < 0.04 and abs(-0.5*x + 0.288675*y + 0.816497*z) < 1.5\nor (x - 0.75)**2 + (y - 1.299038)**2 + z*z - (-0.57735*(y - 1.299038) + 0.816497*z)**2 < 0.04 and abs(-0.57735*y + 0.816497*z) < 1.5",
+  "min": [-0.8, -0.8, -0.8],
+  "max": [2.3, 2.3, 2.3],
+  "divisions": 20,
+  "quality": true,
+}

@@ -1,0 +1,17 @@
+{
+  // from the old project (Ineq3DMesh): the union of two bumpy spheres, r² < (cos 12x + cos 12y + cos 12z)/6 + 0.6 or
+  // r² < (sin 12x + sin 12y + sin 12z)/6 + 0.6. One solid with 4 enclosed cavities (volume 0.0013 at (1, 1, 1)/3 and
+  // three of 0.0002), so its boundary has 5 pieces. Old box ±1 clipped it (it reaches |x| = 1.04): ±1.1 here.
+  // The old code refined the background mesh twice near both surfaces before the a priori pass; here that is
+  // "reveal small features" with "also strongly curved surfaces", smallest cell h/4; reveal alone changes nothing (no hidden features).
+  // 10 divisions (native, quality mode): 21 914 vertices, 1.4 s, worst tetrahedron 0.45, the 4 cavities kept, volume
+  // -0.18 % against 30 divisions (at 30 div curvature refinement cut the volume error from -0.70 % to -0.15 %).
+  "name": "Two bumpy spheres (reveal)",
+  "constraints": "x*x + y*y + z*z < (cos(12*x) + cos(12*y) + cos(12*z))/6 + 0.6\nor x*x + y*y + z*z < (sin(12*x) + sin(12*y) + sin(12*z))/6 + 0.6",
+  "half": 1.1,
+  "divisions": 10,
+  "quality": true,
+  "reveal": true,
+  "halvings": 2,
+  "curvature": true,
+}

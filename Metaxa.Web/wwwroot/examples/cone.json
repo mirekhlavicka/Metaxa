@@ -1,0 +1,5 @@
+{
+  "name": "Cone",
+  "constraints": "sqrt(x*x + y*y) < 0.7*(0.8 - z) and z > -0.6",
+  "divisions": 24
+}

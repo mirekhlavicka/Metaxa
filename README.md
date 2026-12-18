@@ -3,7 +3,8 @@
 Type a domain such as `x*x + y*y + z*z < 0.8 and z < 0.3` and get a conforming, good-quality
 tetrahedral mesh of it, fully in the browser (Blazor WebAssembly + ThreeJS), hostable on any static web server.
 Triangle meshes (STL) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
-It is the 3D step towards FEM (heat and wave equations) on tetrahedral meshes; nothing is solved yet.
+On the mesh, the Poisson equation (steady heat) can be solved with P1 or P2 finite elements (P2 also curved to the
+exact boundary), with Dirichlet, Neumann or Robin conditions per surface; heat and wave equations come next.
 
 **Live demo: https://mirekhlavicka.github.io/Metaxa/**
 
@@ -11,6 +12,8 @@ Licence: MIT (see `LICENSE`). The sample meshes in `Metaxa.Web/wwwroot/meshes` a
 third parties, for testing only.
 
 * `Metaxa.Meshing` - class library, no UI, depends only on NuGet `NCalc`. Usable from any .NET 11 app.
+* `Metaxa.FEM` - finite elements on its meshes (Poisson, P1 / P2, conjugate gradients with incomplete Cholesky);
+  depends only on `Metaxa.Meshing`.
 * `Metaxa.Web` - Blazor WebAssembly (AOT + SIMD in Release) with ThreeJS 0.186.0 served from this site
   (`wwwroot/lib/three`, MIT licence) via `importmap`. No npm, no CDN at run time.
 * Single threaded on purpose (WebAssembly); the UI stays responsive and a build can be cancelled.
@@ -24,6 +27,7 @@ third parties, for testing only.
 dotnet run --project Metaxa.Web --launch-profile http                 # http://localhost:5151
 dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish    # AOT, needs: dotnet workload install wasm-tools
 dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 20 s
+dotnet test Metaxa.FEM.Tests -c Release                               # tests of the FEM library, about 10 s
 ```
 
 The dev server (F5, Ctrl+F5, `dotnet run`) always runs interpreted, even in Release, and meshing is many times
@@ -37,15 +41,21 @@ meshes and timings; publish again after a code change.
 
 ## Using the app
 
-The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, **Refine** and **View**;
-**Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view.
+The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, **Refine**, **Adapt**, **Poisson**
+and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
+and an amber warning if the mesh has flat or inverted tetrahedra (see Known limits). The logo "M" is a soft reset:
+back to the Domain panel, colours by surface, no example in the address (inputs and mesh stay).
 
 * **Domain**
   * **Inequalities** - one domain expression, see below. Empty = the whole box. "Example" fills in ready-made
     domains: general ones (sphere, torus, unions, pipe tee, bracket with a hole, gyroid, a cube with bores cut by
-    `not`...) at the top of the menu, and submenus with examples for curvature refinement, small features (reveal)
-    and triangle meshes (sdf).
+    `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface...) at the top of the menu, and submenus
+    with examples for curvature refinement, small features (reveal), triangle meshes (sdf), adaptation to a function
+    and the Poisson equation (these bring their f and boundary conditions).
     Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
+    The examples are data, not code: `Metaxa.Web/wwwroot/examples` holds one JSON file per example and `index.json`
+    with the menu order (format in `README.md` there). Adding or changing one needs no recompiling, only a reload;
+    files that cannot be read are listed in the Domain panel.
   * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
     pear, michelinman (the last has overlapping parts: its example turns on "inside by winding number"). "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
     longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
@@ -74,6 +84,12 @@ The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, 
   to the tolerance (blue below, red above: what the next round refines); "Check the error" measures without changing the mesh; "Back"
   returns to the mesh before adaptation. Example functions: fronts, a narrow peak, a saddle, waves; the domain examples
   in "Adaptation to a function" bring their own g (peaks and fronts at sharp edges and curved surfaces).
+* **Poisson** - the steady heat equation −∇·(k∇u) = f on the mesh: f as a formula, k a constant, and one row per
+  surface of the mesh with Neumann (k ∂u/∂n = g; the default, g = 0 = insulated), Dirichlet (u = g) or Robin
+  (k ∂u/∂n + αu = g), g a formula. Click a surface on the model to select its row (click beside the model, or "Clear
+  the selection", to unselect); hovering a row highlights its surface. Elements: P1, P2 with curved boundary edges
+  (on the exact surfaces) or P2 straight. "Solve" shows u by levels; "Adapt the mesh to the data" refines where f or
+  the boundary values are not well resolved. Without any Dirichlet or Robin surface u is fixed up to a constant.
 * **View** - clip plane along x, y or z (by tetrahedron centroid, so the inside of the mesh is visible), colours by
   surface (with legend), by quality, by the levels of g (with contour lines) or by the error of g, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
   curves and corners, min / mean quality, dihedral angles, boundary triangle angles, counts of the individual
@@ -208,6 +224,12 @@ Quality is the mean ratio (1 = regular tetrahedron). Typical results: minimum 0.
 tetrahedra, boundary vertices on their surfaces to about 1e-16.
 
 ## Known limits
+
+* Mesh validity must hold for any input, quality cannot: domains with thin wedges (two surfaces meeting at a small
+  angle), tangent surfaces or cusps force poor elements there. But at some resolutions the mesher can currently leave
+  **flat or even inverted tetrahedra**, typically where three surfaces meet in a corner or where a surface runs exactly
+  through grid points; this is a bug, to be fixed. The app warns (amber, over the view); changing the divisions by
+  one or two, or moving the box slightly, usually avoids it.
 
 * `min`, `max` and `abs` that form a whole side of an inequality are split into separate inequalities automatically
   (`max(abs(x), abs(y), abs(z)) < 0.5` is a cube with sharp edges and corners). Elsewhere, such as `abs(x) + y < 1`,

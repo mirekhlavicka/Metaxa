@@ -2,16 +2,16 @@
 We present a volume-first tetrahedral mesher for three-dimensional domains given as Boolean
 (\emph{and}/\emph{or}/\emph{not}) combinations of inequalities $f(x,y,z)<0$, where $f$ is an arbitrary,
 sufficiently smooth closed-form function or the signed distance to a triangle mesh. The mesher keeps the
-expression tree and treats every inequality (leaf) as a surface of its own. A body-centred cubic lattice
+expression tree; every inequality (leaf) is a surface of its own. A body-centred cubic lattice
 is classified against the tree with three-valued logic and cut leaf by leaf only where a leaf can change
-the answer. Every vertex records its surfaces
-in a 64-bit mask, so curves and corners where two or three surfaces meet appear without feature detection,
+the answer. Every vertex records its surfaces,
+so curves and corners where two or three surfaces meet appear without feature detection,
 and a minimum-norm Newton method places their vertices exactly on the intersections of the leaf surfaces.
 Mesh improvement moves boundary, curve and corner vertices and re-projects them, so no feature is
-rounded off. Because the functions are kept, a finished mesh can be refined by curvature or
-adapted to a given function, such as finite element data, and every new boundary vertex
-is projected onto the exact surface or curve. With the new vertices left at edge midpoints, the adapted
-boundary stays on the coarse polyhedron; with projection its distance from the true surface falls
-more than thirtyfold in our example. Triangle meshes with overlapping parts are handled by a generalized
-winding-number sign. On 17 test domains all dihedral angles lie between $20^\circ$ and $143^\circ$ and
+rounded off. A finished mesh can be refined by curvature or
+adapted to a given function, such as finite element data, with every new boundary vertex
+projected onto the exact surface or curve. On the meshes as built, P1 and isoparametric P2 elements
+for the Poisson equation converge at the optimal rates; P2 elements with boundary nodes projected onto the
+exact geometry are 17--180 times as accurate as straight ones, and after adaptation 50--90 times as accurate
+as on meshes whose new vertices stay on the coarse polyhedron. On 17 test domains all dihedral angles lie between $20^\circ$ and $143^\circ$ and
 vertices lie on their surfaces to rounding error. The method runs in a web browser via WebAssembly.

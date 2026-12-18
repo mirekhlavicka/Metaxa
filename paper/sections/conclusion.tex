@@ -20,7 +20,16 @@ is more accurate than a finer lattice. Adaptation to a given function uses the s
 projection: on eight domains with boundary layers, fronts and peaks along curved surfaces and sharp
 edges, it reduced the largest interpolation error to about the tolerance, and only with the projection does
 the boundary follow the exact surface where the mesh is refined---with new vertices at the edge midpoints, the
-distance of the boundary from the surface stays that of the coarse mesh. The same projection works for leaves given by signed distances to
+distance of the boundary from the surface stays that of the coarse mesh.
+
+Finite element computations confirm both points. On the meshes as built, without tuning, P1 and curved P2
+elements for the Poisson equation converge at the optimal rates, and curved P2 is 28--400 times as accurate as
+P1 on all 25 test domains; the shape of the elements is good enough that almost no curved edge had to be
+straightened. Because the leaf functions and the surface sets are kept, the edge nodes of the curved elements go
+onto the exact surfaces and onto the exact intersection curves, which makes P2 elements 17--180 times as
+accurate as straight ones; and because adaptation projects its new vertices, the adapted meshes keep this
+advantage, whereas with vertices left at the edge midpoints quadratic elements stay at the error of the coarse
+polyhedron, 50--90 times larger. The same projection works for leaves given by signed distances to
 triangle meshes, with exact gradients, so scanned models and formulas combine in one tree with exact
 curves between them; models made of overlapping parts are detected by a Lipschitz certificate and meshed
 correctly with the sign of the generalized winding number; and an a priori pass over the lattice finds features smaller than a cell before
@@ -43,19 +52,20 @@ offset of the distance in the formula separates or fuses them.
 Curvature refinement is measured, not guaranteed: it stops at a minimum edge length, skips splits that
 would invert an element, and leaves boundary angles of $21^\circ$--$26^\circ$ from bisection; the net
 volume of a domain with convex and concave parts can become less accurate when only one of them is
-refined. Finally, the number of leaves is
+refined. Curved P2 elements are checked, not guaranteed to be valid: a tetrahedron whose curved map would
+nearly fold has its edges straightened again, which costs the optimal rate locally and happens where a feature
+is only one or two cells wide. Finally, the number of leaves is
 limited to 58 by the 64-bit surface sets, and all improvement is local, so the worst element of a mesh
 (here a mean ratio of about $0.5$) is set by the hardest configuration in the domain.
 
 \paragraph{Future work.}
-The next step is finite element computation on these meshes (heat conduction and wave propagation), and
-with it adaptation to the solution: an a posteriori error indicator takes the place of the interpolation
-error of a given function, and nothing else changes---whatever criterion marks an element, the vertices it
-adds on the boundary are projected onto the exact surfaces, curves and corners of the original leaves, so
-an adapted mesh keeps the sharp features and the exact geometry of the first one. How much this improves
-the accuracy of a finite element solution, compared with a boundary frozen at the coarse polyhedron, is
-the question we will measure first. For the same reason, second-order elements can have their midside nodes on the exact surfaces and curves. We further plan
-vertex renumbering (reverse Cuthill--McKee), export to common mesh formats, coarsening, and warnings
+The next steps are time-dependent problems (heat conduction) and adaptation to the solution: an a posteriori
+error indicator takes the place of the interpolation error of given data, and nothing else changes---whatever
+criterion marks an element, the vertices it adds on the boundary are projected onto the exact surfaces, curves
+and corners of the original leaves, so an adapted mesh keeps the sharp features and the exact geometry of the
+first one, and curved elements stay curved where they should. Elements of higher order than two would need
+the interior edge and face nodes of boundary tetrahedra placed with more care than a projection of the
+boundary nodes alone. We further plan export to common mesh formats, coarsening, and warnings
 for under-resolved thin parts. A conservative classification of the lattice by interval
 arithmetic~\cite{Duff1992,Keeter2020} would detect sign changes that the vertex values miss, at a higher
 cost.

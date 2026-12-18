@@ -22,7 +22,8 @@ svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8;
 
 /* rail */
 .brand { height:40px; display:grid; place-items:center; margin-bottom:6px; font-weight:700; font-size:18px; color:#fff;
-         background:linear-gradient(135deg, #2f81f7, #8957e5); border-radius:10px; }
+         background:linear-gradient(135deg, #2f81f7, #8957e5); border-radius:10px; border:none; padding:0; width:100%; cursor:pointer; }
+.brand:hover { filter:brightness(1.15); }
 .rail-btn { display:flex; flex-direction:column; align-items:center; gap:3px; padding:8px 2px; border:none; border-radius:10px; background:transparent; color:var(--muted); font-size:11px; position:relative; }
 .rail-btn:hover:not(:disabled) { background:#1e2833; color:var(--text); }
 .rail-btn.active { background:#1f2d3d; color:#fff; }
@@ -62,6 +63,7 @@ details.help[open] > summary { margin-bottom:4px; }
 .bc-head .swatch { width:12px; height:12px; border-radius:3px; flex:0 0 auto; border:1px solid #0006; }
 .bc-head .label { font-family:Consolas, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .bc-head .link { margin-left:auto; }
+.bc-clear { display:flex; justify-content:flex-end; margin:-4px 0 4px; }
 .bc-fields { display:grid; grid-template-columns:110px minmax(0, 1fr); gap:6px; align-items:end; }
 .bc-fields > label { grid-column:1 / -1; }
 .bc-list.stale .label { color:var(--muted); }
@@ -146,10 +148,11 @@ table.stats td:last-child { text-align:right; color:var(--text); font-variant-nu
 .quality-scale { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); }
 
 /* ---------------------------------------------------------------- over the view */
-.status { position:absolute; left:12px; top:12px; right:60px; display:flex; pointer-events:none; }
+.status { position:absolute; left:12px; top:12px; right:60px; display:flex; flex-direction:column; align-items:flex-start; gap:8px; pointer-events:none; }
 .status > * { pointer-events:auto; }
 .status-card { width:min(360px, 100%); padding:10px 12px; border-radius:10px; background:#18202ae6; border:1px solid var(--line); backdrop-filter:blur(6px); display:flex; flex-direction:column; gap:8px; font-size:12px; color:var(--muted); }
 .status-card.error { color:var(--err); border-color:var(--err); }
+.status-card.warn { color:#e3b341; border-color:#e3b341; display:block; line-height:1.4; }
 .status-line { display:flex; align-items:center; gap:8px; justify-content:space-between; }
 .status-chip { padding:5px 10px; border-radius:999px; background:#18202acc; border:1px solid var(--line); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .view-reset { position:absolute; right:12px; top:12px; background:#18202acc; border:1px solid var(--line); }

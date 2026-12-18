@@ -1,0 +1,6 @@
+{
+  "name": "Thin plate with a thin rod (reveal)",
+  "constraints": "((z - 0.03)**2 < 0.000625 and abs(x) < 0.7 and abs(y) < 0.7) or ((x - 0.03)**2 + (y - 0.02)**2 < 0.0009 and abs(z) < 0.7)",
+  "divisions": 16,
+  "reveal": true
+}

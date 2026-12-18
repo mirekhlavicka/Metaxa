@@ -1,0 +1,5 @@
+{
+  "name": "Cube with sharp edges (max, abs)",
+  "constraints": "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5",
+  "divisions": 20
+}

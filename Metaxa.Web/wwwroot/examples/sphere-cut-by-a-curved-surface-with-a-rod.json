@@ -1,0 +1,5 @@
+{
+  "name": "Sphere cut by a curved surface, with a rod",
+  "constraints": "(\n    x**2 + y**2 + z**2 < 1 &&\n    x + y < z**2\n) ||\n(\n    x**2 + z**2 < 0.25\n)",
+  "divisions": 24
+}

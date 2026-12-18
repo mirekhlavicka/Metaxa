@@ -1,0 +1,10 @@
+{
+  "name": "Insulated cube with a cavity: a source and a sink (Poisson)",
+  "constraints": "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5",
+  "divisions": 20,
+  "adaptTolerance": 0.01,
+  "poisson": {
+    "source": "20*(exp(-30*((x - 0.45)**2 + (y + 0.45)**2 + (z - 0.45)**2)) - exp(-30*((x + 0.45)**2 + (y - 0.45)**2 + (z + 0.45)**2)))",
+    "conditions": []
+  }
+}

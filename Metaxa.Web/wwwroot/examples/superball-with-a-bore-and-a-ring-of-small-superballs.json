@@ -1,0 +1,10 @@
+{
+  // from the old project (Ineq3DMesh): Ball(0, 0, 0, 0.7, p) & (x*x + y*y > 0.05) | Balls(8, 0.8, 0.2, p) with p = 5.
+  // A superball |x|^5 + |y|^5 + |z|^5 < r^5 is a rounded cube; the small ones sit at 0.8·(cos k·45°, sin k·45°, 0)
+  // (0.565685 = 0.8·cos 45°) and overlap the big one.
+  "name": "Superball with a bore and a ring of small superballs",
+  "constraints": "abs(x)**5 + abs(y)**5 + abs(z)**5 < 0.16807 and x*x + y*y > 0.05\nor abs(x - 0.8)**5 + abs(y)**5 + abs(z)**5 < 0.00032\nor abs(x - 0.565685)**5 + abs(y - 0.565685)**5 + abs(z)**5 < 0.00032\nor abs(x)**5 + abs(y - 0.8)**5 + abs(z)**5 < 0.00032\nor abs(x + 0.565685)**5 + abs(y - 0.565685)**5 + abs(z)**5 < 0.00032\nor abs(x + 0.8)**5 + abs(y)**5 + abs(z)**5 < 0.00032\nor abs(x + 0.565685)**5 + abs(y + 0.565685)**5 + abs(z)**5 < 0.00032\nor abs(x)**5 + abs(y + 0.8)**5 + abs(z)**5 < 0.00032\nor abs(x - 0.565685)**5 + abs(y + 0.565685)**5 + abs(z)**5 < 0.00032",
+  "half": 1.05,      // the outer small superballs reach |x| = 1 or |y| = 1
+  "divisions": 20,
+  "quality": true,
+}

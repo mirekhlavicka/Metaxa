@@ -1,0 +1,5 @@
+{
+  "name": "Two spheres (union)",
+  "constraints": "(x - 0.35)**2 + y*y + z*z < 0.36 or (x + 0.35)**2 + y*y + z*z < 0.36",
+  "divisions": 20
+}

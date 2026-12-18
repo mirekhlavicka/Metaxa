@@ -1,7 +1,8 @@
 \section{Implementation}\label{sec:implementation}
 % Code: Metaxa.Meshing (library), Metaxa.Web (Blazor WebAssembly viewer), Internal.cs (PairKey), Sdf/*.cs,
 %       RefineSettings.cs, Metaxa.Meshing.Tests (MeshTests, RefineTests, RevealTests, SdfTests, ExpressionTests),
-%       MeshChecks, MeshSettings.cs (MeshProgress), AdaptSettings.cs, Metaxa.Meshing.Tests/AdaptTests.cs.
+%       MeshChecks, MeshSettings.cs (MeshProgress), AdaptSettings.cs, Metaxa.Meshing.Tests/AdaptTests.cs,
+%       Metaxa.FEM (library, about 1 400 lines), Metaxa.FEM.Tests/PoissonTests.cs, Metaxa.Web PoissonPanel.
 
 The mesher is a C\# class library (.NET~11, about 6\,900 lines) whose only dependency is the NCalc
 parser. It has no user interface: its input is a settings record (the formula, the box, the numbers of
@@ -85,7 +86,11 @@ to the user interface every 40\,ms, so that the page stays responsive and the bu
 The viewer is a Blazor WebAssembly application compiled ahead of time to WebAssembly with SIMD, which
 runs entirely in the browser; it renders with three.js, colours the boundary by surface or the
 tetrahedra by quality, and shows the interior by a clipping plane through the tetrahedra (as in
-Figure~\ref{fig:meshes}), or by the levels of a function $g$ (as in Figure~\ref{fig:adapt}). The source
+Figure~\ref{fig:meshes}), or by the levels of a function $g$ (as in Figure~\ref{fig:adapt}). A Poisson
+tool sets the conditions of~\eqref{eq:poisson} surface by surface---a surface is picked by clicking it in the
+view---adapts the mesh to the data, solves with P1 or P2 elements in the browser and draws the solution by
+its levels; a P2 solution is drawn with every boundary face split into four triangles through its edge
+nodes, so curved faces appear curved. The source
 code is available under the MIT licence at \url{https://github.com/mirekhlavicka/Metaxa}, and a live
 demonstration at \url{https://mirekhlavicka.github.io/Metaxa/}.
 
@@ -106,3 +111,12 @@ is tested against brute force and exact distances to a box, its gradients and th
 formulas against central differences, and the recognition of distance leaves on formulas that are and
 are not rigid motions. It also checks determinism, cancellation and the domain tree of the
 parser.
+
+The finite element library of Section~\ref{sec:fem} (about 1\,400 lines) depends only on the mesher. Its tests
+check that P1 elements reproduce a linear $u$ and P2 elements a quadratic $u$ exactly (to $10^{-8}$) with all
+three kinds of boundary conditions, also curved P2 elements a linear $u$ on curved domains; the convergence
+rates of Section~\ref{sec:results-fem}; that curved P2 beats straight P2 and P1; a pure Neumann problem
+and the report of incompatible data; agreement of the three preconditioners with a sparse direct Cholesky
+solver of a separate library (used only in the tests) to $10^{-9}$; that adaptation with projected vertices is
+at least as accurate as with midpoint vertices, and clearly more for Neumann and Robin conditions; and P1
+and curved P2 on all 25 test domains in both modes.

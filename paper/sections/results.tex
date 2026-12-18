@@ -314,8 +314,8 @@ with the tolerance. Where $g$ is large ($g\ge0.1$ of its maximum), the mean dist
 exact surface falls from $5.9\cdot10^{-4}$ to $1.8\cdot10^{-5}$ with projection, about in proportion to the
 area of the boundary triangles there; with the vertices at the midpoints it stays between $8\cdot10^{-4}$ and
 $10^{-3}$, the value of the coarse mesh, however fine the mesh becomes. With the projection, the mesh is
-refined towards the domain that the user described, not towards the first polyhedron; how much this gains
-in the accuracy of a finite element solution is yet to be measured (Section~\ref{sec:conclusion}).
+refined towards the domain that the user described, not towards the first polyhedron;
+Section~\ref{sec:results-fem} measures what this gains in the accuracy of a finite element solution.
 
 \begin{table}[tbp]
 \centering
@@ -348,4 +348,92 @@ mesh.}\label{fig:adapt}
 area-weighted mean distance of the boundary faces from the exact surface where $g\ge0.1$ of its maximum.
 Right: largest interpolation error relative to the range of $g$. Projection onto the exact surfaces (circles)
 against new boundary vertices at the edge midpoints (squares).}\label{fig:adapt-conv}
+\end{figure}
+
+\subsection{Finite elements}\label{sec:results-fem}
+% Data: data/femconv.csv, femdomains.csv, femadapt.csv (Experiments "fem"); figures fem_conv, fem_adapt; table femconv.
+
+\paragraph{Convergence on the meshes as built.}
+Table~\ref{tab:femconv} and Figure~\ref{fig:fem-conv} solve five problems~\eqref{eq:poisson} with known
+solutions ($k=1$) on meshes of $n=4,8,16,32$ cells in fast mode: $u=(0.81-r^2)e^x$ with $u=0$ on the sphere
+$r<0.9$; $u=\sin x\,e^y\cos z$ on the sphere cut by the plane $z>-0.3$ (Neumann data on the sphere, Dirichlet
+on the plane), on the sphere with a Robin condition ($\alpha=3$), and on the cylinder $x^2+y^2<0.64$,
+$|z|<0.7$ (Dirichlet ends, Neumann side); and $u=(0.64-r^2)(x^2+y^2-0.04)$, zero on both surfaces of the
+sphere with a bore, whose two rims are sharp curves. In the zero Dirichlet problems the boundary data are
+known only on the true surface, as in practice; an analytic $u$ imposed everywhere would give straight P2
+elements exact data on their polyhedral faces too and hide the error of the geometry. The errors are
+integrated over the discrete domain, with curved elements for curved P2.
+
+The meshes are built with the default settings, like those of Table~\ref{tab:cases}, not made for the experiment: their worst
+mean ratio is $0.60$--$0.74$ and their dihedral angles lie between $22^\circ$ and $141^\circ$ at every
+resolution, and that is all that the optimal rates need. P1 elements converge with order $1.96$--$2.04$ in
+$L^2$ and $0.96$--$1.01$ in $H^1$, curved P2 elements with order $2.99$--$3.10$ and $2.02$--$2.09$
+(between the two finest meshes). Straight P2 elements reach only $2.0$--$2.2$ in $L^2$ and $1.5$--$1.7$ in
+$H^1$: the polyhedral boundary limits them, and on the finest meshes curved P2 is 17 to 180 times as accurate
+with the same unknowns and the same matrix pattern. Where the whole boundary carries $u=0$, straight P2 is
+hardly better than P1 (the sphere: $1.5\cdot10^{-3}$ against $2.3\cdot10^{-3}$). On the bored sphere the
+nodes of the rim edges are projected onto the intersection circles, and the rates are those of the smooth
+sphere. Only $26$ edges, all on the coarsest bored sphere ($n=4$: cell size $0.5$ for a ball of radius $0.8$ and a bore of radius $0.2$), had to be
+straightened again. The conjugate gradient iterations about double with each halving of $h$, as the
+condition number $O(h^{-2})$ predicts; the largest systems, $2\cdot10^{5}$ P2 unknowns, take $1.8$--$3.3$\,s
+to assemble and solve, P1 at $n=32$ $0.13$--$0.21$\,s.
+
+\begin{table}[tbp]
+\centering
+\caption{Poisson problems with known solutions on meshes of $n$ cells (fast mode): $L^2$ error at
+$n=8,16,32$ and $H^1$-seminorm error at $n=32$, with the rates between $n=16$ and $n=32$; unknowns and
+conjugate gradient iterations (IC(0) preconditioner) at $n=32$. The same mesh is used for the three kinds of
+elements.}\label{tab:femconv}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\input{tables/femconv}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fem_conv.pdf}
+\caption{Errors of the problems of Table~\ref{tab:femconv} against the cell size $h=2/n$: P1 (circles), straight
+P2 (squares) and curved P2 with the boundary edge nodes projected onto the exact surfaces and curves
+(triangles); dotted lines show the slopes $h^3$ and $h^2$.}\label{fig:fem-conv}
+\end{figure}
+
+\paragraph{All test domains.}
+On all 25 domains of the test suite (the 17 of Table~\ref{tab:domains} and the eight refinement domains),
+meshed in both modes, $u=e^x\sin y+z^2$ with Dirichlet data on every surface needs 4--26 iterations with P1
+and 12--51 with curved P2 elements, and curved P2 is 28--400 times as accurate as P1 on the same mesh, also on
+the gyroid ($127\,361$ unknowns, $1.7$\,s) and on the meshes whose worst mean ratio is $0.46$. (The domain with
+an undefined region is left out of the comparison: its faces at the undefined region are Neumann boundaries,
+whose condition this $u$ does not satisfy.) Of $241\,000$ curved boundary edges, 209 had to be straightened
+again, all in three domains whose features are only one or two cells wide: the plate with a hole of radius $0.14$ at
+cell size $0.125$ (56 of 114 in fast mode), the cube with two crossing holes (64 of 856) and the slanted bore in
+quality mode (3). There a straight tetrahedron spans a large part of the curved surface, and the curved map of its
+edges would fold it.
+
+\paragraph{Adaptation with and without projection.}
+Figure~\ref{fig:fem-adapt} adapts coarse meshes ($n=8$) of the three problems with flux conditions to the data,
+that is to $f$ and to the boundary values of each surface, with tolerances $\tau_g=0.008,\dots,0.0005$ (up to
+eight rounds, smallest edge $h/16$), once with the new boundary vertices projected and once with them left at
+the edge midpoints, and solves on each mesh. Both variants add about the same vertices, and the worst mean ratio
+is $0.50$--$0.52$ with projection against $0.42$--$0.44$ with midpoints. With P1 elements the projection
+pays where the boundary integrals matter: at the smallest tolerance the $L^2$ error is 39\,\% smaller for the
+Neumann problem on the cut sphere and 32\,\% smaller for the Robin problem; on the cylinder the two variants
+are equal. The geometry error of the polyhedron is of order $h^2$, like the $L^2$ error of P1 elements, and it
+enters mainly through the flux through the curved surface.
+
+Second-order elements make the difference decisive. On the projected meshes curved P2 elements gain a factor
+of $8.5$--$13$ from the adaptation ($1.6\cdot10^{-4}$ to $1.6\cdot10^{-5}$ on the cut sphere). A mesh with
+midpoint vertices has no exact geometry left: straight P2 elements on it stay at the error of the coarse
+polyhedron ($1.4\cdot10^{-3}$, $1.0\cdot10^{-3}$, $0.8\cdot10^{-3}$) however much it is refined, 50 to 90 times
+the error with projection, and curved P2 elements on it are even worse---their edge nodes go onto the true
+surface while the new vertices stay on the old facets, and the error grows to $10^{-2}$ as more such vertices
+appear. Only when every boundary vertex, old and new, lies on the exact surfaces and curves do adaptation and
+second-order elements work together; this is what keeping the leaf functions buys a finite element computation.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fem_adapt.pdf}
+\caption{Adaptation of coarse meshes ($n=8$) to the data of three problems of Table~\ref{tab:femconv}, tolerances
+$\tau_g=0.008,\dots,0.0005$ (first point: the coarse mesh): $L^2$ error against the number of vertices, with
+the new boundary vertices projected onto the exact surfaces (filled marks) or left at the edge midpoints (open
+marks), for P1 and P2 elements.}\label{fig:fem-adapt}
 \end{figure}

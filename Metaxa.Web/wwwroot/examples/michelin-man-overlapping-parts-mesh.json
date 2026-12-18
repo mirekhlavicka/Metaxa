@@ -1,0 +1,12 @@
+{
+  "name": "Michelin man, overlapping parts (mesh)",
+  "constraints": "sdf(michelinman) < -0.005",
+  "half": 1.05,
+  "divisions": 30,
+  "quality": true,
+  "reveal": true,
+  "halvings": 3,
+  "curvature": true,
+  "mesh": "michelinman",
+  "winding": true
+}

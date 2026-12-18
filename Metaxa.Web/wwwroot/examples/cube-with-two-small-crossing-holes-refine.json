@@ -1,0 +1,5 @@
+{
+  "name": "Cube with two small crossing holes (refine)",
+  "constraints": "max(abs(x), abs(y), abs(z)) < 0.6 and y*y + z*z > 0.04 and x*x + z*z > 0.02",
+  "divisions": 16
+}

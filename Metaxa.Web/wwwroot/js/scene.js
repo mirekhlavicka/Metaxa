@@ -308,7 +308,7 @@ function clearMesh() {
 
 // ---- picking surfaces (FEM boundary conditions) ----
 
-/** Picking on (a DotNetObjectReference with OnTrianglePicked(index)) or off (null). */
+/** Picking on (a DotNetObjectReference with OnTrianglePicked(index), -1 for a click beside the model) or off (null). */
 export function setPicking(dotNetRef) {
     picker = dotNetRef;
     if (renderer) renderer.domElement.style.cursor = picker ? "crosshair" : "";
@@ -320,7 +320,7 @@ function pick(clientX, clientY) {
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const hit = raycaster.intersectObject(mesh, false)[0];
-    if (hit && hit.faceIndex !== undefined) picker.invokeMethodAsync("OnTrianglePicked", hit.faceIndex);
+    picker.invokeMethodAsync("OnTrianglePicked", hit && hit.faceIndex !== undefined ? hit.faceIndex : -1);   // -1: beside the model
 }
 
 /**

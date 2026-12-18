@@ -1,0 +1,5 @@
+{
+  "name": "Cylinder with a wavy top (refine)",
+  "constraints": "x*x + y*y < 0.49 and z > -0.6 and z < 0.3 + 0.2*sin(4*x)*cos(4*y)",
+  "divisions": 20
+}

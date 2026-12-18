@@ -1,0 +1,7 @@
+{
+  "name": "Pipe tee, layer along the joint (adapt)",
+  "constraints": "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)",
+  "divisions": 24,
+  "function": "exp(-200*((y*y + z*z - 0.16)**2 + (x*x + y*y - 0.16)**2))",
+  "adaptTolerance": 0.015
+}

@@ -1,0 +1,5 @@
+{
+  "name": "Cube with three crossing bores (not)",
+  "constraints": "max(abs(x), abs(y), abs(z)) < 0.7 and not (x*x + y*y < 0.12 or y*y + z*z < 0.07 or x*x + z*z < 0.04)",
+  "divisions": 20
+}

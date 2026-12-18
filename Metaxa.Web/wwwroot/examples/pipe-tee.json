@@ -1,0 +1,5 @@
+{
+  "name": "Pipe tee",
+  "constraints": "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)",
+  "divisions": 24
+}

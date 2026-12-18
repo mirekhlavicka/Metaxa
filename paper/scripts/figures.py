@@ -2,7 +2,7 @@
 
 Run from paper/:  scripts/.venv/Scripts/python.exe scripts/figures.py [names...]
 Writes figures/*.pdf and tables/*.tex. Names: tables, meshes, quality, scaling, modes, refine, reveal, refineconv, bunny, newtables, adapt, adaptconv,
-adapttable, new (default: all).
+adapttable, new, femconv, femtable, femadapt, fem (default: all).
 """
 import sys
 from pathlib import Path
@@ -717,11 +717,129 @@ def new_material():
     fig_adapt()
     fig_adapt_conv()
 
+
+# ------------------------------------------------------------------------------------------------ FEM
+
+FEM_CASES = {"sphere, zero Dirichlet": "sphere, $u=0$",
+             "sphere cut by a plane, Neumann": "cut sphere, Neumann",
+             "sphere, Robin": "sphere, Robin",
+             "cylinder, mixed": "cylinder, mixed",
+             "sphere with a bore, zero Dirichlet": "bored sphere, $u=0$"}
+FEM_ELEMENTS = [("P1", "P1", "C7", "o", "-"), ("P2Straight", "straight P2", "C3", "s", "--"),
+                ("P2Curved", "curved P2", "C0", "^", "-")]
+
+
+def fig_fem_conv():
+    """L2 and H1 errors against the cell size for P1, straight P2 and curved P2 (femconv.csv)."""
+    c = pd.read_csv(DATA / "femconv.csv")
+    cases = list(FEM_CASES)
+    fig, axes = plt.subplots(2, len(cases), figsize=(TEXTWIDTH, 0.47 * TEXTWIDTH), sharex=True)
+    for j, case in enumerate(cases):
+        for row, col in enumerate(["l2", "h1"]):
+            ax = axes[row, j]
+            for el, lab, colr, mk, ls in FEM_ELEMENTS:
+                g = c[(c["case"] == case) & (c["elements"] == el)].sort_values("n")
+                ax.loglog(2.0 / g["n"], g[col], marker=mk, color=colr, ls=ls, ms=3, lw=1, label=lab)
+            # reference slopes from the last curved point
+            g = c[(c["case"] == case) & (c["elements"] == "P2Curved")].sort_values("n")
+            h = 2.0 / g["n"].values
+            e = g[col].values
+            p = 3 if col == "l2" else 2
+            ax.loglog(h, e[-1] * (h / h[-1]) ** p * 0.45, color="0.55", lw=0.6, ls=":")
+            ax.text(h[1], e[-1] * (h[1] / h[-1]) ** p * 0.45 * 0.55, f"$h^{p}$", fontsize=6.5, color="0.4",
+                    ha="left", va="top")
+            ax.grid(True, which="major", lw=0.3, alpha=0.5)
+            ax.set_xticks([0.5, 0.25, 0.125, 0.0625])
+            ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+            ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+            ax.tick_params(axis="x", labelsize=6)
+            if row == 0:
+                ax.set_title(FEM_CASES[case], fontsize=7.5)
+            else:
+                ax.set_xlabel("cell size $h$")
+        axes[0, j].set_ylim(1e-6, 3e-1)
+        axes[1, j].set_ylim(2e-4, 3e0)
+    axes[0, 0].set_ylabel(r"$\|u-u_h\|_{L^2}$")
+    axes[1, 0].set_ylabel(r"$|u-u_h|_{H^1}$")
+    for ax in axes[:, 1:].ravel():
+        ax.set_yticklabels([])
+    axes[0, 0].legend(loc="lower right", frameon=False, fontsize=6, handlelength=2.2)
+    fig.tight_layout(pad=0.3, w_pad=0.4, h_pad=0.4)
+    fig.savefig(FIG / "fem_conv.pdf")
+    plt.close(fig)
+
+
+def table_fem_conv():
+    """Errors at 8/16/32 cells and the last rates (femconv.csv)."""
+    c = pd.read_csv(DATA / "femconv.csv")
+    e = lambda x: f"{x:.2e}".replace("e-0", "e-").replace("e-", r"\cdot10^{-") + "}"
+    rows = []
+    for case in FEM_CASES:
+        first = True
+        for el, lab, *_ in FEM_ELEMENTS:
+            g = c[(c["case"] == case) & (c["elements"] == el)].sort_values("n")
+            l2, h1 = g["l2"].values, g["h1"].values
+            r2, r1 = np.log2(l2[-2] / l2[-1]), np.log2(h1[-2] / h1[-1])
+            last = g.iloc[-1]
+            name = FEM_CASES[case] if first else ""
+            first = False
+            rows.append(f"{name} & {lab} & " + " & ".join(f"${e(x)}$" for x in l2[1:]) +
+                        f" & {r2:.2f} & ${e(h1[-1])}$ & {r1:.2f} & {int(last['unknowns']):,} & {int(last['iterations'])} \\\\".replace(",", "\\,"))
+        rows.append(r"\addlinespace[2pt]")
+    rows = rows[:-1]
+    tex = r"""\begin{tabular}{@{}ll rrr r r r r r@{}}
+\toprule
+ & & \multicolumn{3}{c}{$\|u-u_h\|_{L^2}$} & & $|u-u_h|_{H^1}$ & & & \\
+\cmidrule(lr){3-5}
+problem & elements & $n=8$ & $n=16$ & $n=32$ & rate & $n=32$ & rate & unknowns & CG\\
+\midrule
+""" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "femconv.tex").write_text(tex, encoding="utf-8")
+
+
+def fig_fem_adapt():
+    """Adaptation to the data: L2 error against vertices, projected new boundary vertices vs edge midpoints (femadapt.csv)."""
+    a = pd.read_csv(DATA / "femadapt.csv")
+    cases = [k for k in FEM_CASES if k in set(a["case"])]
+    fig, axes = plt.subplots(1, len(cases), figsize=(TEXTWIDTH, 0.40 * TEXTWIDTH), sharey=True)
+    lines = [("projected", "p1_l2", "P1, projected", "C7", "o", "-"),
+             ("midpoint", "p1_l2", "P1, midpoints", "C7", "o", "--"),
+             ("projected", "p2_l2", "curved P2, projected", "C0", "^", "-"),
+             ("midpoint", "p2s_l2", "straight P2, midpoints", "C3", "s", "--"),
+             ("midpoint", "p2_l2", "curved P2, midpoints", "C1", "v", ":")]
+    for ax, case in zip(axes, cases):
+        g0 = a[(a["case"] == case) & (a["variant"] == "coarse")]
+        for variant, col, lab, colr, mk, ls in lines:
+            g = pd.concat([g0, a[(a["case"] == case) & (a["variant"] == variant)]]).sort_values("tolerance", ascending=False, na_position="first")
+            ax.loglog(g["vertices"], g[col], marker=mk, color=colr, ls=ls, ms=3, lw=1,
+                      mfc="white" if "midpoint" in variant else colr, label=lab)
+        ax.set_title(FEM_CASES[case], fontsize=7.5)
+        ax.set_xlabel("vertices")
+        ax.set_xticks([500, 1000, 2000, 5000])
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}".replace(",", "\u2009")))
+        ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+        ax.tick_params(axis="x", labelsize=6)
+        ax.grid(True, which="major", lw=0.3, alpha=0.5)
+    axes[0].set_ylabel(r"$\|u-u_h\|_{L^2}$")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=3, frameon=False, fontsize=6.5, handlelength=2.4)
+    fig.tight_layout(pad=0.3, w_pad=0.4, rect=(0, 0.13, 1, 1))
+    fig.savefig(FIG / "fem_adapt.pdf")
+    plt.close(fig)
+
+
+def fem_material():
+    fig_fem_conv()
+    table_fem_conv()
+    fig_fem_adapt()
+
+
 if __name__ == "__main__":
     jobs = {"tables": tables, "meshes": fig_meshes, "quality": fig_quality, "scaling": fig_scaling, "modes": fig_modes,
             "refine": fig_refine_detail, "reveal": fig_reveal, "refineconv": fig_refine_conv,
             "bunny": fig_bunny, "newtables": new_tables,
-            "adapt": fig_adapt, "adaptconv": fig_adapt_conv, "adapttable": table_adapt, "new": new_material}
+            "adapt": fig_adapt, "adaptconv": fig_adapt_conv, "adapttable": table_adapt, "new": new_material,
+            "femconv": fig_fem_conv, "femtable": table_fem_conv, "femadapt": fig_fem_adapt, "fem": fem_material}
     for name in (sys.argv[1:] or jobs):
         print(name)
         jobs[name]()

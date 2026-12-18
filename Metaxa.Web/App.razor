@@ -8,7 +8,7 @@
    A new tool (FEM) gets a Tool value, a rail button and a panel component. *@
 <div class="app @(_panelOpen ? "panel-open" : "panel-closed")">
     <nav class="rail" aria-label="Tools">
-        <div class="brand" title="Metaxa · 3D tetrahedral mesher">M</div>
+        <button type="button" class="brand" @onclick="SoftResetAsync" title="Metaxa · 3D tetrahedral mesher: back to the Domain tool, colours by surface (keeps the inputs and the mesh)">M</button>
         <button class="rail-btn @RailActive(Tool.Domain)" @onclick="() => SelectTool(Tool.Domain)" aria-pressed="@(_panelOpen && _tool == Tool.Domain)" title="Domain and meshing">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z M12 2v20 M3 7l9 5 9-5" /></svg>
             <span>Domain</span>
@@ -108,6 +108,14 @@
             {
                 var st = _mesh.Statistics;
                 <div class="status-chip">@st.Vertices.ToString("N0") vertices · @st.Tetrahedra.ToString("N0") tetrahedra · @((st.Milliseconds / 1000).ToString("F2")) s</div>
+                @if (_flatTetrahedra > 0)
+                {
+                    <div class="status-card warn" role="alert">
+                        @_flatTetrahedra.ToString("N0") flat or inverted @(_flatTetrahedra == 1 ? "tetrahedron" : "tetrahedra") (quality below @FlatQuality.ToString(CultureInfo.InvariantCulture)):
+                        a known weakness of the mesher at some resolutions, often where three surfaces meet in a corner.
+                        Changing the divisions by one or two, or moving the box slightly, usually avoids it.
+                    </div>
+                }
             }
         </div>
         @if (_viewOptions.ColorMode == ColorMode.Error && _shownFunction is not null && _errorReport is not null)
@@ -283,6 +291,23 @@
 
     private void ClosePanel() => _panelOpen = false;
 
+    /// <summary>
+    /// The logo: a soft reset, no reload. The Domain tool with its panel open, colours by surface, no example in the
+    /// address; the inputs, the mesh and the solution stay.
+    /// </summary>
+    private async Task SoftResetAsync()
+    {
+        _tool = Tool.Domain;
+        _panelOpen = true;
+        await UpdatePickingAsync();
+        await SetExampleInUrlAsync("");
+        if (_viewOptions.ColorMode != ColorMode.Surface)
+        {
+            _viewOptions.ColorMode = ColorMode.Surface;
+            if (!_building) await Redraw();
+        }
+    }
+
     /// <summary>On a phone, shows the panel again when the work failed (it was closed to show the view).</summary>
     private void ShowPanelOnError(Tool tool)
     {
@@ -455,6 +480,21 @@
     private void Cancel() => _cts?.Cancel();
 
     /// <summary>Shows a new mesh; the camera is aimed again only when the box changed.</summary>
+    /// <summary>
+    /// Below this mean ratio a tetrahedron counts as flat (inverted ones have a negative quality). The mesher can leave
+    /// such tetrahedra at some resolutions (a known bug, "Known limits" in CLAUDE.md); the shell warns over the view.
+    /// </summary>
+    private const double FlatQuality = 0.01;
+    private int _flatTetrahedra;      // in the mesh shown
+
+    private static int CountFlat(TetMesh mesh)
+    {
+        int count = 0;
+        for (int t = 0; t < mesh.TetrahedronCount; t++)
+            if (!(mesh.Quality(t) >= FlatQuality)) count++;     // NaN counts too
+        return count;
+    }
+
     private async Task ShowMeshAsync(TetMesh mesh)
     {
         _phase = "Preparing the view";
@@ -465,6 +505,7 @@
         bool newBox = _built is null || _built.XMin != settings.XMin || _built.XMax != settings.XMax || _built.YMin != settings.YMin
                       || _built.YMax != settings.YMax || _built.ZMin != settings.ZMin || _built.ZMax != settings.ZMax;
         _mesh = mesh;
+        _flatTetrahedra = CountFlat(mesh);
         _view = new MeshView(mesh);
         _poisson.SyncSurfaces(mesh);
         _poissonAdaptReport = null;      // a check belongs to its mesh
@@ -761,10 +802,18 @@
         await DrawAsync();
     }
 
-    /// <summary>A triangle of the model was clicked (picking is on only in the Poisson tool): select its surface's row.</summary>
+    /// <summary>A triangle of the model was clicked (picking is on only in the Poisson tool): select its surface's row; -1 = beside the model.</summary>
     private async Task OnTrianglePickedAsync(int index)
     {
-        if (_view is null || _tool != Tool.Poisson || index < 0 || index >= _view.TriangleSurface.Length) return;
+        if (_view is null || _tool != Tool.Poisson || index >= _view.TriangleSurface.Length) return;
+        if (index < 0)                                // a click beside the model: end the selection
+        {
+            if (_selectedSurface < 0) return;
+            _selectedSurface = -1;
+            StateHasChanged();
+            await UpdateHighlightAsync();
+            return;
+        }
         int surface = _view.TriangleSurface[index];
         if (surface < 0) return;                      // a face of the clip cut
         _selectedSurface = surface;

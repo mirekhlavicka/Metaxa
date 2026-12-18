@@ -1,0 +1,26 @@
+{
+  "name": "Cube with three cooling bores, hot spot at a corner (Poisson)",
+  "constraints": "max(abs(x), abs(y), abs(z)) < 0.7 and not (x*x + y*y < 0.12 or y*y + z*z < 0.07 or x*x + z*z < 0.04)",
+  "divisions": 20,
+  "adaptTolerance": 0.01,
+  "poisson": {
+    "source": "60*exp(-40*((x - 0.55)**2 + (y + 0.55)**2 + (z - 0.55)**2))",
+    "conditions": [
+      {
+        "surface": "x*x + y*y = 0.12",
+        "kind": "dirichlet",
+        "value": "0"
+      },
+      {
+        "surface": "y*y + z*z = 0.07",
+        "kind": "dirichlet",
+        "value": "0"
+      },
+      {
+        "surface": "x*x + z*z = 0.04",
+        "kind": "dirichlet",
+        "value": "0"
+      }
+    ]
+  }
+}

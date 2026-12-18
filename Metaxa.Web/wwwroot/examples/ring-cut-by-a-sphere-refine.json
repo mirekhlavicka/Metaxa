@@ -1,0 +1,5 @@
+{
+  "name": "Ring cut by a sphere (refine)",
+  "constraints": "pow(sqrt(x*x + y*y) - 0.6, 2) + z*z < 0.04 and (x - 0.6)**2 + y*y + z*z > 0.16",
+  "divisions": 20
+}

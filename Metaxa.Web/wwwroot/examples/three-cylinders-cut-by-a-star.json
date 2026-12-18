@@ -1,0 +1,10 @@
+{
+  // from the old project (Ineq3DMesh, Boxed = true: the box faces are part of the boundary, as always here):
+  // three crossing cylinders of radius 0.5, cut by the star-shaped sqrt|x| + sqrt|y| + sqrt|z| < 1.89
+  // 16 divisions: 20 and 10 leave flat or inverted tetrahedra at the triple corners of the three cylinders (a mesher
+  // bug, see "Known limits" in CLAUDE.md).
+  "name": "Three cylinders cut by a star",
+  "constraints": "(x*x + y*y < 0.25 or x*x + z*z < 0.25 or z*z + y*y < 0.25)\nand sqrt(abs(x)) + sqrt(abs(y)) + sqrt(abs(z)) < 1.89",
+  "divisions": 16,
+  "quality": true,
+}

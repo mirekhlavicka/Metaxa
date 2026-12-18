@@ -1,0 +1,7 @@
+{
+  "name": "Thick bunny shell (mesh)",
+  "constraints": "abs(sdf(bunny)) < 0.03 and z < 0.4",
+  "half": 1.05,
+  "divisions": 32,
+  "mesh": "bunny"
+}

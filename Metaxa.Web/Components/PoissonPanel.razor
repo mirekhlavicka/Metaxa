@@ -29,6 +29,11 @@ else
     </Section>
 
     <Section Title="Boundary conditions">
+        @if (Selected >= 0)
+        {
+            <div class="bc-clear"><button type="button" class="link" @onclick="() => OnSelect.InvokeAsync(Selected)"
+                    title="Unselect the surface (also: click it again, or click beside the model)">Clear the selection</button></div>
+        }
         <div class="bc-list">
             @for (int s = 0; s < 64; s++)
             {

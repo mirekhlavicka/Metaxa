@@ -1,0 +1,5 @@
+{
+  "name": "Bracket with a hole",
+  "constraints": "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7",
+  "divisions": 24
+}

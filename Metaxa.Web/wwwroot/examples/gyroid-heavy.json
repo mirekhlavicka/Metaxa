@@ -1,0 +1,5 @@
+{
+  "name": "Gyroid (heavy)",
+  "constraints": "abs(sin(4*x)*cos(4*y) + sin(4*y)*cos(4*z) + sin(4*z)*cos(4*x)) < 0.4",
+  "divisions": 32
+}

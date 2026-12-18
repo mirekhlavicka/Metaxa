@@ -1,0 +1,7 @@
+{
+  "name": "Bunny with a spherical bite (mesh)",
+  "constraints": "sdf(bunny) < 0 and (x - 0.1)**2 + (y + 0.55)**2 + (z + 0.3)**2 > 0.16",
+  "half": 1.05,
+  "divisions": 24,
+  "mesh": "bunny"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "Bear in a hollow ball, cut open (mesh)",
+  "constraints": "(sdf(bear, x, y+0.2, z) < 0 or (x*x + y*y + z*z < 1.1 and x*x + y*y + z*z > 0.9 and y > -0.3))",
+  "half": 1.1,
+  "divisions": 32,
+  "mesh": "bear"
+}
