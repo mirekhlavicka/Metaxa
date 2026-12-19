@@ -1,0 +1,14 @@
+{
+  // from the old project (Ineq3DMesh, IneqTreeParser.FromFormula, Boxed, box [-1.5, 1.5]² x [-1, 5], D = 0.15): a pipe of
+  // radii √0.3 ≈ 0.55 and √0.85 ≈ 0.92 whose axis winds along the helix (0.25 cos 4z, 0.25 sin 4z, z), one turn per
+  // π/2 ≈ 1.57 in z; the box faces z = -1 and z = 5 cut its ends. Same box; cell 0.15 (20 x 20 x 40), as the old D:
+  // natively one piece, genus 1, vertices exactly on their surfaces, worst tetrahedron 0.56 / 0.59 (fast / quality),
+  // dihedral angles ≥ 20.6°, boundary angles ≥ 28° (quality), volume within 0.05 % of a fine reference, 0.3 s;
+  // cells 0.2–0.1 all clean. Refine (tolerance 0.03, 2 rounds): chord deviation 0.13 -> 0.05, worst tetrahedron 0.39–0.45.
+  "name": "Pipe winding along a helix",
+  "constraints": "(x - 0.25*cos(4*z))**2 + (y - 0.25*sin(4*z))**2 < 0.85\nand (x - 0.25*cos(4*z))**2 + (y - 0.25*sin(4*z))**2 > 0.3",
+  "min": [-1.5, -1.5, -1],
+  "max": [1.5, 1.5, 5],
+  "cellSize": 0.15,
+  "quality": true,
+}

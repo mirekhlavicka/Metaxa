@@ -1,5 +1,5 @@
 \section{Classification and boundary surfaces}\label{sec:boundary}
-% Code: TetMesher.Finish.cs (TetCategory, FinishAsync, BoundaryFaces)
+% Code: TetMesher.Finish.cs (TetCategory, FinishAsync, BoundaryFaces, RestoreMissedCorners)
 
 \paragraph{Inside and outside.}
 After all leaves have been cut, no tetrahedron in which a leaf is relevant is crossed by that leaf's
@@ -34,4 +34,14 @@ domain), and one with three or more on a corner; interior vertices have an empty
 used by the projection (Section~\ref{sec:projection}) and by all improvement operations
 (Section~\ref{sec:improvement}), and the final mesh carries them as the vertex labels, together with the
 surface of every boundary face, so that a finite element code can impose boundary conditions surface by
-surface.
+surface. Boundary faces created later by boundary flips and edge collapses are labelled from these final
+sets.
+
+\paragraph{Missed corners.}
+Rarely, the cut makes no vertex at a point where three surfaces meet: three vertices, each on a
+different one of the three curves around the corner, then form a boundary face that cuts the corner off
+and shares no surface. If the surface sets of such a face together name exactly three surfaces, the
+Newton projection of Section~\ref{sec:projection} from the face centroid onto all three converges within
+the longest edge of the face, and the vertex nearest to that point can reach it (a move of at most
+$h/2$), this vertex gets all three surfaces and becomes the corner; the faces are then labelled again. In
+a sweep over resolutions of the domains with triple corners this happened once.

@@ -1,0 +1,18 @@
+{
+  // the user's formula (2026-12-19, written with ^ and &&), based on the Enzensberger star
+  // 400(x²y² + y²z² + x²z²) = (1 − x² − y² − z²)³, drilled by three bores of radius √0.002 ≈ 0.045 along the axes.
+  // The bores hollow out the six spikes; the box [-0.5, 0.5]³ (the user's choice) cuts the tubes at |x| = 0.5, before
+  // their thin tips (without it each tube would end at |x| ≈ 0.59 in an 11° wedge; the star itself reaches ±1).
+  // 32 divisions (cell 0.031): natively one piece, genus 5, vertices exactly on their surfaces, worst tetrahedron 0.60,
+  // dihedral angles 22–138°, smallest boundary angle 32° (quality), volume 0.2 % above a 96-division reference, 0.3 s.
+  // Avoid 16 and 22 divisions: the three equal bores cross at the origin in singular points, and there a few vertices
+  // stay up to 5e-3 off their surfaces (worst tetrahedron 0.25 at 22); 20, 24–40 are clean.
+  // Refine (tolerance 0.03, 2 rounds, native): chord deviation surfaces 0.09 -> 0.05, curves 0.13 -> 0.03, edges above the
+  // tolerance 3 500 -> 130 (fast) / 2 800 -> 820 (quality), 12k -> 23-27k vertices, worst tetrahedron 0.49 / 0.51,
+  // smallest boundary angle 17° / 21°, 1.2 / 1.9 s.
+  "name": "Enzensberger star with three bores (refine)",
+  "constraints": "400*(x*x*y*y + y*y*z*z + x*x*z*z) - (1 - x*x - y*y - z*z)**3 < 0\nand x*x + y*y > 0.002 and x*x + z*z > 0.002 and y*y + z*z > 0.002",
+  "half": 0.5,
+  "divisions": 32,
+  "quality": true,
+}

@@ -82,6 +82,27 @@ improvement does not undo what the refinement achieved:
         not get worse;
   \item the largest move of a vertex follows its local edge length instead of the lattice spacing.
 \end{itemize}
+
+\paragraph{Quality before approximation below a floor.}
+The first three rules give way where they would keep a bad element. Let $\eta_0$ be the worst mean ratio of
+the mesh before the refinement. A tetrahedron with $\eta<0.75\,\eta_0$ may be improved even if the
+approximation gets worse there: a curve vertex whose worst tetrahedron is below this floor moves without the
+check of its curve edges, a boundary flip whose replaced tetrahedra fall below it skips the check of the new
+edge, and a collapse started from such a tetrahedron skips the check of its new boundary edges (it may
+remove a new vertex, which undoes its split). Every other condition stays: each operation still has to raise
+the worst quality it touches, and the surface sets, the link condition and the tilt limit are checked as
+before. The rule is needed where a curve bends more tightly than one cell. There the midpoint of a curve
+edge projects far off the edge (up to $0.4\,L$; the only limit on a split is $\delta<L/2$), and the new
+vertex leaves flat tetrahedra that the protected improvement cannot repair. An example is the union of
+sixteen tori whose rings stand around a circle (Section~\ref{sec:results-refine}): the curve between two
+neighbouring rings turns with a radius of about half a cell. There the rules above let the worst tetrahedron fall from
+$0.52$ to $0.11$ (smallest dihedral angle $1.8^\circ$); with the floor it stays at $0.48$, and the
+approximation is given up only at the tight bends. We first tried a floor on the split itself (a projected
+split is refused if its new tetrahedra are much worse than before). It repaired this case but made others
+worse, because many splits are poor at first and are repaired by the flips that follow; judging a split
+alone refuses good ones.
+
+\paragraph{Where the improvement works.}
 The flips start only in the refined region---the new vertices and their neighbours---and the region grows
 with what each round of flips touches; flips over the whole mesh would redo work on the untouched surface
 (on the gyroid this halved the time and kept the untouched parts of a fast-mode mesh unchanged). Last in
@@ -105,6 +126,7 @@ edges that are still too coarse. Algorithm~\ref{alg:refine} summarises the step.
     \State bisect $ab$ in all its tetrahedra at $m$, unless the projection fails or a tetrahedron inverts
   \EndFor
   \State smooth and flip around the new vertices, keeping every boundary edge within $\tau$
+    \Statex \hspace{\algorithmicindent} unless a tetrahedron is below $0.75\,\eta_0$ \Comment{$\eta_0$: worst before refining}
   \State angle flips of boundary edges in the refined region
 \EndFor
 \end{algorithmic}

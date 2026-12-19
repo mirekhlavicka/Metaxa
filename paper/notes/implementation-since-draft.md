@@ -727,16 +727,19 @@ vertices and inverted tetrahedra (star at 10 divisions: 9 inverted; 21 of 162 me
   the algorithm is discontinuous (snap thresholds, refusals).
 - **What a proof would need:** a cleaving-style cut: all leaves treated at once per lattice tetrahedron (cut points on
   edges, two-surface points on faces, three-surface points inside), generalised warping of lattice vertices onto
-  those points, and stencils for one, two and three surfaces with a case analysis. Lattice cleaving (Bronson2012,
-  Bronson2014) does this for multi-material domains with proven bounds; **its exact assumptions and numbers are still
-  to be verified (related-work.md, open item 7) before the paper quotes them.** For the paper: future work.
+  those points, and stencils for one, two and three surfaces with a case analysis. Lattice cleaving (Bronson2014)
+  does this for multi-material domains, but (checked 2026-12-19, section 7) it proves only that *some* positive
+  bound exists, gives no value, and gets it by approximating the junctions at lattice resolution, not by keeping
+  them exact. So even that route would give an existence bound for an approximation of our sharp features, which
+  contradicts the aim of exact curves (by the lemma of section 2 no input-independent bound can hold for exact
+  curves). For the paper: future work at most, phrased as "a bound relative to θ_min", not as cleaving's bound.
 - For reference only (not pursued, the user's decision): with one leaf and a domain inside the box, Metaxa would
   reproduce stuffing (10.7°–164.8°, Labelle2007PhD) only with stuffing's α_long = 0.24999 and α_short = 0.41189
   instead of SnapFraction 0.35, unconditional snapping (no 0.1 volume test), stuffing's stencils and diagonals,
   stuffing's treatment of tetrahedra with all vertices on the surface instead of the flat repair, no reveal, and an
   improvement stage that never lowers the minimum dihedral angle.
 
-### 5. Results to show: quality relative to the input geometry (experiment, not run yet)
+### 5. Results to show: quality relative to the input geometry (proposal; run 2026-12-19, see section 6)
 
 Proposed for the results section, so that "measured" becomes "follows the geometry":
 - For each example satisfying (A1)–(A4) (candidates: star, three bores, half pipe cross at ≥ 7 divisions, pipe tee,
@@ -758,3 +761,267 @@ Proposed for the results section, so that "measured" becomes "follows the geomet
   all its dihedral angles above θ, so a bound can only be relative to the input. Under transversality and resolution
   assumptions we measure quality that follows the input angles, but we prove no lower bound; lattice cleaving shows how
   one could be obtained, at the price of treating all surfaces at once."
+
+### 6. Results of the angle experiment (2026-12-19)
+
+**In the paper since 2026-12-19:** sections 1-4, 6 and 7 are in `sections/validity.tex` and `sec:results-angles`.
+
+Code: `scripts/Experiments/Angles.cs` (`dotnet run -c Release -- angles anglesweep wedges`, not part of "all"; about 20 s,
+1 min and 1 min), figure `figures/angles.pdf` (`figures.py angles`). Data: `data/angles.csv` (per example and mode),
+`data/angle_edges.csv` (per curve edge), `data/angle_sweep.csv`, `data/angle_wedges.csv`.
+
+How it measures (exact facts for the text):
+- Curve edges = boundary edges whose two boundary faces carry different surfaces. Input angle θ at a curve edge =
+  180° − angle between the outward unit normals of its two surfaces, taken at both end vertices (the minimum). Normals:
+  the leaf gradient (exact for sdf leaves, central differences with step 1e-6 × box size otherwise; box faces: the
+  axis), signed to agree with the mesh's outward boundary faces of that surface at the vertex. Reflex (θ > 180°) when
+  the discrete angle θ_h (sum of the tetrahedra's dihedral angles at the edge) exceeds 180°.
+- Corner angle φ: at a vertex whose boundary faces carry ≥ 3 surfaces, for each surface the two curve edges on it; the
+  exact tangents n_i × n_j (oriented like the mesh edges) give φ; reflex if the boundary triangle angles at the vertex on
+  that surface add up to > 180°. If both edges belong to the same curve (a curve piece shorter than an edge was skipped
+  by the mesh: under-resolved input) the corner is counted as unresolved and not measured (only the star: 44–48
+  corners, where its curve on the box face z = ±1 crosses a cylinder's circle twice 0.067 apart with cells of 0.125).
+- Mesh: smallest dihedral angle overall, of tetrahedra with a vertex on a curve ("curve") and of the others ("rest");
+  smallest boundary triangle angle overall, at corners and elsewhere.
+- Domains: the 53 distinct leaf-formula domains of the UI examples and the test cases (triangle-mesh examples and the
+  whole box left out), each fast and quality; 46 have curves. (Rerun 2026-12-19 after the UI examples "Sphere", "Cube
+  with a spherical hole" and "Hollow sphere" were removed: before 56 / 47; all other rows identical.)
+
+Results:
+- **Controlled wedges** (ball of radius 0.9 cut by two planes through a line parallel to y, moved off the grid, at
+  interior angle θ = 5°…150°; reflex 210°, 270°, 330° as the union of two half-spaces; 16 and 32 divisions, both
+  modes): for θ ≤ 20° the mesh's smallest dihedral angle is **0.78–1.00 θ** (5° → 4.4–4.8°, 7.5° → 6.5–7.5°, 10° →
+  8.4–10.0°, 15° → 11.8–13.1°, 20° → 16.6–17.7°), with the bound θ reached at 7.5° (32 divisions, quality) and 10°
+  (32, fast). From θ ≈ 25° on it no longer follows θ: it stays at 19.5–29.4°, the same band as domains without any
+  curve (sphere, torus, thin shell, ellipsoid: 22.3–35.6°). Reflex edges: 21.5–29.4°, no restriction, as the lemma
+  says. The smallest boundary triangle angle at the corners equals φ (= θ in this family) within 0.2° whenever the
+  corners are resolved: that bound is attained.
+- **Examples:** the curve angles of the examples are 31.9°–330° except the screw on a rod (7.5° blades): mesh 7.1° /
+  7.8° (quality / fast), at the bound. All other examples: smallest dihedral 14.4°–43.3°; the lowest are not at curves:
+  two bumpy spheres with reveal (14.4°, away from the curves: graded refinement), the screw on a pipe in quality mode
+  (17.5° at a 68° curve; 22.4° in fast mode), cube with two small crossing holes (20.7°, away from curves), gyroid
+  (20.9°, θ = 39.7°). In 35 of 92 meshes with curves the worst tetrahedron touches a curve.
+- **Resolution sweep** (star, cube with three crossing bores, pipe tee, sphere cut by two planes, ellipsoid with a
+  slanted bore, sphere cut by a curved surface with a rod; divisions × 0.5, 0.75, 1, 1.5, 2; both modes): smallest
+  dihedral 18.7°–28.5°, no trend with h.
+
+Reading for the paper (proposal):
+- The empirical law: **min dihedral ≈ min(c·θ_min, D)** with c ≈ 0.8–1 and D ≈ 20–25° (the method's own floor, same
+  with and without curves). The lemma gives the upper limit θ_min; below about 20° the mesh is within a factor 0.78
+  of it, i.e. near the best any conforming mesh can do; above, the limit is the method, not the input.
+- So the sharp features cost almost nothing: tetrahedra at curves of 40°–150° are as good as those elsewhere.
+- Honest limits: evidence, not proof; wedges with planar faces and straight edges (the curved examples are only at
+  θ ≥ 31.9°); small-angle wedges are thin far from the edge too (thickness 0.9 sin θ), so part of the loss there is
+  thinness; corner angles φ ≤ 20° only appear in the wedge family (where φ = θ) and the screw.
+- Figure `angles.pdf`: left the wedges (32 divisions, both modes) and the examples against the line y = θ; right the
+  resolution sweep.
+
+### 7. Lattice cleaving: what it assumes and proves (checked 2026-12-19)
+
+Source read in full: the NIH author manuscript of Bronson2014 (TVCG 20(2):223–237), PubMed Central PMC4142801;
+section numbers are those of the manuscript (the typeset IEEE version may number pages differently). The end of the
+conclusion was only summarised by the reading agent, not read verbatim. The IMR 2012 version (Bronson2012) was not read.
+- **Input:** materials given by indicator functions f_i; a point belongs to the material whose indicator is largest
+  (Sec. 3.1, "K-smooth, volumetric indicator functions"). Each lattice vertex gets one material label (Sec. 3.2).
+  No Boolean tree; no Lipschitz condition stated.
+- **Restriction:** "Each lattice simplex may contain at most a single transition point matching its dimensionality: an
+  edge may have only a single cut, each face a single triple, and each tetrahedron a single quadruple" (Sec. 3.2), and
+  "These approximation lead to a smoothing or removal of thin features that fall below the resolution of the grid"
+  (Sec. 3.2). Triple and quadruple points outside their face or tetrahedron "are projected back onto the
+  tetrahedron" (Sec. 3.2), i.e. moved off the true junction.
+- **Quality theorem** (Sec. 4, Theorem 1): "There exists a dihedral angle, θ* > 0°, such that the dihedral angles of all
+  tetrahedra are bounded from below by θ*" (and above by 180° − θ*). The proof is non-constructive (intermediate value
+  theorem, Lemma 3): "Unlike the computational proof of Labelle and Shewchuk, which relies on interval arithmetic and
+  a numerical search, this approach does not give a specific angle bound." It has **no assumption on the input
+  geometry** (none on junction angles, smoothness or resolution): the bound comes from the stencils and the violation
+  rules alone, so it holds because the mesh does not follow junctions below the lattice resolution.
+- **Numbers:** α_short = 0.357, α_long = 0.203, "a worse case minimum angle of 2.76 degree and worst case maximum angle
+  of 175.426 degree" (Sec. 5.1): measured over their examples, not proven. Conclusion: "empirically this bound is
+  significant". **Do not quote 2.76°/175.4° as a proven bound.** Our measured worst cases are better (screw 7.1° at a
+  7.5° input wedge; otherwise ≥ 14.4°), with exact curves, but both are measurements.
+- **Fidelity:** restricted to "h-regular" points (local feature size > h, Sec. 4.1); "lfs approaches zero near
+  triple junctions", so junctions (their analogue of our curves and corners) are excluded from all fidelity claims.
+  Surface vertices of h-regular tetrahedra lie on the interface only when the indicator "oracle" is queried (Lemma 8);
+  in practice "we use a linear approximation to the interface surface" (Sec. 3.5). A warped vertex goes to "the
+  center of mass of these violations" (Sec. 3.5). The distance bound is one-sided ("only the distance of every mesh
+  vertex to Σ is bounded", Sec. 4.1), with no constant or order in h. No projection onto exact surfaces or junction
+  curves. Sec. 5.2, Fig. 13: three materials in a sharp corner give "aliasing artifacts"; "Any feature that falls
+  below grid width will not be captured".
+- **Lattice:** BCC, 24 lattice tetrahedra per cell around the dual vertex; 5 topological cases by the number of cut
+  edges (0, 3, 4, 5, 6); one generalised stencil (24 tetrahedra from the 6-cut case, barycentric subdivision in the
+  regular case); all materials processed together per tetrahedron (Sec. 3.2–3.8).
+- **Consequences for our paper:**
+  - The impossibility lemma (section 2) and cleaving are consistent: cleaving's bound needs no input assumption
+    because it does not keep small-angle junctions exactly. That is the same trade-off as stuffing (rounded sharp
+    edges), now for multi-material junctions. Stuffing: explicit bound by a computer-assisted proof, one surface.
+    Cleaving: existence only, several materials, junctions approximated. Metaxa: exact curves and corners, no bound,
+    measured quality that follows the input angles (section 6).
+  - related.tex says cleaving meshes multi-material domains "with quality guarantees": correct but should say the
+    guarantee is the existence of a bound (no value given). conclusion.tex ("unlike isosurface stuffing, lattice
+    cleaving and Delaunay refinement, the method gives no bound on angles") is accurate; it could add why: those
+    bounds come from approximating sharp features, which by the lemma is necessary for any input-independent bound.
+  - Related-work open item 7 (numeric bounds, junction handling, projection) is answered by this section.
+
+
+## Refinement: quality before approximation below a floor (2026-12-19)
+
+Code: `TetMesher.Refine.cs` (`RescueFraction`, `_rescueBelow`, `WorstQuality`), `TetMesher.Flips.cs` (collapse and
+boundary flip), `TetMesher.Quality.cs` (curve-vertex smoothing). Paper: `sections/refinement.tex` (the chord rules of
+the improvement stage) and the refine results.
+
+- Problem: where a curve bends tighter than a cell, the midpoint of a curve edge projects far off the edge (the only
+  limit on a split was δ < L/2). UI example "Sixteen rings around a circle" (16 tori R 0.4, r 0.2 on a circle of radius
+  0.7, cell 0.065): the curve between neighbouring rings turns with a radius of about 0.03 (half a cell) at radial
+  1.02, z ±0.26; 42 curve edges have δ = 0.35–0.4 L. The new vertex makes flat tetrahedra, and the improvement stage
+  could not repair them because during refinement it keeps the approximation: curve vertices move only if their curve
+  edges stay within the tolerance or do not get worse, boundary flips only if the new edge is within it, collapses only
+  if the new edges deviate little. Default refinement (tolerance 0.03, 2 rounds): worst tetrahedron 0.52 → 0.11
+  (fast), 0.58 → 0.20 (quality), smallest dihedral 1.8°, boundary angle 4.5°. Still valid.
+- Rule: let q0 = the worst mean ratio of the mesh before the refinement. A tetrahedron below 0.75 q0 may be improved
+  even if the approximation gets worse there: smoothing a curve vertex whose worst tetrahedron is below it skips the
+  chord check; a boundary flip whose replaced tetrahedra have a worst below it skips the new-edge check; a collapse
+  started from a tetrahedron below it skips the chord check (it may remove a new vertex: the split is undone).
+  Everything else is unchanged: each operation still needs a quality gain, flags subset, link condition, tilt limit.
+- Results: sixteen rings 0.48 / 0.49 (dihedral ≥ 17.9°), max curve deviation 0.28–0.33 L left at the tight bends
+  (that is where the approximation is given up), edges above the tolerance 131 / 166 (before the rule 137 / 171).
+  "Torus with sixteen meridian grooves": 0.26 / 0.32 → 0.40 / 0.44; the ridge between neighbouring grooves meets the
+  torus at an input dihedral angle of 20.4° (corner: torus 92.6°, grooves 20.4°; face angle on the torus 19.8°), so
+  about 0.4 is near what that geometry allows (section 2 of the quality theory). 44 refine runs (the 18 RefineTests
+  cases with tolerance 0.015 / 3 rounds, the 13 UI refine examples with the defaults in both modes): worst over all
+  0.387 → 0.415; edges above the tolerance about equal; single cases change by up to ±0.05 either way (the improvement
+  takes other paths). Time unchanged.
+- Tried first and dropped: a floor on the split itself (refuse a projected split whose new tetrahedra fall below a
+  fraction of q0 and of the old ones). It fixed the rings (0.49) but made other cases worse (plate with a small hole
+  0.51 → 0.41 with 1.05 % of the edges above the tolerance; refusing propagation splits too was worse still): many
+  splits are bad at first and repaired by the flips, so judging a split alone refuses good ones.
+- Test: `Refinement_keeps_the_quality_where_curves_bend_tighter_than_a_cell` (sixteen rings, both modes, default
+  refinement: valid, worst > 0.7 q0, no dihedral below 10°, ≤ 1 % of edges above the tolerance; fails without the rule
+  with 0.107 / 0.105).
+
+## Handoff to the paper session: what to re-run, and the new examples (2026-12-19)
+
+**Done 2026-12-19 (evening paper session)**: see the status entry in `paper/CLAUDE.md`. The 17 test domains were
+unchanged (bit-identical); the rest was re-run and the text updated.
+
+Order agreed with the user: first the user finishes tuning the examples in the main project
+(`Metaxa.Web/wwwroot/examples`), then a paper session does everything below. The paper should show the new,
+non-quadric examples instead of spheres, planes and cylinders (see "Examples as data, and old samples worth
+showing" above and the memory note on the nonlinear revision).
+
+### Code changes the current paper numbers do not include
+
+1. Validity fix, 2026-12-19 (sections "Robustness: roots at a vertex", "Labels, exact placement and missed corners",
+   "Orientation of the cut pieces"). It changes built meshes a little everywhere: the touch rule, relabelling from the
+   final flags, placement retries, restored corners. The result tables `cases`, `ablation`, `alpha`, `alpha2`,
+   `scaling`, `phases` are from 2026-12-11, before it.
+2. Refinement rescue rule, 2026-12-19 (section "Refinement: quality before approximation below a floor"). It changes
+   every refined mesh: tables and figures `refine`, `refine_detail`, `refine_conv`. The worst tetrahedra change by up
+   to ±0.05 per case; the sixteen rings went from 0.11 to 0.48.
+   - Adaptation is not affected by the rule itself (`_rescueBelow` is 0 there), only through the changed builds.
+3. Examples changed:
+   - removed: `sphere`, `cube with a spherical hole`, `hollow sphere`;
+   - the start example is now "Hollow ball with three bores";
+   - added: the wavy ball, the Enzensberger star, the quartic, the helix pipe, the sixteen rings, the sixteen
+     meridian grooves, the torus with sixteen curved tunnels.
+   - The angle experiment reads the example folder, so its data change whenever the examples change.
+4. `MeshTests.Cases` now has 25 domains, including the 9th refinement example "ball with a wavy cut and a ball on
+   top". The Experiments `Cases.All` is still the old 17-domain copy. `Cases.Figures` still contains
+   "cube with a spherical hole", which is no longer an example in the UI.
+
+### What to re-run (all of it, after the examples are final)
+
+- `dotnet run -c Release` in `scripts/Experiments`: "all" (about 15 min), then `angles anglesweep wedges` (about
+  2 min).
+  - Everything depends on the builds.
+  - Only `expressions` (compile and evaluation timing) is unaffected; re-running it is cheap anyway.
+- `scripts/.venv/Scripts/python.exe scripts/figures.py`, then `./build.sh`.
+- Then re-read every number in the text against the new CSVs:
+  - results.tex, including lines ~165–189 of `sec:results-angles` (domain counts, mesh counts, the no-curve range);
+  - validity.tex, refinement.tex, adaptation.tex, fem.tex, the conclusion and the abstract;
+  - the counts "17 test domains", "10 refinement", "8 reveal".
+- Re-run `arxiv.sh` at the end.
+
+### Choosing the new domains
+
+- Replace or extend `Cases.All`, `Cases.Refinement` and `Cases.Figures` in `Program.cs`.
+  - Copy formula, box and divisions/cell size from the JSON files, so the paper and the app show the same domain.
+  - The quality option matches the example's own `quality` flag.
+  - Exact volumes exist only for simple shapes. For the others use a fine reference mesh (as done for the examples'
+    comments) or leave the volume column empty.
+- Candidates. The measured numbers (quality, angles, time, bad cell sizes) are in each JSON file's comment.
+  - General / gallery:
+    - "Half heart on three legs, with a superball hole" (the user's pick);
+    - "Superball with a bore and a ring of small superballs";
+    - "Three cylinders cut by a star";
+    - "Tetrahedral frame: four balls joined by rods";
+    - "Heart cut flat, with a paraboloid spike";
+    - "Schwarz P-like surface in a ball, cut by a plane";
+    - "Pipe winding along a helix";
+    - "Torus with sixteen meridian grooves" (input ridge angle 20.4°: a good case for the input-angle bound);
+    - "Sixteen rings around a circle (heavy)";
+    - "Cube with three crossing bores (not)";
+    - "Gyroid (heavy)".
+  - Refinement:
+    - "Torus with sixteen curved tunnels (refine)" (the user's pick). Now with the rescue rule: fast / quality worst
+      0.415 / 0.454, boundary angle 19.6 / 19.7°.
+    - "Torus with eight rings threaded on it (refine)" (0.474 / 0.494; boundary angle 19.6 / 18.7°; the 11° seen
+      earlier in quality mode is gone with the rule);
+    - "Enzensberger star with three bores (refine)";
+    - "Quartic with tetrahedral symmetry and three bores (refine)";
+    - "Ball with a wavy cut and a ball on top (refine)".
+    - All numbers are with the default refinement (tolerance 0.03, 2 rounds).
+    - Not as refinement examples: "Sixteen rings" and the "meridian grooves". They are better as a short paragraph
+      on the rescue rule: the approximation is given up locally at curves bending tighter than a cell.
+  - Reveal: "Two bumpy spheres (reveal)".
+  - FEM: "Screw on a pipe: hot fluid in the bore, cold casing with a band heater (Poisson)" (the user's pick), "Half of
+    a pipe cross: hot end and a hot spot (Poisson)", "Screw on a rod: a heat sink with a hot spot in the blade
+    (Poisson)".
+- Resolution traps measured so far (do not use these settings):
+  - the Enzensberger star at 16 or 22 divisions (vertices off their surfaces where the equal bores cross);
+  - the sixteen rings with cells ≥ 0.08;
+  - the meridian grooves with cell 0.08;
+  - the half pipe cross and the screw at 6 divisions.
+- Paper text for the rescue rule:
+  - refinement.tex describes the chord rules of the improvement stage. Add that they yield below 0.75 × the worst
+    quality before refinement, the reason (tight curve bends), and the dropped alternative (a floor on the split).
+  - The numbers are in the section "Refinement: quality before approximation below a floor".
+
+## Why the star needs straightened P2 edges (2026-12-19, answer to an open question of the paper session)
+
+Example: "Three cylinders cut by a star".
+- Formula: `(x*x + y*y < 0.25 or x*x + z*z < 0.25 or z*z + y*y < 0.25) and sqrt(abs(x)) + sqrt(abs(y)) +
+  sqrt(abs(z)) < 1.89`.
+- Settings: 16 divisions, box ±1, cell 0.125.
+- The paper session found 107–120 straightened curved P2 edges, with no narrow feature and no surface angle below 100°.
+
+Diagnosis (scratch program that repeats `EdgeSpace.Build`'s projection and det J check):
+- **Where the failures are.** In the first pass, 24 tetrahedra fail in fast mode and 26 in quality mode; the
+  repeated passes then straighten more. All of them sit at points like (0.94, 0.49, 0.02): one coordinate near 0,
+  one near the box face, one at the cylinder radius 0.5.
+- **The feature.** Near a coordinate plane the star is a thin fin, |z| < (1.89 − √|x| − √|y|)², because √|z| grows
+  infinitely fast at z = 0.
+  - Inside the cylinder y² + z² < 0.25 the fin is thinner than a cell near the box faces:
+
+    | x | y | fin thickness |
+    |---|---|---|
+    | 0.9 | 0.487 | 0.119 |
+    | 0.94 | 0.487 | 0.099 |
+    | 1.0 | 0.487 | 0.074 (0.6 of a cell) |
+
+  - At y = 0.3 it is 0.23–0.31 thick.
+  - The six fins are bounded by the box faces x, y, z = ±1, so the domain does reach them.
+- **Mechanism.** The curve between the cylinder and the star has two branches there, z ≈ +t² and z ≈ −t², only
+  0.07–0.1 apart. The mesh has boundary edges that run across the fin, from one branch to the other. Their two
+  boundary triangles lie on the cylinder and on the star, so the edge counts as a curve edge.
+  - Its midpoint is projected onto one branch: d/L = 0.34–0.43, still below the 0.5 cut-off.
+  - The neighbouring star-surface edges move by d/L = 0.2–0.37.
+  - The curved tetrahedron then folds (det J ratio down to −0.27 in fast mode and −0.63 in quality mode), so all its
+    curved edges are made straight again.
+- **Resolution.** At 24 and 32 divisions no tetrahedron fails: the fin becomes at least about a cell thick where the
+  domain reaches it. It is an under-resolved narrow feature, the same class as the plate with a hole, the crossing
+  holes and the slanted bore. The surface angles are not the cause: cylinder and star meet at about 90° there.
+- **Paper wording.** "Mostly where features are 1–2 cells wide" holds here too. The star's feature is just not
+  visible in the formula: a fin from √|z|, not a small radius.
+
+Possible improvement, not done: when one edge of a tetrahedron is a chord across a feature (d/L above about 0.3), keep
+only that edge straight, before the det J check. The check now straightens all curved edges of a failing tetrahedron.

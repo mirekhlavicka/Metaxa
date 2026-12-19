@@ -2,7 +2,9 @@
 //   dotnet run -c Release --project paper/scripts/Experiments            (all experiments)
 //   dotnet run -c Release --project paper/scripts/Experiments -- cases   (only some: cases, phases, ablation,
 //                                                                       alpha, scaling, expressions, meshes, refine,
-//                                                                       refineconv, reveal, sdf, figmeshes, adapt, fem)
+//                                                                       refineconv, reveal, sdf, figmeshes, adapt, fem,
+//                                                                       gallery, galleryrefine, rescue, femscrew (in fem),
+//                                                                       angles, anglesweep, wedges: not in "all")
 // Times are wall-clock times of the .NET JIT build on the machine it runs on (not WebAssembly).
 using System.Diagnostics;
 using System.Globalization;
@@ -22,11 +24,24 @@ var only = new HashSet<string>(args, StringComparer.OrdinalIgnoreCase);
 bool Run(string name) => only.Count == 0 || only.Contains(name);
 Console.WriteLine($"data: {dataDir}");
 
+string examplesDir = Path.GetFullPath(Path.Combine(dataDir, "../../Metaxa.Web/wwwroot/examples"));
+if (only.Contains("angles"))
+    await AnglesExperiment.RunAsync(dataDir, examplesDir, Cases.All.Select(c => (c.Name, c.Constraints, c.Divisions, c.XMin, c.XMax)));
+if (only.Contains("anglesweep"))
+    await AnglesExperiment.SweepAsync(dataDir, examplesDir,
+        ["Three cylinders cut by a star", "Cube with three crossing bores (not)", "Pipe tee", "Sphere cut by two planes",
+         "Ellipsoid with a slanted bore (refine)", "Sphere cut by a curved surface, with a rod"],
+        [0.5, 0.75, 1, 1.5, 2]);
+if (only.Contains("wedges"))
+    await AnglesExperiment.WedgesAsync(dataDir, [5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 50, 60, 75, 90, 120, 150, 210, 270, 330], [16, 32]);
+if (only.Count > 0 && only.All(n => n is "angles" or "anglesweep" or "wedges")) { Console.WriteLine("done"); return; }
+
 // Warm up the JIT (tiered compilation) on every domain in both modes, so no timed case is penalised
 for (int w = 0; w < 2; w++)
-    foreach (var c in Cases.All) { await Build(c, false); await Build(c, true); }
+    foreach (var c in Cases.All.Concat(Cases.Gallery)) { await Build(c, false); await Build(c, true); }
 
-if (Run("cases")) await CasesExperiment();
+if (Run("cases")) await CasesExperiment(Cases.All, "cases.csv", false);
+if (Run("gallery")) await CasesExperiment(Cases.Gallery, "gallery.csv", true);
 if (Run("phases")) await PhasesExperiment();
 if (Run("ablation")) await AblationExperiment();
 if (Run("alpha")) await AlphaExperiment();
@@ -35,6 +50,8 @@ if (Run("scaling")) await ScalingExperiment();
 if (Run("expressions")) ExpressionsExperiment();
 if (Run("meshes")) await MeshesExperiment();
 if (Run("refine")) await RefineExperiment();
+if (Run("rescue")) await RescueExperiment();
+if (Run("galleryrefine")) await GalleryRefineExperiment();
 if (Run("refineconv")) await RefineConvergenceExperiment();
 if (Run("reveal")) await RevealExperiment();
 if (Run("sdf")) await SdfExperiment();
@@ -42,21 +59,39 @@ if (Run("figmeshes")) await FigureMeshesExperiment();
 if (Run("adapt")) await AdaptExperiment();
 if (Run("fem") || Run("femconv") || Run("femdomains") || Run("femadapt"))
     await FemExperiment(Run("fem") || Run("femconv"), Run("fem") || Run("femdomains"), Run("fem") || Run("femadapt"));
+if (Run("fem") || Run("femscrew")) await FemScrewExperiment();
 Console.WriteLine("done");
 
 // ---------------------------------------------------------------------------------------------- experiments
 
-// E1: every test domain, fast and quality mode: statistics, volume error, distance from the surfaces, time
-async Task CasesExperiment()
+// E1: every test domain (or gallery example), fast and quality mode: statistics, volume error, distance from the
+// surfaces, time. Without an exact volume and with `reference`, the volume is compared with a finer mesh of the same
+// box (about 3x the divisions per axis, at most about 600k cells; quality mode); ref_factor says how much finer.
+async Task CasesExperiment(Case[] list, string file, bool reference)
 {
     var csv = new Csv("case", "mode", "n", "leaves", "vertices", "tets", "bfaces", "curve_vertices", "corner_vertices",
         "min_q", "mean_q", "q_below_03", "min_dih", "max_dih", "dih_below10", "dih_above165",
         "min_tri_q", "mean_tri_q", "min_tri_angle", "tri_below20", "tri_below30",
         "exact_volume", "volume_error", "max_surface_distance",
         "background_tets", "pruned", "snapped", "cut_points", "repair_splits",
-        "flips23", "flips32", "edge_removals", "boundary_flips", "collapses", "ms");
-    foreach (var c in Cases.All)
+        "flips23", "flips32", "edge_removals", "boundary_flips", "collapses", "ms", "ref_factor", "genus", "pieces");
+    foreach (var c0 in list)
     {
+        var c = c0;
+        double refFactor = double.NaN;
+        if (reference && double.IsNaN(c.Exact))
+        {
+            var b = Settings(c, true);
+            double cells = (double)b.DivisionsX * b.DivisionsY * b.DivisionsZ;
+            refFactor = Math.Min(3, Math.Cbrt(600_000 / cells));
+            var fine = b with
+            {
+                DivisionsX = (int)Math.Round(b.DivisionsX * refFactor), DivisionsY = (int)Math.Round(b.DivisionsY * refFactor),
+                DivisionsZ = (int)Math.Round(b.DivisionsZ * refFactor),
+            };
+            c = c with { Exact = MeshChecks.Volume(await TetMesher.BuildAsync(fine)) };
+            Console.WriteLine($"{file}: {c.Name} reference volume {c.Exact:G6} at {refFactor:F2}x");
+        }
         foreach (bool quality in new[] { false, true })
         {
             var times = new List<double>();
@@ -70,6 +105,7 @@ async Task CasesExperiment()
             times.Sort();
             var st = m.Statistics;
             var s = Settings(c, quality);
+            var topo = SurfaceTopology.OfBoundary(m);
             double volume = MeshChecks.Volume(m);
             double volErr = double.IsNaN(c.Exact) ? double.NaN : Math.Abs(volume - c.Exact) / c.Exact;
             int leaves = string.IsNullOrWhiteSpace(c.Constraints) ? 0 : DomainExpression.Parse(c.Constraints).LeafCount;
@@ -80,11 +116,11 @@ async Task CasesExperiment()
                 st.BoundaryAngleBelow20, st.BoundaryAngleBelow30,
                 c.Exact, volErr, MeshChecks.MaxSurfaceDistance(m, s),
                 12L * s.DivisionsX * s.DivisionsY * s.DivisionsZ, st.PrunedTetrahedra, st.Snapped, st.CutPoints, st.RepairSplits,
-                st.Flips23, st.Flips32, st.EdgeRemovals, st.BoundaryFlips, st.Collapses, times[1]);
-            Console.WriteLine($"cases: {c.Name} {(quality ? "quality" : "fast")} {st.Tetrahedra} tets, min q {st.MinQuality:F3}, {times[1]:F0} ms");
+                st.Flips23, st.Flips32, st.EdgeRemovals, st.BoundaryFlips, st.Collapses, times[1], refFactor, topo.Genus, topo.Components);
+            Console.WriteLine($"{file}: {c.Name} {(quality ? "quality" : "fast")} {st.Tetrahedra} tets, min q {st.MinQuality:F3}, {times[1]:F0} ms");
         }
     }
-    csv.Save(Path.Combine(dataDir, "cases.csv"));
+    csv.Save(Path.Combine(dataDir, file));
 }
 
 // E2: time per phase (from the progress callback), fast and quality mode
@@ -300,7 +336,7 @@ void ExpressionsExperiment()
 // E7: meshes for the figures (vertices with flags, tetrahedra with quality, boundary faces with surface)
 async Task MeshesExperiment()
 {
-    foreach (var c in Cases.Figures)
+    foreach (var c in Cases.Figures.Concat(Cases.Gallery))
     {
         foreach (bool quality in new[] { false, true })
         {
@@ -353,6 +389,64 @@ async Task RefineExperiment()
     }
 }
 
+// E8b: the rescue rule of the refinement, on curves that bend tighter than a cell (default refinement settings, as in
+// the web application): before and after, both modes, with the curve deviation left at the tight bends
+async Task RescueExperiment()
+{
+    var csv = new Csv("case", "mode", "stage", "vertices", "tets", "min_q", "mean_q", "min_dih", "max_dih", "min_tri_angle",
+        "max_surface_dev", "max_curve_dev", "edges_above", "edges_measured", "ms");
+    var refine = new RefineSettings();
+    foreach (var c in Cases.Rescue)
+    {
+        foreach (bool quality in new[] { false, true })
+        {
+            var mesh = await Build(c, quality);
+            var dev = await TetMesher.MeasureDeviationAsync(mesh, refine);
+            var sw = Stopwatch.StartNew();
+            var refined = await TetMesher.RefineAsync(mesh, refine);
+            double ms = sw.Elapsed.TotalMilliseconds;
+            var dev2 = await TetMesher.MeasureDeviationAsync(refined, refine);
+            foreach (var (stage, m, d, t) in new[] { ("build", mesh, dev, mesh.Statistics.Milliseconds), ("refined", refined, dev2, ms) })
+            {
+                var st = m.Statistics;
+                csv.Row(c.Name, quality ? "quality" : "fast", stage, st.Vertices, st.Tetrahedra, st.MinQuality, st.MeanQuality,
+                    st.MinDihedralDegrees, st.MaxDihedralDegrees, st.MinBoundaryAngleDegrees, d.MaxSurface, d.MaxCurve,
+                    d.EdgesAboveTolerance, d.EdgesMeasured, t);
+            }
+            Console.WriteLine($"rescue: {c.Name} {(quality ? "quality" : "fast")}: worst {mesh.Statistics.MinQuality:F3} -> {refined.Statistics.MinQuality:F3}, " +
+                $"curve dev {dev.MaxCurve:F3} -> {dev2.MaxCurve:F3}");
+        }
+    }
+    csv.Save(Path.Combine(dataDir, "rescue.csv"));
+}
+
+// E8c: the first three gallery examples (figure panels a-c) refined with the default settings of the web application,
+// quality mode: meshes for the figure and the numbers before and after
+async Task GalleryRefineExperiment()
+{
+    var csv = new Csv("case", "stage", "vertices", "tets", "min_q", "min_dih", "max_dih", "min_tri_angle",
+        "max_surface_dev", "max_curve_dev", "edges_above", "edges_measured", "max_surface_distance", "ms");
+    var refine = new RefineSettings();
+    foreach (var c in Cases.Gallery.Take(3))
+    {
+        var mesh = await Build(c, true);
+        var sw = Stopwatch.StartNew();
+        var refined = await TetMesher.RefineAsync(mesh, refine);
+        double ms = sw.Elapsed.TotalMilliseconds;
+        foreach (var (stage, m, t) in new[] { ("build", mesh, mesh.Statistics.Milliseconds), ("refined", refined, ms) })
+        {
+            var d = await TetMesher.MeasureDeviationAsync(m, refine);
+            var st = m.Statistics;
+            csv.Row(c.Name, stage, st.Vertices, st.Tetrahedra, st.MinQuality, st.MinDihedralDegrees, st.MaxDihedralDegrees,
+                st.MinBoundaryAngleDegrees, d.MaxSurface, d.MaxCurve, d.EdgesAboveTolerance, d.EdgesMeasured,
+                MeshChecks.MaxSurfaceDistance(m, m.Settings), t);
+        }
+        WriteMesh(refined, c, Path.Combine(dataDir, "meshes", $"{Slug(c.Name)}-quality-refined.txt"));
+        Console.WriteLine($"galleryrefine: {c.Name}: {mesh.VertexCount} -> {refined.VertexCount} vertices, worst {refined.Statistics.MinQuality:F3}, {ms:F0} ms");
+    }
+    csv.Save(Path.Combine(dataDir, "galleryrefine.csv"));
+}
+
 // E9: refinement against uniform lattices: chord deviation and volume error against the number of vertices
 async Task RefineConvergenceExperiment()
 {
@@ -388,8 +482,18 @@ async Task RevealExperiment()
 {
     var csv = new Csv("case", "variant", "vertices", "tets", "volume", "exact", "volume_error", "min_q", "mean_q",
         "min_tri_angle", "candidates", "confirmed", "bent", "splits", "evaluations", "reveal_ms", "ms");
-    foreach (var c in Cases.Reveal)
+    foreach (var c0 in Cases.Reveal)
     {
+        var c = c0;
+        if (c.Example != null && double.IsNaN(c.Exact))
+        {
+            // reference: three times the divisions, with reveal and the curvature criterion (the example's halvings)
+            var b = Settings(c, true);
+            var fine = b with { DivisionsX = 3 * b.DivisionsX, DivisionsY = 3 * b.DivisionsY, DivisionsZ = 3 * b.DivisionsZ,
+                RevealSmallFeatures = true, RevealCurvature = true };
+            c = c with { Exact = MeshChecks.Volume(await TetMesher.BuildAsync(fine)) };
+            Console.WriteLine($"reveal: {c.Name} reference volume {c.Exact:G6}");
+        }
         foreach (var (variant, reveal, curvature) in new[] { ("off", false, false), ("reveal", true, false), ("curvature", true, true) })
         {
             var s = Settings(c, false) with { RevealSmallFeatures = reveal, RevealCurvature = curvature };
@@ -699,7 +803,7 @@ async Task FemExperiment(bool doConv, bool doDomains, bool doAdapt)
     var dom = new Csv("case", "mode", "n", "vertices", "min_q", "min_dih", "max_dih", "p1_unknowns", "p1_iterations", "p1_l2_rel",
         "p1_ms", "p2_unknowns", "p2_iterations", "p2_l2_rel", "p2_curved", "p2_straightened", "p2_ms");
     static double Ex(double x, double y, double z) => Math.Exp(x) * Math.Sin(y) + z * z;
-    foreach (var c in Cases.All.Concat(Cases.Refinement.Where(r => r.Name is not ("torus" or "gyroid"))))
+    foreach (var c in Cases.All.Concat(Cases.Refinement.Where(r => r.Name is not ("torus" or "gyroid"))).Concat(Cases.Gallery))
     {
         foreach (bool quality in new[] { false, true })
         {
@@ -761,6 +865,65 @@ async Task FemExperiment(bool doConv, bool doDomains, bool doAdapt)
     ad.Save(Path.Combine(dataDir, "femadapt.csv"));
 }
 
+// FEM on the example "Screw on a pipe" (the web application's Poisson example, its own settings): P1 and curved P2 on the
+// built mesh, then adaptation to the boundary data (each condition's value on its surface; the example's tolerance,
+// default rounds and limits), solved again. No exact solution: the table reports sizes, iterations and the range of u;
+// the meshes and the vertex values of u go to data/meshes for the figure.
+async Task FemScrewExperiment()
+{
+    const string name = "Screw on a pipe: hot fluid in the bore, cold casing with a band heater (Poisson)";
+    var c = Examples.Case(name, "screw on a pipe");
+    var problem = Examples.Poisson(name);
+    double tol = Examples.Json(name).GetProperty("adaptTolerance").GetDouble();
+    var csv = new Csv("stage", "elements", "vertices", "tets", "min_q", "min_dih", "max_dih", "min_tri_angle", "genus",
+        "unknowns", "nonzeros", "iterations", "u_min", "u_max", "curved", "straightened", "unmatched", "boundary_error",
+        "marked_triangles", "new_surface_vertices", "new_curve_vertices", "assembly_ms", "solve_ms", "ms");
+    var sw = Stopwatch.StartNew();
+    var built = await Build(c, c.Quality);
+    double buildMs = sw.Elapsed.TotalMilliseconds;
+    static string Key(string l) => string.Concat(l.Where(ch => !char.IsWhiteSpace(ch))).ToLowerInvariant();
+    var surfaceFunctions = new Dictionary<int, string>();
+    foreach (var bc in problem.Conditions)
+        for (int sid = 0; sid < 64; sid++)
+            if (built.SurfaceLabels[sid] is { } l && Key(l) == Key(bc.Surface)) surfaceFunctions[sid] = bc.Value;
+    var adapt = new AdaptSettings { SurfaceFunctions = surfaceFunctions, Tolerance = tol };
+    sw.Restart();
+    var adapted = await TetMesher.AdaptAsync(built, adapt);
+    double adaptMs = sw.Elapsed.TotalMilliseconds;
+    foreach (var (stage, m, ms) in new[] { ("built", built, buildMs), ("adapted", adapted, adaptMs) })
+    {
+        var report = await TetMesher.MeasureAdaptationAsync(m, adapt);
+        int newSurface = 0, newCurve = 0;
+        if (m != built)
+            for (int v = built.VertexCount; v < m.VertexCount; v++)
+            {
+                int bits = System.Numerics.BitOperations.PopCount(m.VertexFlags[v]);
+                if (bits == 1) newSurface++; else if (bits >= 2) newCurve++;
+            }
+        var st = m.Statistics;
+        foreach (var el in new[] { Elements.P1, Elements.P2Curved })
+        {
+            var s = await PoissonSolver.SolveAsync(m, problem, new SolverSettings { Elements = el });
+            if (!s.Converged) throw new InvalidOperationException($"screw {stage} {el}");
+            double lo = s.U.Min(), hi = s.U.Max();
+            if (el == Elements.P2Curved && s.EdgeU.Length > 0) { lo = Math.Min(lo, s.EdgeU.Min()); hi = Math.Max(hi, s.EdgeU.Max()); }
+            csv.Row(stage, el.ToString(), m.VertexCount, m.TetrahedronCount, st.MinQuality, st.MinDihedralDegrees, st.MaxDihedralDegrees,
+                st.MinBoundaryAngleDegrees, SurfaceTopology.OfBoundary(m).Genus, s.Unknowns, s.NonZeros, s.Iterations, lo, hi,
+                s.CurvedEdges, s.StraightenedEdges, s.UnmatchedSurfaces.Count, report.MaxSurfaceError, report.MarkedTriangles,
+                newSurface, newCurve, s.AssemblyMilliseconds, s.SolveMilliseconds, ms);
+            Console.WriteLine($"femscrew: {stage} {el}: {m.VertexCount} vertices, unknowns {s.Unknowns}, CG {s.Iterations}, u {lo:F3}..{hi:F3}, " +
+                $"boundary error {report.MaxSurfaceError:F4}, marked {report.MarkedTriangles}, unmatched {s.UnmatchedSurfaces.Count}");
+            if (el == Elements.P1)
+            {
+                string file = Path.Combine(dataDir, "meshes", $"screw-on-a-pipe-{stage}.txt");
+                WriteMesh(m, c, file);
+                File.WriteAllLines(Path.ChangeExtension(file, ".u.txt"), s.U.Select(v => v.ToString("R", CultureInfo.InvariantCulture)));
+            }
+        }
+    }
+    csv.Save(Path.Combine(dataDir, "femscrew.csv"));
+}
+
 // Distance of each boundary face's centroid from the exact surface of the face (first order: |g|/|grad g|, central
 // differences): maximum and area-weighted mean over all faces with a surface, and over the faces with a vertex id at
 // or above firstNew (vertices added by the adaptation; it never renumbers, as it makes no collapses); only faces whose
@@ -804,7 +967,7 @@ static (double Max, double Mean, double MaxNew, double MeanNew, int NewFaces) Fa
 
 // ---------------------------------------------------------------------------------------------- helpers
 
-static MeshSettings Settings(Case c, bool quality) => new()
+static MeshSettings Settings(Case c, bool quality) => c.Base != null ? c.Base with { QualityMesh = quality } : new()
 {
     XMin = c.XMin, XMax = c.XMax,
     DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
@@ -857,7 +1020,15 @@ static (double Lo, double Hi) DihedralRange(TetMesh m, int a, int b, int c, int 
 // ---------------------------------------------------------------------------------------------- data
 
 /// <summary>A test domain; Exact = exact volume (NaN if unknown).</summary>
-record Case(string Name, string Constraints, int Divisions, double Exact = double.NaN, double XMin = -1, double XMax = 1);
+record Case(string Name, string Constraints, int Divisions, double Exact = double.NaN, double XMin = -1, double XMax = 1)
+{
+    /// <summary>The web application's example this case was read from (null: a test-suite domain).</summary>
+    public string? Example { get; init; }
+    /// <summary>The example's settings (box, divisions per axis, reveal); null: cube [XMin, XMax]^3 with Divisions.</summary>
+    public MeshSettings? Base { get; init; }
+    /// <summary>The example's own quality flag.</summary>
+    public bool Quality { get; init; }
+}
 
 static class Cases
 {
@@ -897,8 +1068,35 @@ static class Cases
         new("sphere with a bore", "x*x+y*y+z*z < 0.64 and x*x+y*y > 0.04", 16, 4.0 / 3 * Math.PI * Math.Pow(0.6, 1.5)),
         new("ellipsoid with a slanted bore", "x*x/0.64+y*y/0.25+z*z/0.36 < 1 and (x-z)**2/2+y*y > 0.03", 20),
         new("cylinder with a wavy top", "x*x+y*y < 0.49 and z > -0.6 and z < 0.3+0.2*sin(4*x)*cos(4*y)", 20),
+        Examples.Case("Ball with a wavy cut and a ball on top (refine)", "wavy ball with a ball on top"),
+        Examples.Case("Enzensberger star with three bores (refine)", "Enzensberger star with bores"),
+        Examples.Case("Quartic with tetrahedral symmetry and three bores (refine)", "quartic with three bores"),
+        Examples.Case("Torus with eight rings threaded on it (refine)", "torus with eight rings"),
+        Examples.Case("Torus with sixteen curved tunnels (refine)", "torus with sixteen tunnels"),
         new("torus", "pow(sqrt(x*x+y*y)-0.6, 2) + z*z < 0.0625", 24, 2 * Math.PI * Math.PI * 0.6 * 0.0625),
         new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 32),
+    ];
+
+    /// <summary>Non-quadric examples of the web application (general menu), with the example's own box and resolution.
+    /// Exact volume only for the helical pipe (every plane z = c cuts it in the same annulus: Cavalieri).</summary>
+    public static readonly Case[] Gallery =
+    [
+        Examples.Case("Half heart on three legs, with a superball hole", "half heart on three legs"),
+        Examples.Case("Heart cut flat, with a paraboloid spike", "heart with a spike"),
+        Examples.Case("Superball with a bore and a ring of small superballs", "superballs"),
+        Examples.Case("Three cylinders cut by a star", "three cylinders cut by a star"),
+        Examples.Case("Schwarz P-like surface in a ball, cut by a plane", "Schwarz P in a ball"),
+        Examples.Case("Tetrahedral frame: four balls joined by rods", "tetrahedral frame"),
+        Examples.Case("Pipe winding along a helix", "helical pipe", Math.PI * (0.85 - 0.3) * 6),
+        Examples.Case("Torus with sixteen meridian grooves", "torus with sixteen grooves"),
+        Examples.Case("Cube with three crossing bores (not)", "cube with three bores (not)"),
+    ];
+
+    /// <summary>Curves bending tighter than a cell: the refinement's rescue rule (default refinement settings).</summary>
+    public static readonly Case[] Rescue =
+    [
+        Examples.Case("Sixteen rings around a circle (heavy)", "sixteen rings"),
+        Examples.Case("Torus with sixteen meridian grooves", "torus with sixteen grooves"),
     ];
 
     private static double Ball(double r) => 4.0 / 3 * Math.PI * r * r * r;
@@ -922,13 +1120,14 @@ static class Cases
         new("plate with a small hole", "abs(x) < 0.8 and abs(y) < 0.8 and abs(z) < 0.15 and x*x+y*y > 0.02", 16, (2.56 - Math.PI * 0.02) * 0.3),
         new("sphere", "x*x+y*y+z*z < 0.81", 16, Ball(0.9)),
         new("gyroid", "abs(sin(4*x)*cos(4*y)+sin(4*y)*cos(4*z)+sin(4*z)*cos(4*x)) < 0.4", 32),
+        Examples.Case("Two bumpy spheres (reveal)", "two bumpy spheres"),
     ];
 
     /// <summary>Domains drawn in the figures (examples of the web application).</summary>
     public static readonly Case[] Figures =
     [
         new("union cut by a plane", "((x-0.35)**2+y*y+z*z < 0.36 or (x+0.35)**2+y*y+z*z < 0.36) and z < 0.2", 20),
-        new("cube with a spherical hole", "max(abs(x), abs(y), abs(z)) < 0.6 and x*x + y*y + z*z > 0.5", 20),
+        Examples.Case("Cube with three crossing bores (not)", "cube with three bores (not)"),
         new("pipe tee", "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)", 24),
         new("bracket with a hole", "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7", 24),
         new("sphere with a curved cut and a rod", "(x**2 + y**2 + z**2 < 1 && x + y < z**2) || (x**2 + z**2 < 0.25)", 24),

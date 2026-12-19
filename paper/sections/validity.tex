@@ -1,0 +1,150 @@
+\section{Validity and the limits of element quality}\label{sec:validity}
+% Code: TetMesher.Cut.cs (TouchRoots, AddPiece, TrySnap), TetMesher.Apriori.cs (BisectSplit), TetMesher.Quality.cs
+%       (PlaceAsync, SmoothAsync), TetMesher.Flips.cs (ImproveAround, Collapse), MeshChecks (CheckVolumes),
+%       MeshSettings.CheckEachStage; paper/scripts/cut_validity_check.py (exact check of Lemma 1).
+% Notes: notes/implementation-since-draft.md, "Quality theory for several leaves", sections 1-4 and 7.
+
+We separate two properties. \emph{Validity}---a conforming mesh of positively oriented tetrahedra---must
+hold for every input, and we show below that every stage keeps it. \emph{Quality}, the shape of the
+tetrahedra, cannot be guaranteed for arbitrary inequalities: we show that the input itself bounds it from
+above, explain why we prove no lower bound, and measure instead how close the meshes come to the bound
+set by the input (Section~\ref{sec:results-angles}).
+
+\subsection{Validity}
+
+The cut is the only stage whose new tetrahedra are not checked one by one, so we treat it first.
+
+\begin{lemma}\label{lem:templates}
+Let a positively oriented tetrahedron be split by the templates of Section~\ref{sec:templates}, with the
+quadrilaterals divided by the diagonal through their smallest vertex id, and with cut points at
+parameters $\tau_1,\dots,\tau_n\in(0,1)$ on its cut edges. Then every piece, oriented by the sign of its
+volume at $\tau_1=\dots=\tau_n=\tfrac12$, has positive volume for all $\tau\in(0,1)^n$, and the pieces fill
+the tetrahedron.
+\end{lemma}
+
+\begin{proof}
+Write the vertices of a piece in barycentric coordinates of the parent: a parent vertex is a unit vector
+$e_i$, a cut point on edge $ij$ is $(1-\tau)e_i+\tau e_j$ with its own parameter. The volume of the piece
+relative to the parent is the determinant $p(\tau)$ of these four rows. Each cut point occurs at most once
+in a piece and its row is affine in its own $\tau$, so $p$ is multilinear. A multilinear polynomial
+equals $\sum_c p(c)\prod_i w_i(c)$ over the corners $c\in\{0,1\}^n$, with weights $w_i=\tau_i$ or
+$1-\tau_i$, all positive in the open cube; hence $p>0$ on $(0,1)^n$ if $p(c)\ge0$ at every corner and
+$p(c)>0$ at one. This finite condition, and the fact that the oriented shares add up to $1$ at every
+corner (hence everywhere, the sum being multilinear too), were checked in exact rational arithmetic for
+all 50 sign patterns of the four vertices ($+$, $-$ or $0$, both strict signs present), all orders of the
+parent vertex ids and all orders of the cut point ids, which are always larger: 6\,048 configurations with
+29\,376 pieces, without exception (script \texttt{cut\_validity\_check.py} in the repository). The check
+includes the case of two and two vertices, whose middle quadrilateral is not planar.
+\end{proof}
+
+The sign of a piece is therefore a property of the pattern and does not depend on where the roots lie;
+this is why the pieces are oriented at $\tau=\tfrac12$ (Section~\ref{sec:templates}). The rule for roots at
+a vertex (Section~\ref{sec:roots}) keeps every cut point more than $\delta h$ from the ends of its edge,
+so the parameters stay in a closed subcube of $(0,1)^n$, on which the positive polynomials of the pieces
+have a positive minimum. Without that rule, the roots $10^{-16}$ from a vertex produced pieces of zero
+volume.
+
+\begin{proposition}\label{prop:valid}
+Every stage of the mesher, and of curvature refinement and adaptation, turns a conforming mesh of
+positively oriented tetrahedra into another one.
+\end{proposition}
+
+\begin{proof}
+The background tetrahedra of the BCC lattice are positive by construction, with volumes of order $h^3$.
+The cut: by Lemma~\ref{lem:templates} and the rule for roots at a vertex; passive tetrahedra are bisected
+at a point inside an edge, which replaces one vertex in place in each half, with volume shares $\tau$ and
+$1-\tau$. The same holds for the bisections of the flat repair, of the reveal pass, of curvature
+refinement and of adaptation; where refinement or adaptation then projects the new vertex onto a surface,
+the split is skipped if that would invert a tetrahedron. Snapping is accepted only if every tetrahedron
+around the vertex keeps more than $0.1$ of its volume (Section~\ref{sec:snap}); placement and smoothing
+move a vertex only if no tetrahedron around it inverts (Sections~\ref{sec:projection}
+and~\ref{sec:smoothing}); edge removal, 2--3 and boundary flips and edge collapses are applied only if all
+new tetrahedra are positive (Section~\ref{sec:flips}). Removing outside tetrahedra leaves the others
+unchanged. Conformity is kept by the diagonal rule and the order of the passive bisections
+(Section~\ref{sec:templates}), and by the flips and collapses, which retriangulate a cavity bounded by
+existing faces (collapses under the link condition).
+\end{proof}
+
+Two remarks qualify the proposition. First, it holds for the volumes as computed: the mesher uses no
+exact geometric predicates, and the coordinates of cut points are rounded. The tests therefore check
+validity directly: with \code{CheckEachStage} the volumes of all tetrahedra are verified after every
+stage (lattice, reveal, pruning, each cut and repair, classification, placement, smoothing, each round of
+flips, refinement splits), at a cost of $0.5$\,ms per pass for 121\,000 tetrahedra; no computed volume of a
+cut piece has been non-positive in any of our runs. Second, validity is not quality: a tetrahedron may be
+arbitrarily flat after the cut (Section~\ref{sec:no-lower-bound}); the improvement stage, not the cut,
+makes the meshes usable.
+
+\subsection{An upper bound on quality set by the input}
+
+Let the boundary of $\Dom$ contain a curve $C$ along which two surfaces meet, and let $\theta(p)$ be the
+interior angle between them at $p\in C$ (the angle between the tangent planes, measured inside $\Dom$).
+At a corner $q$ where curves meet, let $\varphi$ be the angle between two of them within a surface they both
+lie on.
+
+\begin{lemma}\label{lem:upper}
+Let $\T$ be any conforming tetrahedral mesh of a polyhedron whose boundary contains a polyline of mesh
+edges with vertices on $C$. For a boundary edge $e$ of this polyline let $\theta_h(e)$ be the interior
+angle between the two boundary faces at $e$. Then the smallest dihedral angle of $\T$ is at most
+$\theta_h(e)$. If the boundary vertices lie on their surfaces and the boundary triangles have bounded
+aspect ratios, $\theta_h(e)=\theta(p)+O(h)$ for $p\in e$. Likewise, the smallest angle of the boundary
+triangles is at most $\varphi_h$, the angle between the two curve edges at a corner vertex within that
+surface, and $\varphi_h\to\varphi$.
+\end{lemma}
+
+\begin{proof}
+The tetrahedra containing $e$ fill a neighbourhood of the interior of $e$ in the polyhedron, so their
+dihedral angles at $e$ add up to $\theta_h(e)$, and the smallest of them is at most $\theta_h(e)$. The
+normals of boundary triangles with vertices on a $C^2$ surface and bounded aspect ratio differ from the
+surface normal by $O(h)$, which gives the second statement. At a corner vertex, the boundary triangles of
+one surface fill the sector between its two curve edges, whose angle is $\varphi_h$.
+\end{proof}
+
+The lemma is a statement about the problem, not about our method: \emph{any} mesh that keeps the sharp
+curves pays for a small angle between two surfaces with a small dihedral angle. Re-entrant curves
+($\theta>\pi$) are no restriction, since the angle is shared by several tetrahedra, and the same argument
+with solid angles bounds the tetrahedra at a corner. When two surfaces become tangent ($\theta\to0$), as
+two cylinders of equal radius do at the four singular points of their intersection, the bound vanishes.
+So no lower bound on quality independent of the input can hold for meshes with exact sharp features.
+
+This puts the guarantees of lattice methods in perspective. Isosurface stuffing proves dihedral angles
+between $10.7^\circ$ and $164.8^\circ$~\cite{Labelle2007} for one smooth surface; an edge that a single
+function such as $\max(|x|,|y|,|z|)$ describes is rounded, and the bound holds because the mesh does not
+follow it. Our parser splits such a side into three leaves (Section~\ref{sec:domain}), so the edges are
+exact, with $90^\circ$ wedges, and the quality is bounded as above. Lattice cleaving~\cite{Bronson2014}
+meshes several materials and proves that \emph{some} positive lower bound $\theta^*$ on the dihedral
+angles exists; the proof is not constructive and gives no value (the smallest angle measured on their
+examples is $2.76^\circ$), and it needs no assumption on the input because junctions between materials are
+approximated at the resolution of the lattice: each lattice edge carries at most one cut, each face at most
+one triple point and each tetrahedron at most one quadruple point, moved back into its element if
+needed. This is consistent with Lemma~\ref{lem:upper}: an input-independent bound is obtained by giving up
+exact junctions, which is the opposite of our aim.
+
+\subsection{What we do not prove}\label{sec:no-lower-bound}
+
+A bound relative to the input would need assumptions such as: (A1) every leaf is $C^2$ with a non-zero
+gradient near its zero set; (A2) surfaces meet transversally, at interior angles $\theta\ge\theta_0>0$ and
+corner angles $\varphi\ge\varphi_0>0$, at most three through a point, with independent normals at corners;
+(A3) the lattice resolves the geometry: each lattice edge crosses each leaf at most once, no feature is
+smaller than a cell, $h$ is small relative to curvature radii; (A4) no region where a leaf is undefined
+touches the boundary. Under these assumptions Lemma~\ref{lem:upper} gives the upper bounds
+$\theta_0+O(h)$ and $\varphi_0$. One more property follows from the acceptance rules of
+Section~\ref{sec:improvement}: in fast mode every smoothing move, flip, edge removal and collapse raises the
+worst mean ratio of the tetrahedra it changes and leaves the others alone, so between two placement steps
+the smallest mean ratio of the mesh never decreases. (This concerns the mean ratio, not the dihedral angles;
+in quality mode a tetrahedron may lose quality to improve a boundary triangle, so there the minimum is
+kept only down to the smaller of $\eta_{\min}$ and the worst element, tetrahedron or triangle, before the
+operation; and placement lowers quality on purpose, since exactness comes first.)
+
+A lower bound for our method, even under (A1)--(A4), is out of reach for algorithmic rather than
+geometric reasons. (i) Snapping is conditional: a vertex on one surface may not slide along an edge that
+leaves it (Section~\ref{sec:snap}), so a cut point may stay arbitrarily close to it, and the cut alone
+produces arbitrarily flat tetrahedra, even for planes. Bagley et al.\ have the same rule and report smallest
+triangle angles of $0.13^\circ$--$18.64^\circ$ in their surface meshes~\cite{Bagley2016}. (ii) Leaves are cut
+one after another, so from the second leaf on the templates act on pieces of earlier cuts, not on lattice
+tetrahedra, which the case analysis of stuffing covers. (iii) The diagonals follow the vertex ids, not
+stuffing's stencils. (iv) Exact placement moves vertices after the cut by up to $h/2$. Snap thresholds and
+refused moves also make the algorithm discontinuous, so a compactness argument over locally planar
+configurations does not apply either. A proof would require a cleaving-like cut that treats all leaves of a
+lattice tetrahedron at once, with stencils for one, two and three surfaces---and, by the comparison
+above, could at best give a bound relative to $\theta_0$ and $\varphi_0$. We therefore report quality
+relative to the input angles (Section~\ref{sec:results-angles}).

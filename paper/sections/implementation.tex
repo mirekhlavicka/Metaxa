@@ -19,6 +19,7 @@ text of every surface, and statistics of the run.
 parameter & default & meaning \\
 \midrule
 \code{SnapFraction} $\alpha$ & 0.35 & snapping threshold, fraction of the edge length (Section~\ref{sec:snap})\\
+\code{RootTouchFraction} $\delta$ & $10^{-8}$ & root within $\delta h$ of a vertex: vertex on the surface (Section~\ref{sec:roots})\\
 \code{RepairRounds} & 3 & rounds of repair of flat tetrahedra per leaf (Section~\ref{sec:repair})\\
 \code{SmoothingPasses} & 6 & passes of the initial smoothing (Section~\ref{sec:smoothing})\\
 \code{FlipRounds} & 3 & rounds of flips and collapses (Section~\ref{sec:flips})\\
@@ -94,13 +95,18 @@ nodes, so curved faces appear curved. The source
 code is available under the MIT licence at \url{https://github.com/mirekhlavicka/Metaxa}, and a live
 demonstration at \url{https://mirekhlavicka.github.io/Metaxa/}.
 
-The library is accompanied by a test suite that meshes 24 domains, each in both modes, and checks for every mesh:
+The library is accompanied by a test suite that meshes 25 domains, each in both modes, and checks for every mesh:
 no inverted tetrahedra; every face in at most two tetrahedra, and boundary faces exactly those in one;
 a closed, consistently and outward oriented boundary (the volume by the divergence theorem equals the
 sum of the tetrahedron volumes); no unused vertices; every vertex lies on every surface in its surface
 set to within $10^{-9}$; the volume against its exact value where known; and floors on the quality
-(Section~\ref{sec:results}). The same checks are run on refined meshes (with at most 1\,\% of the edges above the tolerance and a
-volume at least as accurate as before), on meshes built with reveal (a ball smaller than a cell must
+(Section~\ref{sec:results}). With \code{CheckEachStage} on, the tests also verify after every stage that all
+volumes are positive (Section~\ref{sec:validity}), and one test meshes three domains whose surfaces pass through
+lattice vertices up to rounding (three equal cylinders cut by a star, a half pipe cross and a screw, at
+the resolutions where this happens) and requires no inverted or flat tetrahedron (mean ratio above $0.05$),
+correct face labels and every vertex on its surfaces. The same checks are run on refined meshes (with at most 1\,\% of the edges above the tolerance and a
+volume at least as accurate as before; on the sixteen rings of Section~\ref{sec:results-refine} the worst
+tetrahedron must keep $0.7$ of its quality and no dihedral angle may fall below $10^\circ$), on meshes built with reveal (a ball smaller than a cell must
 appear; ordinary domains must stay bit-identical), on meshes of \verb|sdf| leaves, and on adapted meshes
 (the largest interpolation error at least halved, the new boundary vertices on their surfaces, and, with the
 vertices at the midpoints instead, the volume less accurate). Negation is tested by comparing twelve domains

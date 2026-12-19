@@ -2,7 +2,7 @@
 
 Run from paper/:  scripts/.venv/Scripts/python.exe scripts/figures.py [names...]
 Writes figures/*.pdf and tables/*.tex. Names: tables, meshes, quality, scaling, modes, refine, reveal, refineconv, bunny, newtables, adapt, adaptconv,
-adapttable, new, femconv, femtable, femadapt, fem (default: all).
+adapttable, new, femconv, femtable, femadapt, fem, angles, gallery, gallerytable, screw (default: all).
 """
 import sys
 from pathlib import Path
@@ -142,7 +142,7 @@ def draw_mesh(ax, m, faces, surf, elev=22, azim=-58, quality=None, edge_alpha=0.
 
 GALLERY = [  # name, title, clip axis (None: whole boundary), elev, azim, zoom
     ("union-cut-by-a-plane", "union of two balls cut by a plane", 1, 24, -40, 1.45),
-    ("cube-with-a-spherical-hole", r"cube $\max(|x|,|y|,|z|)<0.6$ minus a ball", 1, 22, -55, 1.0),
+    ("cube-with-three-bores-not", "cube and not three bores", 1, 22, -55, 1.0),
     ("pipe-tee", "pipe tee (union of two cylinders)", 1, 22, -50, 1.3),
     ("bracket-with-a-hole", "bracket with a hole", 1, 22, -55, 1.05),
     ("sphere-with-a-curved-cut-and-a-rod", "ball cut by a curved surface, with a rod", None, 20, -70, 1.2),
@@ -165,6 +165,58 @@ def fig_meshes():
     fig.subplots_adjust(left=0, right=1, bottom=0, top=0.97, wspace=0, hspace=0.04)
     fig.savefig(FIG / "meshes.pdf")
     plt.close(fig)
+
+
+NONQUADRIC = [  # name, title, clip axis (None: whole boundary), elev, azim, zoom
+    ("half-heart-on-three-legs", "half heart (degree 6) on three legs,\nminus a superball", None, 18, -60, 1.25),
+    ("heart-with-a-spike", "heart (degree 6) cut flat,\nwith a paraboloid spike", None, 18, -35, 1.25),
+    ("superballs", r"superballs $|x|^5+|y|^5+|z|^5<r^5$", None, 30, -55, 1.2),
+    ("schwarz-p-in-a-ball", "Schwarz P-like surface in a ball,\ncut by a plane", None, 25, -55, 1.15),
+    ("helical-pipe", "pipe winding along a helix\n(trigonometric in $z$)", 1, 18, -60, 1.25),
+    ("torus-with-sixteen-grooves", "torus with sixteen meridian grooves\n(17 quartic leaves)", None, 40, -60, 1.25),
+]
+
+
+def fig_gallery():
+    """Non-quadric leaves: examples of the web application, quality mode, boundary coloured by surface."""
+    fig = plt.figure(figsize=(TEXTWIDTH, TEXTWIDTH * 1.08))
+    for k, (name, title, clip, elev, azim, zoom) in enumerate(NONQUADRIC):
+        refined = (DATA / "meshes" / f"{name}-quality-refined.txt").exists()
+        m = read_mesh(f"{name}-quality-refined" if refined else f"{name}-quality")
+        if clip is None:
+            faces, surf = m["faces"], m["surface"]
+        else:
+            faces, surf = clipped_faces(m, axis=clip, keep_above=0.0)
+        ax = fig.add_subplot(3, 2, k + 1, projection="3d")
+        draw_mesh(ax, m, faces, surf, elev=elev, azim=azim, lw=0.06, zoom=zoom)
+        ax.set_title(f"({chr(97 + k)}) {title}", pad=-6)
+    fig.subplots_adjust(left=0, right=1, bottom=0, top=0.96, wspace=0, hspace=0.08)
+    fig.savefig(FIG / "gallery.pdf")
+    plt.close(fig)
+
+
+def table_gallery():
+    """Non-quadric examples (gallery.csv): both modes, volume against the exact value or a finer lattice."""
+    c = pd.read_csv(DATA / "gallery.csv")
+    rows = []
+    for name, g in c.groupby("case", sort=False):
+        f, q = g[g["mode"] == "fast"].iloc[0], g[g["mode"] == "quality"].iloc[0]
+        vol = "--" if pd.isna(f["volume_error"]) else f"{100 * f['volume_error']:.2f}"
+        if not pd.isna(f["volume_error"]) and pd.isna(f["ref_factor"]):
+            vol += "$^*$"
+        rows.append(
+            f"{name} & {int(f['leaves'])} & {int(q['genus'])} & {int(f['tets']):,} & "
+            f"{fmt(f['min_q'])} & {f['min_dih']:.0f}--{f['max_dih']:.0f} & {f['min_tri_angle']:.0f} & "
+            f"{fmt(q['min_q'])} & {q['min_dih']:.0f}--{q['max_dih']:.0f} & {q['min_tri_angle']:.0f} & {int(q['tri_below30'])} & "
+            f"{vol} & {f['ms']:.0f} & {q['ms']:.0f} \\\\".replace(",", "\\,"))
+    tex = r"""\begin{tabular}{@{}lrrr rrr rrrr rrr@{}}
+\toprule
+ & & & & \multicolumn{3}{c}{fast mode} & \multicolumn{4}{c}{quality mode} & & \multicolumn{2}{c}{time [ms]}\\
+\cmidrule(lr){5-7}\cmidrule(lr){8-11}\cmidrule(lr){13-14}
+domain & $m$ & genus & tets & $\eta_{\min}$ & dihedral & $\theta_\triangle$ & $\eta_{\min}$ & dihedral & $\theta_\triangle$ & ${<}30^\circ$ & vol.\,\% & fast & qual.\\
+\midrule
+""" + "\n".join(rows) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "gallery.tex").write_text(tex, encoding="utf-8")
 
 
 def fig_modes():
@@ -828,10 +880,87 @@ def fig_fem_adapt():
     plt.close(fig)
 
 
+def fig_fem_screw():
+    """Screw on a pipe (Poisson example): levels of u (P1) on the boundary, as built and adapted to the boundary data,
+    and a zoom on the rim at the band heater of the adapted mesh."""
+    meshes = [read_mesh(f"screw-on-a-pipe-{v}") for v in ("built", "adapted")]
+    us = [np.loadtxt(DATA / "meshes" / f"screw-on-a-pipe-{v}.u.txt") for v in ("built", "adapted")]
+    low, high = min(u.min() for u in us), max(u.max() for u in us)
+    elev, azim = 14, -60
+    fig = plt.figure(figsize=(TEXTWIDTH, 0.42 * TEXTWIDTH))
+    gs = fig.add_gridspec(1, 4, width_ratios=[1, 1, 1, 0.05], wspace=0.06)
+    count = lambda m: f"{len(m['xyz']):,}".replace(",", "\u2009")
+    a = np.radians(azim)
+    rim = np.array([0.95 * np.cos(a), 0.95 * np.sin(a), 0.5])
+    jobs = [(meshes[0], us[0], np.zeros(3), 1.45, 0.04, 0.35, f"(a) as built\n{count(meshes[0])} vertices"),
+            (meshes[1], us[1], np.zeros(3), 1.45, 0.04, 0.35, f"(b) adapted to the data\n{count(meshes[1])} vertices"),
+            (meshes[1], us[1], rim, 0.32, 0.12, 0.8, "(c) detail of (b):\nrim at the heater")]
+    for col, (m, u, centre, radius, lw, clw, title) in enumerate(jobs):
+        ax = fig.add_subplot(gs[0, col])
+        draw_vector(ax, m, centre, radius, elev, azim, lw=lw, curve_lw=clw,
+                    face_colours=level_colours(u, m["faces"], low, high))
+        ax.set_title(title)
+    cax = fig.add_subplot(gs[0, 3])
+    lv = matplotlib.colors.ListedColormap(plt.get_cmap("viridis")((np.arange(16) + 0.5) / 16)[:, :3])
+    cb = fig.colorbar(matplotlib.cm.ScalarMappable(norm=matplotlib.colors.Normalize(low, high), cmap=lv), cax=cax)
+    cb.set_label("temperature $u$ (P1)")
+    fig.savefig(FIG / "fem_screw.pdf", bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+
+
 def fem_material():
     fig_fem_conv()
     table_fem_conv()
     fig_fem_adapt()
+    fig_fem_screw()
+
+
+# ------------------------------------------------------------------------------------------------ angles (input vs mesh)
+
+def fig_angles():
+    """Smallest dihedral angle of the mesh against the smallest interior angle between two surfaces of the input
+    (angle_wedges.csv, angles.csv), and against the cell size for some examples (angle_sweep.csv)."""
+    w = pd.read_csv(DATA / "angle_wedges.csv")
+    a = pd.read_csv(DATA / "angles.csv")
+    sw = pd.read_csv(DATA / "angle_sweep.csv")
+    modes = [("fast", "C0", "o", "fast"), ("quality", "C3", "s", "quality")]
+    fig, axes = plt.subplots(1, 2, figsize=(TEXTWIDTH, 0.36 * TEXTWIDTH), gridspec_kw={"width_ratios": [1.25, 1]})
+
+    ax = axes[0]
+    xs = np.linspace(0, 150, 2)
+    ax.plot(xs, xs, color="0.45", lw=0.8, ls="--", label=r"bound $\theta$")
+    for mode, col, mk, lab in modes:
+        g = w[(w["mode"] == mode) & (w["divisions"] == 32) & (w["theta"] < 180)].sort_values("theta")
+        ax.plot(g["theta"], g["dih_min"], color=col, marker=mk, ms=2.8, lw=0.9, label=f"wedges, {lab}")
+        e = a[(a["mode"] == mode) & (a["theta_min"] < 180)]
+        ax.scatter(e["theta_min"], e["dih_min"], s=9, facecolors="none", edgecolors=col, marker=mk, lw=0.6,
+                   label=f"examples, {lab}")
+    ax.set_xlim(0, 150)
+    ax.set_ylim(0, 45)
+    ax.set_xlabel(r"input: smallest angle $\theta$ between two surfaces (°)")
+    ax.set_ylabel("mesh: smallest dihedral angle (°)")
+    ax.grid(True, lw=0.3, alpha=0.5)
+    ax.legend(loc="lower right", frameon=False, fontsize=6, ncol=1)
+
+    ax = axes[1]
+    for case, colr in zip(sw["case"].unique(), plt.cm.tab10.colors[1:]):
+        for mode, _, mk, lab in modes:
+            g = sw[(sw["case"] == case) & (sw["mode"] == mode)].sort_values("h")
+            ax.plot(g["h"], g["dih_min"], color=colr, marker=mk, ms=2.5, lw=0.8, ls="-" if mode == "fast" else ":",
+                    label=case.replace(" (refine)", "").replace(" (not)", "") if mode == "fast" else None)
+    ax.set_xscale("log")
+    ax.set_xlabel("cell size $h$")
+    ax.set_ylabel("smallest dihedral angle (°)")
+    ax.set_ylim(0, 45)
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
+    ax.xaxis.set_minor_formatter(matplotlib.ticker.NullFormatter())
+    ax.set_xticks([0.05, 0.1, 0.2])
+    ax.grid(True, lw=0.3, alpha=0.5)
+    ax.text(0.98, 0.97, "solid: fast, dotted: quality", transform=ax.transAxes, ha="right", va="top", fontsize=6, color="0.35")
+    ax.legend(loc="lower left", frameon=False, fontsize=5.5, handlelength=1.6)
+    fig.tight_layout(pad=0.3, w_pad=1.0)
+    fig.savefig(FIG / "angles.pdf")
+    plt.close(fig)
 
 
 if __name__ == "__main__":
@@ -839,7 +968,8 @@ if __name__ == "__main__":
             "refine": fig_refine_detail, "reveal": fig_reveal, "refineconv": fig_refine_conv,
             "bunny": fig_bunny, "newtables": new_tables,
             "adapt": fig_adapt, "adaptconv": fig_adapt_conv, "adapttable": table_adapt, "new": new_material,
-            "femconv": fig_fem_conv, "femtable": table_fem_conv, "femadapt": fig_fem_adapt, "fem": fem_material}
+            "femconv": fig_fem_conv, "femtable": table_fem_conv, "femadapt": fig_fem_adapt, "fem": fem_material,
+            "angles": fig_angles, "gallery": fig_gallery, "gallerytable": table_gallery, "screw": fig_fem_screw}
     for name in (sys.argv[1:] or jobs):
         print(name)
         jobs[name]()

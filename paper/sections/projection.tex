@@ -97,7 +97,11 @@ curve vertices, then surface vertices, so that a curve vertex is placed between 
 already in place; three such passes are made. A projection is accepted only if the vertex moves by less
 than $h/2$, no tetrahedron around it is inverted, and the worst mean ratio around it stays above $0.05$
 or keeps at least half of its previous value. A rejected vertex stays where it is and may be placed in a
-later pass, after its neighbours have moved. The test suite checks, for all test domains in both modes
+later pass, after its neighbours have moved. Vertices still rejected after the three passes are tried
+again after the first smoothing (Section~\ref{sec:smoothing}), which often makes room, and then placed at
+the projected position whenever no tetrahedron inverts, whatever the quality; this is repeated after each
+round of flips, which repair the tetrahedra around them. Exactness thus takes precedence over quality, but
+never over validity. The test suite checks, for all test domains in both modes
 (Section~\ref{sec:results}), that in the final mesh every vertex lies on every surface of its set to
 within $10^{-9}$ (distance estimated by $|g|/|\grad g|$).
 

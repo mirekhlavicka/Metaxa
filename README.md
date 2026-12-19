@@ -26,8 +26,8 @@ third parties, for testing only.
 ```bash
 dotnet run --project Metaxa.Web --launch-profile http                 # http://localhost:5151
 dotnet publish Metaxa.Web/Metaxa.Web.csproj -c Release -o publish    # AOT, needs: dotnet workload install wasm-tools
-dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 20 s
-dotnet test Metaxa.FEM.Tests -c Release                               # tests of the FEM library, about 10 s
+dotnet test Metaxa.Meshing.Tests -c Release                           # tests of the library, about 35 s
+dotnet test Metaxa.FEM.Tests -c Release                               # tests of the FEM library, about 30 s
 ```
 
 The dev server (F5, Ctrl+F5, `dotnet run`) always runs interpreted, even in Release, and meshing is many times
@@ -43,13 +43,14 @@ meshes and timings; publish again after a code change.
 
 The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, **Refine**, **Adapt**, **Poisson**
 and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
-and an amber warning if the mesh has flat or inverted tetrahedra (see Known limits). The logo "M" is a soft reset:
+and an amber warning if the mesh has nearly flat tetrahedra (a safety net; see Known limits). The logo "M" is a soft reset:
 back to the Domain panel, colours by surface, no example in the address (inputs and mesh stay).
 
 * **Domain**
   * **Inequalities** - one domain expression, see below. Empty = the whole box. "Example" fills in ready-made
-    domains: general ones (sphere, torus, unions, pipe tee, bracket with a hole, gyroid, a cube with bores cut by
-    `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface...) at the top of the menu, and submenus
+    domains: general ones (a hollow ball with three bores, the start example; torus, unions, pipe tee, bracket with a
+    hole, gyroid, a cube with bores cut by `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface, a
+    pipe winding along a helix, rings and grooves around a torus...) at the top of the menu, and submenus
     with examples for curvature refinement, small features (reveal), triangle meshes (sdf), adaptation to a function
     and the Poisson equation (these bring their f and boundary conditions).
     Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
@@ -74,7 +75,8 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
     *reveal small features* (features smaller than a cell, such as a small ball or a thin plate, are found and the
     background mesh is refined around them; smallest cell h/2 to h/16; optionally also strongly curved surfaces).
 * **Refine** - curvature refinement of the built mesh: boundary edges whose chord deviates from the exact surface or
-  curve by more than a relative tolerance are split, then the mesh is improved around them. "Check the deviation"
+  curve by more than a relative tolerance are split, then the mesh is improved around them (where a curve bends
+  tighter than a cell, the approximation is given up locally rather than the quality). "Check the deviation"
   measures it first, "Back to the unrefined mesh" undoes all refinements.
 * **Adapt** - adaptation of the mesh to a function g(x, y, z) (the first step towards FEM): tetrahedra where g is not
   well approximated by linear interpolation (error at the centroid, optionally also at the edge midpoints, relative to
@@ -208,7 +210,8 @@ Options and extras:
 * **Quality mesh** (option) - smoothing and flips also improve the boundary triangles.
 * **Curvature refinement** (Refine tool) - a post-processing step: boundary edges whose chord deviates from the exact
   surface or curve are bisected, the new vertices are projected exactly, and the mesh is improved around them without
-  losing the approximation.
+  losing the approximation, except where a tetrahedron falls below 0.75 of the worst quality before the refinement:
+  there quality wins (curves that bend tighter than a cell).
 * **Adaptation to a function** (Adapt tool) - the same bisection and improvement as the curvature refinement, driven by
   the interpolation error of a given function; new boundary vertices are projected onto the exact surfaces, curves and
   corners, so refining for the function never loses the geometry.
@@ -226,10 +229,10 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
 ## Known limits
 
 * Mesh validity must hold for any input, quality cannot: domains with thin wedges (two surfaces meeting at a small
-  angle), tangent surfaces or cusps force poor elements there. But at some resolutions the mesher can currently leave
-  **flat or even inverted tetrahedra**, typically where three surfaces meet in a corner or where a surface runs exactly
-  through grid points; this is a bug, to be fixed. The app warns (amber, over the view); changing the divisions by
-  one or two, or moving the box slightly, usually avoids it.
+  angle), tangent surfaces or cusps force poor elements there. Flat and inverted tetrahedra at surfaces running
+  exactly through grid points (fixed 2026-12-19) no longer occur in any example or test sweep; the app still warns
+  (amber, over the view) if a tetrahedron is nearly flat. Under-resolved features (thinner than a cell) can leave
+  vertices off their surfaces; more divisions or "reveal small features" help.
 
 * `min`, `max` and `abs` that form a whole side of an inequality are split into separate inequalities automatically
   (`max(abs(x), abs(y), abs(z)) < 0.5` is a cube with sharp edges and corners). Elsewhere, such as `abs(x) + y < 1`,

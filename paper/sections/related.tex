@@ -50,7 +50,9 @@ Isosurface stuffing~\cite{Labelle2007,Labelle2007PhD} fills a body-centred cubic
 dihedral-angle bounds for one smooth surface; its authors recommend representing sharp features
 explicitly. Molino et al.~\cite{Molino2003} compress a BCC mesh onto one level set; Doran et al.~\cite{Doran2013}
 use acute lattices and match given feature curves; lattice cleaving~\cite{Bronson2012,Bronson2014} meshes
-multi-material domains, defined by the maximum of indicator functions, with quality guarantees. Closest
+multi-material domains, defined by the maximum of indicator functions, and proves that a positive lower
+bound on the dihedral angles exists, without giving its value; junctions between materials are
+approximated at the resolution of the lattice (Section~\ref{sec:validity}). Closest
 to our cutting stage is the method of Bagley, Sastry and Whitaker~\cite{Bagley2016}: a Cartesian
 five-tetrahedra grid is cut by one implicit surface at a time, with stuffing-style warping, so that
 curves where surfaces meet appear without being supplied. Their goal is a surface mesh of geological

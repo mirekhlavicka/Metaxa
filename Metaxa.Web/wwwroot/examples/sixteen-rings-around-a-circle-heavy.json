@@ -1,0 +1,20 @@
+{
+  // from the old project (Ineq3DMesh, Toruses1(16, 0.7, 0.4, 0.2), Boxed = false, box [-1.4, 1.4]² x [-1, 1], D = 0.065):
+  // the union of 16 tori, torus i centred at 0.7 (cos θ, sin θ, 0), θ = 2πi/16, axis (−sin θ, cos θ, 0) (each ring stands in
+  // the plane through the z axis), ring radius 0.4, tube radius 0.2 (IneqLib.Torus takes r before R); leaves written out
+  // with 6 decimals and checked on the tube centre lines. Neighbouring rings overlap heavily; no point on the boundary
+  // has three ring surfaces (checked numerically), so the mesh has curves but no corners.
+  // Same box; cell 0.065 as the old D (43 x 43 x 31): natively one piece, genus 17, vertices exactly on their surfaces,
+  // worst tetrahedron 0.52 / 0.58 (fast / quality), dihedral angles ≥ 21°, boundary angles ≥ 23° (quality), volume 0.5 %
+  // below a reference with cell 0.03, 3.7 / 4.0 s. Cells 0.07 and finer are clean; 0.08 and coarser leave non-manifold
+  // vertices and vertices off their surfaces. The curve between two neighbouring rings turns sharply at its outermost
+  // point (radius of curvature about 0.03, half a cell; radial 1.02, z ±0.26), where 42 of 1 414 curve edges cut across
+  // the bend; refining it (tolerance 0.03) gives
+  // up the approximation there to keep the quality (worst tetrahedron 0.48 / 0.49; 0.11 / 0.20 before the fix of 2026-12-19).
+  "name": "Sixteen rings around a circle (heavy)",
+  "constraints": "(sqrt((x - 0.7)**2 + z*z) - 0.4)**2 + y*y < 0.04\nor (sqrt((0.92388*x + 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.382683*x + 0.92388*y)**2 < 0.04\nor (sqrt((0.707107*x + 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.707107*x + 0.707107*y)**2 < 0.04\nor (sqrt((0.382683*x + 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.92388*x + 0.382683*y)**2 < 0.04\nor (sqrt((y - 0.7)**2 + z*z) - 0.4)**2 + x*x < 0.04\nor (sqrt((-0.382683*x + 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.92388*x - 0.382683*y)**2 < 0.04\nor (sqrt((-0.707107*x + 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.707107*x - 0.707107*y)**2 < 0.04\nor (sqrt((-0.92388*x + 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.382683*x - 0.92388*y)**2 < 0.04\nor (sqrt((-x - 0.7)**2 + z*z) - 0.4)**2 + y*y < 0.04\nor (sqrt((-0.92388*x - 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (0.382683*x - 0.92388*y)**2 < 0.04\nor (sqrt((-0.707107*x - 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (0.707107*x - 0.707107*y)**2 < 0.04\nor (sqrt((-0.382683*x - 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (0.92388*x - 0.382683*y)**2 < 0.04\nor (sqrt((-y - 0.7)**2 + z*z) - 0.4)**2 + x*x < 0.04\nor (sqrt((0.382683*x - 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (0.92388*x + 0.382683*y)**2 < 0.04\nor (sqrt((0.707107*x - 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (0.707107*x + 0.707107*y)**2 < 0.04\nor (sqrt((0.92388*x - 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (0.382683*x + 0.92388*y)**2 < 0.04",
+  "min": [-1.4, -1.4, -1],
+  "max": [1.4, 1.4, 1],
+  "cellSize": 0.065,
+  "quality": true,
+}

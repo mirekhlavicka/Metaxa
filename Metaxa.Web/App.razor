@@ -231,19 +231,19 @@
         Scene.TrianglePicked += index => _ = InvokeAsync(() => OnTrianglePickedAsync(index));
         if (_narrow) _panelOpen = false;     // phones: start with the view
 
-        // ?example=<name> (a shared link): start with that example
+        // ?example=<name> (a shared link): start with that example; otherwise with the first of the menu (index.json),
+        // with its own box, divisions and options, not only its formula
         var name = await Scene.GetQueryParamAsync("example");
+        Example? ex = null;
         if (!string.IsNullOrWhiteSpace(name))
         {
-            var ex = Examples.ByName(name);
-            if (ex is not null)
-            {
-                _domain.Apply(ex);
-                ApplyExampleFunction(ex);
-                ApplyExamplePoisson(ex);
-            }
+            ex = Examples.ByName(name);
             await SetExampleInUrlAsync(ex?.Name ?? "");     // its exact name, or nothing for an unknown one
         }
+        ex ??= Examples.All[0];
+        _domain.Apply(ex);
+        ApplyExampleFunction(ex);
+        ApplyExamplePoisson(ex);
 
         await BuildAsync();
         StateHasChanged();     // not an event handler: Blazor does not re-render by itself

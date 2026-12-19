@@ -226,8 +226,9 @@ public static partial class TetMesher
                                     after = TriangleMean(v, px, py, pz);
                                 }
                                 else after = quality ? WorstWithBoundary(v, px, py, pz, bestQ) : Worst(v, px, py, pz, bestQ);
-                                // during refinement a curve vertex must keep its curve edges within the tolerance
-                                if (after > bestQ && (_refine is null || n != 2 || CurveChordOk(v, f, px, py, pz)))
+                                // during refinement a curve vertex must keep its curve edges within the tolerance (unless
+                                // a tetrahedron around it is very bad)
+                                if (after > bestQ && (_refine is null || n != 2 || before < _rescueBelow || CurveChordOk(v, f, px, py, pz)))
                                 {
                                     bestQ = after; bx = px; by = py; bz = pz; found = true;
                                 }

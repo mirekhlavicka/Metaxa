@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Metaxa.Meshing.Tests;
 
 /// <summary>
@@ -38,6 +40,7 @@ public class RefineTests
     [InlineData("ring cut by a sphere", true)]
     [InlineData("ellipsoid with a slanted bore", false)]
     [InlineData("cylinder with a wavy top", true)]
+    [InlineData("ball with a wavy cut and a ball on top", true)]
     public async Task Refined_mesh_is_valid_and_follows_the_surfaces(string name, bool quality)
     {
         var c = MeshTests.Cases.Single(k => k.Name == name);
@@ -76,6 +79,43 @@ public class RefineTests
         Assert.True(st.MinQuality > 0.35, $"min quality {st.MinQuality:F3}");
         Assert.Equal(0, st.DihedralBelow10);
         Assert.Equal(0, st.DihedralAbove165);
+    }
+
+    /// <summary>
+    /// The UI example "Sixteen rings around a circle": neighbouring rings meet in curves that bend with a radius of about
+    /// half a cell. Curve edges there have midpoints 0.35–0.4 L off the curve, and before the rescue rule the refinement
+    /// dropped the worst tetrahedron from 0.52 to 0.11 (dihedral angle 1.8°).
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Refinement_keeps_the_quality_where_curves_bend_tighter_than_a_cell(bool quality)
+    {
+        var rings = Enumerable.Range(0, 16).Select(i =>
+        {
+            string c = Math.Cos(i * Math.PI / 8).ToString("R", CultureInfo.InvariantCulture);
+            string s = Math.Sin(i * Math.PI / 8).ToString("R", CultureInfo.InvariantCulture);
+            return $"(sqrt(({c}*x + {s}*y - 0.7)**2 + z*z) - 0.4)**2 + (-{s}*x + {c}*y)**2 < 0.04";
+        });
+        var m = await TetMesher.BuildAsync(new MeshSettings
+        {
+            CheckEachStage = true,
+            XMin = -1.4, XMax = 1.4, YMin = -1.4, YMax = 1.4, ZMin = -1, ZMax = 1,
+            DivisionsX = 43, DivisionsY = 43, DivisionsZ = 31,
+            Constraints = string.Join(" or ", rings),
+            QualityMesh = quality,
+        });
+        var r = await TetMesher.RefineAsync(m, new RefineSettings());
+        var st = r.Statistics;
+        Assert.Equal(0, st.Inverted);
+        Assert.Equal(0, MeshChecks.NonConformingFaces(r));
+        Assert.Equal(0, MeshChecks.OpenBoundaryEdges(r));
+        Assert.Equal(0, MeshChecks.FacesWithWrongSurface(r));
+        Assert.True(MeshChecks.MaxSurfaceDistance(r, r.Settings) < 1e-9);
+        Assert.True(st.MinQuality > 0.7 * m.Statistics.MinQuality, $"min quality {m.Statistics.MinQuality:F3} -> {st.MinQuality:F3}");
+        Assert.Equal(0, st.DihedralBelow10);
+        var after = await TetMesher.MeasureDeviationAsync(r, new RefineSettings());
+        Assert.True(after.EdgesAboveTolerance <= 0.01 * after.EdgesMeasured, $"{after.EdgesAboveTolerance} of {after.EdgesMeasured} edges above the tolerance");
     }
 
     [Fact]

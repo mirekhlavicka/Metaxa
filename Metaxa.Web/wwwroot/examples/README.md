@@ -3,7 +3,7 @@
 The examples of the Domain panel are data, read by the app at start-up (`Services/Examples.cs`). Adding or changing one
 needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a published app) and reload the page.
 
-- `index.json`: the example files in menu order, e.g. `["sphere.json", "torus.json"]`. A file not listed is not shown.
+- `index.json`: the example files in menu order, e.g. `["hollow-ball-with-three-bores.json", "torus.json"]`. A file not listed is not shown. The first one is the example the app starts with (with its own box, divisions and options).
 - One file per example. Comments (`//`, `/* */`) and trailing commas are allowed; an unknown property is an error (so a
   misspelt option is reported, not ignored). Files that cannot be read are listed in the Domain panel and skipped.
 

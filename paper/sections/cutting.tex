@@ -1,5 +1,5 @@
 \section{Cutting by the leaf surfaces}\label{sec:cutting}
-% Code: TetMesher.Cut.cs (CutAsync, EdgeRoot, TrySnap, SplitTet, PyramidSplit, Prism, RepairFlatAsync),
+% Code: TetMesher.Cut.cs (CutAsync, EdgeRoot, TouchRoots, TrySnap, SplitTet, AddPiece, PyramidSplit, Prism, RepairFlatAsync),
 %       TetMesher.Apriori.cs (CoreTets, BisectSplit)
 
 The leaves are processed one after another, in the order in which they appear in the text. When leaf
@@ -59,6 +59,21 @@ whatever the number of tetrahedra around it, and a root is stored as a parameter
 from the end with the smaller id, so that it does not depend on the tetrahedron through which the edge was
 reached. Bagley et al.~\cite{Bagley2016} use bisection; regula falsi needs fewer evaluations for smooth
 functions, and the Illinois modification avoids the one-sided convergence of the plain method.
+
+\paragraph{Roots at a vertex.}
+A surface may pass through a vertex up to rounding: the triple corner of three equal cylinders
+$x^2+y^2<r^2$, $x^2+z^2<r^2$, $y^2+z^2<r^2$ can lie on a lattice diagonal, where a leaf evaluates to
+$-5.6\cdot10^{-17}$ instead of $0$, and a grid point may lie on two cylinders at once. Such a vertex counts
+as strictly on one side, and the roots on its edges lie about $10^{-16}$ from it; if it may not be snapped
+(condition~2 below), every such edge gets a new vertex at practically the same point, and the templates
+produce tetrahedra of zero volume (before
+this rule, 21 of 162 meshes of a sweep over resolutions of three such domains had flat or inverted
+tetrahedra). Therefore a root at a distance of at most $\delta h$ from an end vertex, with
+$\delta=10^{-8}$ (\code{RootTouchFraction}) and $h$ the smallest cell side, is not a cut point: the vertex
+it touches is put on $\surf{k}$ (its bit is set and $g_k$ is set to $0$; the vertex does not move). From
+then on the vertex never starts a cut of $g_k$, as if its value were exactly zero. The rule is applied to
+all roots, also to those found after snapping, so every cut point lies strictly inside its edge, at a
+distance of more than $\delta h$ from both ends (Section~\ref{sec:validity}).
 
 \subsection{Snapping}\label{sec:snap}
 
@@ -160,6 +175,18 @@ Bisecting in descending order of (larger id, smaller id) bisects $cq$ before $cp
 all three orders of $c$ relative to $p<q$---and bisecting $cq$ first, then $cp$, also gives the
 diagonal $p\,m_2$. The case $q<p$ is symmetric. Two passive tetrahedra bisect a shared face in the same
 order. Hence the mesh stays conforming after every pass. The argument is illustrated in Figure~\ref{fig:conform}.
+
+\paragraph{Orientation of the pieces.}
+Each piece is a tetrahedron whose vertices are vertices of the parent or cut points on its edges, so it
+has barycentric coordinates in the parent, and its signed volume relative to the parent is the
+determinant of these coordinates. A piece is oriented by the sign of that determinant with every cut
+parameter set to $\tfrac12$, which is exact in floating point, and not by the sign of its computed
+volume: when a piece is nearly flat, the computed volume is rounding noise and its sign would hide a
+fold. Section~\ref{sec:validity} shows that the sign does not depend on the cut parameters, so the
+orientation is correct for the actual roots. The computed volume is only checked afterwards; it was
+positive for every piece in all our runs. A passive tetrahedron is bisected at the cut point of the edge,
+which replaces one vertex in place in each half and keeps the orientation, with volume shares $\tau$ and
+$1-\tau$.
 
 \begin{figure}[t]
 \centering

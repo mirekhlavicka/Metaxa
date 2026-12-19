@@ -211,6 +211,24 @@ public static partial class TetMesher
             /// <summary>Edges up to this length are not split (and not held to the tolerance).</summary>
             private double _minEdge;
 
+            /// <summary>
+            /// During refinement: a tetrahedron below this quality (<see cref="RescueFraction"/> × the worst before the
+            /// refinement) may be improved even if the approximation gets worse there: smoothing may move a curve vertex,
+            /// a boundary flip may make an edge, and a collapse may remove a vertex (also a new one) regardless of the
+            /// chord deviation. 0 outside refinement.
+            /// </summary>
+            private double _rescueBelow;
+
+            /// <summary>
+            /// Where a curve bends tighter than a cell, the midpoint of a curve edge projects far off the edge (up to L/2)
+            /// and the tetrahedra around the new vertex become flat; with the chord rules alone the improvement stage could
+            /// not repair them (sixteen rings around a circle: worst tetrahedron 0.52 → 0.11). Below this fraction of the
+            /// worst quality before the refinement, quality wins over the approximation. Refusing such splits instead
+            /// (a quality floor on the split) left those cases good but made others worse: many splits are bad at first and
+            /// repaired by the flips.
+            /// </summary>
+            private const double RescueFraction = 0.75;
+
             /// <summary>Vertices in use while splitting (the arrays may be longer).</summary>
             private int _nvUsed;
 
@@ -233,6 +251,7 @@ public static partial class TetMesher
             {
                 _refine = r;
                 _minEdge = r.MinEdgeFraction * b._h;
+                _rescueBelow = RescueFraction * WorstQuality();
                 for (int round = 0; round < r.Rounds; round++)
                 {
                     string phase = $"Refinement (round {round + 1})";
@@ -253,6 +272,19 @@ public static partial class TetMesher
                     if (!await ImproveAfterSplitsAsync(start)) break;     // nothing could be split
                 }
                 _refine = null;
+                _rescueBelow = 0;
+            }
+
+            /// <summary>The smallest mean ratio of the tetrahedra.</summary>
+            private double WorstQuality()
+            {
+                double worst = 1;
+                for (int t = 0; t < _tets.Length / 4; t++)
+                {
+                    int a = _tets[t * 4], bb = _tets[t * 4 + 1], c = _tets[t * 4 + 2], d = _tets[t * 4 + 3];
+                    worst = Math.Min(worst, Geometry.MeanRatio(x[a], y[a], z[a], x[bb], y[bb], z[bb], x[c], y[c], z[c], x[d], y[d], z[d]));
+                }
+                return worst;
             }
 
             /// <summary>

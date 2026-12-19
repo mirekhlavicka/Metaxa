@@ -1,0 +1,16 @@
+{
+  // the user's formula (2026-12-19, written with ^ and &&): the quartic
+  // x⁴ + y⁴ + z⁴ + 2x²y² + 2x²z² + 2y²z² + 8xyz − 10(x² + y² + z²) + 20 < 0, i.e. (x² + y² + z²)² + 8xyz − 10(x² + y² + z²) + 20,
+  // symmetric under permuting the axes and flipping two signs (tetrahedral symmetry), drilled by three bores of radius
+  // √0.3 ≈ 0.55 along the axes (the solid crosses each axis at 1.66 < |x| < 2.69). The user's box [-3, 3]³ and 20
+  // divisions: natively one piece, genus 9, vertices exactly on their surfaces, worst tetrahedron 0.60, dihedral angles
+  // 22.6–136.8° (quality), boundary angles ≥ 25.5°, volume 0.4 % below a 96-division reference, 0.17 s; 16–32 all clean.
+  // Refine (tolerance 0.03, 2 rounds, native): chord deviation surfaces 0.11 -> 0.05, curves 0.08-0.11 -> 0.03, edges above
+  // the tolerance about 1 500 -> 200, 7k -> 11.7k vertices, worst tetrahedron 0.49 / 0.45 (fast / quality), smallest
+  // boundary angle 22°, 0.6 s.
+  "name": "Quartic with tetrahedral symmetry and three bores (refine)",
+  "constraints": "x**4 + 2*x*x*y*y + 2*x*x*z*z + y**4 + 2*y*y*z*z + z**4 + 8*x*y*z - 10*x*x - 10*y*y - 10*z*z + 20 < 0\nand x*x + y*y > 0.3 and x*x + z*z > 0.3 and y*y + z*z > 0.3",
+  "half": 3,
+  "divisions": 20,
+  "quality": true,
+}

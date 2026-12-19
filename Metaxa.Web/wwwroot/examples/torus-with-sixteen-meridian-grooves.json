@@ -1,0 +1,19 @@
+{
+  // from the old project (Ineq3DMesh, AntiToruses(16, 0.7, 0.4, 0.1) & Torus(0, 0, 0, 0.4, 0.7, 0, 0, 1), Boxed = false,
+  // box [-1.4, 1.4]² x [-1, 1], D = 0.065): a torus (ring radius 0.7, tube 0.4, axis z) outside 16 small upright tori
+  // (centres 0.7 (cos θ, sin θ, 0), θ = 2πi/16, ring radius 0.4, tube 0.1; AntiToruses = and of Torus(..., outside: true)).
+  // Each small ring's centre circle is a meridian of the big torus, so it cuts a groove of half-depth 0.1 around the
+  // tube; on the inner side the meridians are only 0.12 apart and neighbouring grooves meet (32 corners). Leaves written
+  // out with 6 decimals. Same box; cell 0.065 as the old D (43 x 43 x 31): natively one piece, genus 1, vertices exactly
+  // on their surfaces, worst tetrahedron 0.53 / 0.55 (fast / quality), dihedral angles ≥ 18°, boundary angles ≥ 19°,
+  // volume 0.6–0.7 % above a reference with cell 0.025, 1.8 s. Cell 0.08 leaves vertices off their surfaces (worst
+  // tetrahedron 0.17); 0.1, 0.065 and 0.05 are clean. Refining (tolerance 0.03) lowers the worst tetrahedron to
+  // 0.40 / 0.44 (0.26 / 0.32 before the fix of 2026-12-19; the 20° ridge between neighbouring grooves limits it) and
+  // leaves the curve deviation at 0.083, so it is not a refine example.
+  "name": "Torus with sixteen meridian grooves",
+  "constraints": "(sqrt(x*x + y*y) - 0.7)**2 + z*z < 0.16\nand (sqrt((x - 0.7)**2 + z*z) - 0.4)**2 + y*y > 0.01\nand (sqrt((0.92388*x + 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.382683*x + 0.92388*y)**2 > 0.01\nand (sqrt((0.707107*x + 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.707107*x + 0.707107*y)**2 > 0.01\nand (sqrt((0.382683*x + 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.92388*x + 0.382683*y)**2 > 0.01\nand (sqrt((y - 0.7)**2 + z*z) - 0.4)**2 + x*x > 0.01\nand (sqrt((-0.382683*x + 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.92388*x - 0.382683*y)**2 > 0.01\nand (sqrt((-0.707107*x + 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.707107*x - 0.707107*y)**2 > 0.01\nand (sqrt((-0.92388*x + 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (-0.382683*x - 0.92388*y)**2 > 0.01\nand (sqrt((-x - 0.7)**2 + z*z) - 0.4)**2 + y*y > 0.01\nand (sqrt((-0.92388*x - 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (0.382683*x - 0.92388*y)**2 > 0.01\nand (sqrt((-0.707107*x - 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (0.707107*x - 0.707107*y)**2 > 0.01\nand (sqrt((-0.382683*x - 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (0.92388*x - 0.382683*y)**2 > 0.01\nand (sqrt((-y - 0.7)**2 + z*z) - 0.4)**2 + x*x > 0.01\nand (sqrt((0.382683*x - 0.92388*y - 0.7)**2 + z*z) - 0.4)**2 + (0.92388*x + 0.382683*y)**2 > 0.01\nand (sqrt((0.707107*x - 0.707107*y - 0.7)**2 + z*z) - 0.4)**2 + (0.707107*x + 0.707107*y)**2 > 0.01\nand (sqrt((0.92388*x - 0.382683*y - 0.7)**2 + z*z) - 0.4)**2 + (0.382683*x + 0.92388*y)**2 > 0.01",
+  "min": [-1.4, -1.4, -1],
+  "max": [1.4, 1.4, 1],
+  "cellSize": 0.065,
+  "quality": true,
+}

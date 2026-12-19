@@ -1,0 +1,15 @@
+{
+  // the user's formula (2026-12-19, written with ^, && and ||): a ball cut by the wavy surface
+  // z = (cos 5x + cos 5y)/3, joined with a ball of radius 0.5 at z = 0.8 that sticks out at the top.
+  // Box widened: the ball touches ±1 and the top ball reaches z = 1.3. 20 cells along z (about 10 per wave):
+  // natively worst tetrahedron 0.60, dihedral angles 22–136°, boundary angles ≥ 27° (quality), one piece, genus 0,
+  // volume 0.4 % below a 72-cell reference; 12–32 cells all valid.
+  // Refine (tolerance 0.03, 2 rounds): chord deviation surfaces 0.09 -> 0.05, curves 0.06-0.08 -> 0.03, edges above the
+  // tolerance about 500 -> 80, 3.7k -> 5.2k vertices, worst tetrahedron 0.44 (fast) / 0.52 (quality), 0.3 s natively.
+  "name": "Ball with a wavy cut and a ball on top (refine)",
+  "constraints": "(x*x + y*y + z*z < 1 and z < (cos(5*x) + cos(5*y))/3)\nor x*x + y*y + (z - 0.8)**2 < 0.25",
+  "min": [-1.05, -1.05, -1.05],
+  "max": [1.05, 1.05, 1.35],
+  "cellSize": 0.12,
+  "quality": true,
+}

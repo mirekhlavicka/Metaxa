@@ -43,6 +43,10 @@ public class MeshTests
         new("sphere with a bore", "x*x+y*y+z*z < 0.64 and x*x+y*y > 0.04", 16, 4.0 / 3 * Math.PI * Math.Pow(0.6, 1.5), 0.008),   // napkin ring: (4/3)π(R² - r²)^1.5
         new("ellipsoid with a slanted bore", "x*x/0.64+y*y/0.25+z*z/0.36 < 1 and (x-z)**2/2+y*y > 0.03", 20),
         new("cylinder with a wavy top", "x*x+y*y < 0.49 and z > -0.6 and z < 0.3+0.2*sin(4*x)*cos(4*y)", 20),
+        // the UI example "Ball with a wavy cut and a ball on top (refine)" (box there [-1.05, 1.05]² x [-1.05, 1.35], cell 0.12):
+        // a cosine leaf meeting two spheres in curved edges; no exact volume (convex and concave parts cancel)
+        new("ball with a wavy cut and a ball on top", "(x*x + y*y + z*z < 1 and z < (cos(5*x) + cos(5*y))/3) or x*x + y*y + (z - 0.8)**2 < 0.25", 22,
+            XMin: -1.35, XMax: 1.35),
     ];
 
     public static TheoryData<string, bool> CasesAndModes()

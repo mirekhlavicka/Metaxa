@@ -81,6 +81,11 @@ the exact geometry at any stage: during meshing, improvement, refinement, and la
         decide which operations are admissible (Section~\ref{sec:improvement}). To our knowledge,
         previous methods keep boundary vertices fixed during volume improvement or constrain them
         to a single implicit or polyhedral surface.
+  \item A validity proof for the whole pipeline, with an exact computer-assisted check that the cut
+        templates give positive pieces for every position of the cut points, and the observation that
+        with exact sharp curves no mesh can have a dihedral angle above the smallest angle between two
+        surfaces; measured against this bound, our meshes reach about $0.8$ of it for angles up to $20^\circ$
+        (Sections~\ref{sec:validity} and~\ref{sec:results-angles}).
   \item Curvature refinement of a finished mesh, and its adaptation to a given function by an
         interpolation-error indicator, in which every new boundary vertex is projected onto
         the exact surface, or onto the exact intersection curve of two surfaces, for arbitrary leaf
@@ -103,8 +108,8 @@ the exact geometry at any stage: during meshing, improvement, refinement, and la
         and an a priori refinement of the lattice that reveals features
         smaller than a cell (Sections~\ref{sec:sdf}, \ref{sec:reveal}).
   \item A single-threaded implementation that runs in a web browser, and an evaluation on
-        17 domains with measured (not guaranteed) dihedral-angle and boundary-angle
-        statistics, and on further domains for refinement, small features, mesh leaves, adaptation and
+        17 test domains and nine examples with leaves that are not quadrics, with measured (not
+        guaranteed) dihedral-angle and boundary-angle statistics, and on further domains for refinement, small features, mesh leaves, adaptation and
         finite elements
         (Section~\ref{sec:results}).
 \end{enumerate}

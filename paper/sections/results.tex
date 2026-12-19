@@ -9,10 +9,12 @@ are not a contest of element quality with other meshers, which is not the aim of
 (Section~\ref{sec:intro}).
 
 \paragraph{Setup.}
-We use the 17 domains of the test suite (Table~\ref{tab:domains}). They include single smooth surfaces,
+We use the 17 general domains of the test suite (Table~\ref{tab:domains}). They include single smooth surfaces,
 Boolean combinations with sharp curves and corners, surfaces that pass exactly through lattice vertices,
 a surface that is clipped by the box, a domain whose leaf function is undefined in part of the box, thin
-and periodic geometry, and cells with aspect ratio two. Each domain is meshed in fast mode and in
+and periodic geometry, and cells with aspect ratio two. Most of their leaves are quadrics and planes,
+because exact volumes are known for them; Section~\ref{sec:results-gallery} adds nine examples of the web
+application whose leaves are not quadrics. Each domain is meshed in fast mode and in
 quality mode with the default parameters (Table~\ref{tab:settings}). Times are the median of three runs
 of the library in one thread on a desktop computer (Intel Core Ultra~7~265, .NET~11 with JIT
 compilation), after a warm-up run of all domains. The same code compiled ahead of time to WebAssembly
@@ -129,9 +131,9 @@ vertices and time; in quality mode also the smallest boundary angle.}\label{tab:
 
 \paragraph{Time.}
 In fast mode the domains take 2--570\,ms (about 2\,ms per thousand tetrahedra); quality mode takes up to
-1.7 times longer (median 1.4). Over all domains, smoothing takes about half of the time, cutting 18\,\%,
+1.7 times longer (median 1.4). Over all domains, smoothing takes about half of the time, cutting 17\,\%,
 placement 12\,\%, flips and collapses 11\,\% (20\,\% in quality mode), and the lattice with the
-evaluation of all leaves 6\,\%. The time grows linearly with the number of tetrahedra
+evaluation of all leaves 7\,\%. The time grows linearly with the number of tetrahedra
 (Figure~\ref{fig:scaling}, left): a ball at $n=64$, with 1.2 million tetrahedra, takes 1.3\,s in fast
 mode. The gyroid is the most expensive per tetrahedron, because its leaf function is the most expensive
 and its surfaces are the largest.
@@ -145,21 +147,154 @@ mode.}\label{fig:scaling}
 \end{figure}
 
 % ------------------------------------------------------------------------------------------------
+% Code: paper/scripts/Experiments (CasesExperiment on Cases.Gallery, Examples.cs: settings read from
+%       Metaxa.Web/wwwroot/examples/*.json) -> data/gallery.csv; table and figure by figures.py gallerytable, gallery.
+\subsection{Leaves that are not quadrics}\label{sec:results-gallery}
+
+The method needs nothing of a leaf but its values (and, for projection, its gradient), so a leaf may be any
+formula. Table~\ref{tab:gallery} and Figure~\ref{fig:gallery} show nine examples of the web application,
+meshed with the box, resolution and options of the example: two algebraic hearts of degree six,
+$(2z^2+y^2+x^2-1)^3<(0.1z^2+y^2)\,x^3$, one cut flat and standing on three legs minus a superball of degree
+four, the other joined with a paraboloid; a superball $|x|^5+|y|^5+|z|^5<r^5$ with a bore and a ring of eight
+small superballs (ten leaves); three cylinders cut by the star $\sqrt{|x|}+\sqrt{|y|}+\sqrt{|z|}<1.89$, whose leaf
+is not differentiable on the coordinate planes; the Schwarz P-like surface $\cos 5x+\cos 5y+\cos 5z=0.5$ in a
+ball, cut by a plane; a frame of four balls and six rods with flat ends along arbitrary axes (22 leaves); a pipe
+whose axis winds along the helix $(0.25\cos 4z,\,0.25\sin 4z,\,z)$, so that both leaves are trigonometric in
+$z$; a torus with sixteen grooves cut by sixteen small tori along its meridians (17 quartic leaves; on the
+inner side neighbouring grooves meet in ridges of $20.4^\circ$ and in 32 corners); and a cube minus three
+crossing bores written with \texttt{not}. Only the helical pipe has a known volume (every plane $z=c$ cuts it in
+the same annulus, so it is $\pi(0.85-0.3)\cdot 6$); the others are compared with a mesh of the same box with
+three times as many divisions per axis (2.2 times for the grooved torus).
+
+All 18 meshes pass the same checks as the test domains, and the vertices lie on their surfaces to
+$3.5\cdot10^{-13}$ (the leaves of degree six have larger values and gradients, so the residual is larger in
+absolute terms but still rounding). The worst mean ratio is $0.52$--$0.60$ in fast mode (median $0.57$) and
+$0.55$--$0.60$ in quality mode, the dihedral angles lie between $18.4^\circ$ and $147.1^\circ$, and in
+quality mode the smallest boundary angle is at least $25^\circ$ except in the grooved torus ($20.1^\circ$),
+whose $20.4^\circ$ ridges bound it (Lemma~\ref{lem:upper}); it also has the smallest dihedral angle. The
+volumes agree with the reference to 0.03--0.84\,\%, except the frame (2.1\,\%), whose rods have a radius of
+only 1.3 cells. The star's leaf is not smooth on the coordinate planes, but these creases lie inside one leaf
+and never reach the boundary of this domain. The meshes take 34\,ms to 1.5\,s in fast mode. Per tetrahedron
+that is 4--8\,ms per thousand, two to three times the test domains (median 2.2), and 20--25\,ms for the torus
+with 17 leaves and the frame with 22: each leaf is cut in its own pass, and every new or moved vertex
+evaluates all leaves, so the cost grows mainly with the number of leaves.
+
+The first three examples are also good cases for curvature refinement (Section~\ref{sec:refinement}), and
+Figure~\ref{fig:gallery}\,(a)--(c) shows them refined with the default settings of the web application
+($\tau=0.03$, two rounds; quality mode): from 1\,259, 1\,799 and 5\,538 to 3\,340, 2\,930 and 12\,011
+vertices in $0.14$--$0.84$\,s, with a worst mean ratio of $0.48$, $0.55$ and $0.50$ and smallest boundary angles
+of $22^\circ$--$25^\circ$. On the superballs the largest chord deviation falls from $0.17$ to $0.10$ on
+surfaces and from $0.14$ to $0.05$ on curves, and on the hearts the curves improve likewise ($0.37\to0.18$ and
+$0.10\to0.05$). The largest surface deviation of the hearts does not fall: it sits at the tip and the dimple of
+the heart, the points $(\pm1,0,0)$ (in the heart's own axes) where the leaf has a triple zero and a vanishing
+gradient. There the surface is singular, its curvature is unbounded, and no chord converges; everywhere else the
+refined surface follows the heart as on the other examples.
+
+\begin{table}[tbp]
+\centering
+\caption{Examples with leaves that are not quadrics (box and resolution of the web application's example): $m$
+leaves, genus of the boundary, tetrahedra (fast mode), worst mean ratio $\eta$, range of dihedral angles and
+smallest boundary angle $\theta_\triangle$ in degrees in both modes, boundary triangles with an angle below
+$30^\circ$ (quality mode), relative volume difference from a mesh with three times as many divisions (fast mode;
+$^*$: from the exact volume), and time in milliseconds.}\label{tab:gallery}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\input{tables/gallery}
+\end{table}
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/gallery.pdf}
+\caption{Meshes of examples whose leaves are not quadrics (quality mode, coloured by surface; (a)--(c) after
+curvature refinement with the default settings): (a) half of a
+heart of degree six on three legs, minus a superball of degree four; (b) the heart cut flat with a paraboloid
+spike; (c) a superball of degree five with a bore and eight small superballs; (d) a Schwarz P-like surface in a
+ball, cut by a plane; (e) a pipe winding along a helix, clipped by the plane $y=0$ (grey: tetrahedra inside);
+(f) a torus with sixteen grooves along its meridians.}\label{fig:gallery}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
+% Code: paper/scripts/Experiments/Angles.cs (modes angles, anglesweep, wedges) -> data/angles.csv,
+%       angle_edges.csv, angle_sweep.csv, angle_wedges.csv; figure by figures.py angles.
+\subsection{Quality relative to the input angles}\label{sec:results-angles}
+
+Lemma~\ref{lem:upper} bounds the smallest dihedral angle by the smallest angle $\theta$ between two
+surfaces along a curve. We measured how close the meshes come to this bound.
+
+\paragraph{Measurement.}
+A curve edge is a boundary edge whose two boundary faces carry different surfaces. Its input angle $\theta$
+is $180^\circ$ minus the angle between the outward unit normals of the two surfaces, taken at both end
+vertices (the smaller value); the normals are the leaf gradients (exact for distance leaves, central
+differences otherwise), signed to agree with the boundary faces of the mesh, and the edge is re-entrant
+when the dihedral angles of its tetrahedra add up to more than $180^\circ$. At a corner the angle $\varphi$
+between two curves within a surface is computed from the exact tangents $\mathbf{n}_i\times\mathbf{n}_j$.
+We meshed (i) a controlled family of wedges, a ball of radius $0.9$ cut by two planes through a line
+parallel to the $y$ axis, moved off the lattice, with interior angles $\theta=5^\circ,\dots,150^\circ$ and,
+as the union of two half-spaces, re-entrant angles $210^\circ$, $270^\circ$ and $330^\circ$, at 16 and 32
+divisions; (ii) the 60 distinct domains of the test suite and of the examples of the web application
+(leaves given by formulas; 53 of them have curves); (iii) six domains with curves at $0.5$ to $2$ times
+their usual number of divisions; all in both modes.
+
+\paragraph{Results.}
+Figure~\ref{fig:angles} shows the result. For wedges of $\theta\le20^\circ$ the smallest dihedral angle
+of the mesh is $0.78$--$1.00\,\theta$ (for $\theta=5^\circ$: $4.4^\circ$--$4.8^\circ$; $10^\circ$:
+$8.4^\circ$--$10.0^\circ$; $20^\circ$: $16.6^\circ$--$17.7^\circ$), and it reaches the bound itself at
+$7.5^\circ$ (quality mode) and $10^\circ$ (fast mode) at 32 divisions. From $\theta\approx25^\circ$ on it
+no longer follows $\theta$ and stays between $19.5^\circ$ and $29.4^\circ$---the same band as for domains
+without any curve (sphere, torus, ellipsoid, thin shell, two tiny balls: $22.3^\circ$--$35.6^\circ$). Re-entrant wedges
+give $21.5^\circ$--$29.4^\circ$, unrestricted, as the lemma says. At the corners where the planes meet the
+sphere, for $\varphi\le20^\circ$ the smallest boundary triangle angle equals $\varphi$ within $0.07^\circ$:
+the bound on triangles is attained. In short, the smallest dihedral angle is about
+$\min(c\,\theta_{\min},D)$ with $c\approx0.8$--$1$ and $D\approx20^\circ$--$25^\circ$, the floor of the
+method itself: below about $20^\circ$ the meshes are within a factor $0.78$ of what any mesh with exact
+curves can reach, and above that the limit is the method, not the input. Sharp curves of $25^\circ$ to
+$150^\circ$ thus cost nothing in quality.
+
+The curves of the examples have angles between $31.9^\circ$ and $343^\circ$, with two exceptions. A screw
+whose blade ends in $7.5^\circ$ wedges reaches $7.1^\circ$ (quality mode) and $7.8^\circ$ (fast mode), at the
+bound. The torus with sixteen grooves, whose ridges between neighbouring grooves have $\theta=20.4^\circ$,
+reaches $18.4^\circ$ and $19.7^\circ$ there, $0.90$--$0.97\,\theta$. All other examples have smallest dihedral angles between $14.4^\circ$ and $43.3^\circ$, and the lowest
+are not caused by small input angles: two bumpy spheres strongly graded by the reveal pass ($14.4^\circ$, away from the
+curves), and a screw on a pipe in quality mode ($17.5^\circ$ at a $68^\circ$ curve; $22.4^\circ$ in fast mode).
+In 43 of the 106 meshes with curves the worst tetrahedron has a vertex on a curve. Under refinement of
+the lattice (Figure~\ref{fig:angles}, right) the smallest dihedral angle stays between $18.7^\circ$ and
+$28.5^\circ$, without a trend in $h$.
+
+These are measurements, not a proof. The wedges have planar faces and straight edges; the curved
+examples reach only $\theta\ge20.4^\circ$ apart from the screw's wedges; and a wedge of small angle is thin far from its edge too (its
+thickness is $0.9\sin\theta$), so part of the loss there comes from thinness rather than from the curve.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/angles.pdf}
+\caption{Left: smallest dihedral angle of the mesh against the smallest interior angle $\theta$ between
+two surfaces of the input, for the wedges at 32 divisions (lines) and the examples (open marks); the
+dashed line is the upper bound of Lemma~\ref{lem:upper}. Right: smallest dihedral angle against the cell
+size for six domains with curves (solid: fast mode, dotted: quality mode).}\label{fig:angles}
+\end{figure}
+
+% ------------------------------------------------------------------------------------------------
 % Code: paper/scripts/Experiments (RefineExperiment, RefineConvergenceExperiment, RevealExperiment,
 %       SdfExperiment, FigureMeshesExperiment, AdaptExperiment) -> data/refine.csv, refineconv.csv, reveal.csv,
 %       sdf.csv, adapt.csv, adaptconv.csv
 
 \subsection{Curvature refinement}\label{sec:results-refine}
 
-Table~\ref{tab:refine} lists ten domains with small or strongly curved features: a plate with a small
-hole, a cube with two crossing holes of different radii, a pipe with a side hole, half of a thin ring,
-a ring cut by a sphere, a sphere with a bore, an ellipsoid with a slanted bore, a cylinder with a wavy
-top ($z<0.3+0.2\sin 4x\cos 4y$), a torus and the gyroid. Each was built and then refined with tolerance
-$\tau=0.02$ and three rounds. As built, the largest relative chord deviation is $0.04$--$0.13$ on surfaces
-and $0.03$--$0.15$ on curves; after refinement it is $0.021$--$0.031$ and $0.017$--$0.035$, and at most
+Table~\ref{tab:refine} lists fifteen domains with small or strongly curved features. Eight have quadric
+leaves: a plate with a small hole, a cube with two crossing holes of different radii, a pipe with a side
+hole, half of a thin ring, a ring cut by a sphere, a sphere with a bore, an ellipsoid with a slanted bore,
+and a cylinder with a wavy top ($z<0.3+0.2\sin 4x\cos 4y$). Five are examples of the web application with
+other leaves: a ball cut by the wavy surface $z=(\cos 5x+\cos 5y)/3$ with a ball on top, the
+Enzensberger star $400(x^2y^2+y^2z^2+x^2z^2)<(1-x^2-y^2-z^2)^3$ drilled by three bores of radius $0.045$
+along the axes (genus 5), a quartic with tetrahedral symmetry and three bores (genus 9), a torus with eight
+rings threaded on it (nine quartic leaves), and a torus with sixteen curved tunnels, each bored by a small
+torus that runs from the centre line of the tube to outside it (17 leaves, genus 17, tunnels 1.3 cells
+wide). The last two are the torus and the gyroid. Each was built and then refined with tolerance
+$\tau=0.02$ and three rounds. As built, the largest relative chord deviation is $0.04$--$0.15$ on surfaces
+and $0.03$--$0.14$ on curves; after refinement it is $0.021$--$0.034$ and $0.018$--$0.037$, and at most
 1.1\,\% of the boundary edges remain above the tolerance (those below the minimum edge length, or whose
 split would invert a tetrahedron). Every vertex still lies on all its surfaces: the largest residual,
-measured as in Section~\ref{sec:results}, is $4\cdot 10^{-14}$. The volume error falls with the
+measured as in Section~\ref{sec:results}, is $2\cdot 10^{-13}$. The volume error falls with the
 deviation where the domain is convex or concave throughout: half the thin ring from $-6.3$\,\% to
 $-0.34$\,\%, the plate with a hole from $0.16$\,\% to $0.01$\,\%, the torus from $-0.96$\,\% to $-0.25$\,\%.
 Where convex and concave parts cancel, it may grow: the sphere with a bore goes from $-0.32$\,\% to
@@ -169,9 +304,23 @@ one that refinement controls.
 
 The cost of refinement is mostly the improvement afterwards, because bisection halves boundary triangles
 into $30^\circ$ triangles and every one of them gets a flip attempt. The worst tetrahedron after
-refinement has a mean ratio of $0.45$--$0.55$ (as built $0.46$--$0.66$), the dihedral angles stay within
-$17^\circ$--$150^\circ$ and the smallest boundary angle within $21^\circ$--$26^\circ$. Refinement takes
-$0.1$--$0.9$\,s on these domains (the gyroid, with 36\,thousand vertices, 5\,s).
+refinement has a mean ratio of $0.41$--$0.57$ (as built $0.46$--$0.66$), the dihedral angles stay within
+$13.6^\circ$--$153.3^\circ$ and the smallest boundary angle within $19^\circ$--$26^\circ$; the lowest values
+belong to the new examples, whose surfaces bend over one or two cells (the tunnels, the bores of the star).
+Refinement takes $0.1$--$0.9$\,s on the eight quadric domains and the torus, $0.7$--$4$\,s on four of the
+new examples (9 to 54 thousand vertices after refinement), 5\,s on the gyroid and 8\,s on the torus with
+sixteen tunnels (79 thousand vertices).
+
+\paragraph{Curves that bend more tightly than a cell.}
+Two further examples show the floor of Section~\ref{sec:refinement} at work, refined with the default
+settings of the web application ($\tau=0.03$, two rounds). Sixteen tori whose rings stand around a circle
+(union, genus 17) meet in curves that turn with a radius of about half a cell at their outermost points;
+there the midpoints of the curve edges project up to $0.35$--$0.40\,L$ off their edges. Without the floor the
+worst tetrahedron fell from $0.52$ / $0.58$ (fast / quality mode) to $0.11$ / $0.20$, with a dihedral angle
+of $1.8^\circ$; with it, it ends at $0.48$ / $0.49$, with dihedral angles of at least $17.9^\circ$, and the
+largest curve deviation $0.28$--$0.33\,L$ stays at those bends, where the approximation is given up. On the
+torus with sixteen grooves the ridges of $20.4^\circ$ limit the quality; refinement ends at $0.40$ / $0.44$
+(without the floor $0.26$ / $0.32$).
 
 \begin{table}[tbp]
 \centering
@@ -202,8 +351,8 @@ lattice ($n=12,\dots,64$) and curvature refinement of one coarse mesh with decre
 ($\tau=0.08,\dots,0.005$). For the same number of vertices, refinement gives a smaller chord deviation
 and a smaller volume error, and its deviation falls faster: halving it needs about four times the
 vertices with refinement (only the boundary is refined, $\delta/L\sim L$ with $L^2$ per boundary vertex),
-but about eight times with a finer lattice ($L^3$ per vertex). On half the thin ring, 9\,566 refined
-vertices reach $\delta/L=0.020$ and a volume error of $0.23$\,\%, while 7\,836 vertices of a lattice
+but about eight times with a finer lattice ($L^3$ per vertex). On half the thin ring, 9\,672 refined
+vertices reach $\delta/L=0.020$ and a volume error of $0.22$\,\%, while 7\,836 vertices of a lattice
 with $n=64$ give $0.037$ and $0.57$\,\%. On the torus, the uniform deviation levels off near $0.02$,
 while refinement continues to $0.006$.
 
@@ -226,11 +375,18 @@ a large one (Figure~\ref{fig:reveal}) disappears without reveal and is meshed wi
 with it. On the half thin ring and the plate with a small hole, nothing is hidden, but the curvature mark
 refines the strongly curved parts before cutting, which reduces the volume error from $6.3$\,\% to
 $0.80$\,\% and from $0.16$\,\% to $0.023$\,\%. On the sphere and the gyroid nothing is marked and the
-meshes are identical to those without reveal; the check costs $10$--$33$\,\% of the build time there.
+meshes are identical to those without reveal; the check takes $16$--$30$\,\% of the build time there.
+The last example has leaves that are not quadrics: two bumpy spheres
+$x^2+y^2+z^2<(\cos 12x+\cos 12y+\cos 12z)/6+0.6$ and the same with sines, joined into one solid with four
+enclosed cavities, meshed from a coarse lattice of 10 cells ($h=0.22$, about one cell per bump). Without
+reveal the volume is $6.3$\,\% too small, because the cut misses the crests of the bumps; reveal alone finds
+a few hidden parts and changes little; the curvature mark refines the bumps before cutting, to $25\,004$
+vertices, and brings the error to $0.14$\,\% (against a mesh of 30 cells with the same refinement), in
+$0.8$\,s.
 
 \begin{table}[tbp]
 \centering
-\caption{Revealing small features (16 cells, smallest edge $h/4$; gyroid 32 cells): vertices, volume
+\caption{Revealing small features (16 cells, smallest edge $h/4$; gyroid 32 cells, two bumpy spheres 10 cells): vertices, volume
 error, worst mean ratio, tetrahedra checked, edges split, evaluations of leaf functions by the reveal
 pass, its time and the total time (fast mode). ``empty'': without reveal no part of the domain was
 found.}\label{tab:reveal}
@@ -293,10 +449,10 @@ tolerance in the table, once with the new boundary vertices projected and once w
 midpoints. In the six rounds, adaptation brings the largest interpolation error from $0.04$--$0.25$ of the
 range of $g$ down to 1.1--2 times the tolerance, with at most 1.4\,\% of the tetrahedra still above it; only
 the sphere with a bore, whose layer is the narrowest, keeps 6\,\% above the tolerance and a largest error of
-$0.038$. It adds 424--2\,426 vertices on surfaces and up to 130 on curves, and they lie on their
-surfaces to $10^{-14}$, as all others. The worst tetrahedron has a mean ratio of $0.47$--$0.53$; only the
+$0.038$. It adds 424--2\,430 vertices on surfaces and up to 129 on curves, and they lie on their
+surfaces to $10^{-14}$, as all others. The worst tetrahedron has a mean ratio of $0.46$--$0.53$; only the
 pipe tee, whose layer follows the saddle-shaped curve where the two cylinders meet, ends at $0.40$, with a
-smallest boundary angle of $11^\circ$. Adaptation takes $0.17$--$1.5$\,s.
+smallest boundary angle of $11^\circ$. Adaptation takes $0.16$--$1.5$\,s.
 
 With the new vertices at the edge midpoints, the indicator reaches the same values with about as many
 vertices, but the boundary does not improve. The new boundary vertices lie up to $1.8\cdot10^{-3}$--$8.1\cdot10^{-3}$
@@ -371,12 +527,12 @@ $L^2$ and $0.96$--$1.01$ in $H^1$, curved P2 elements with order $2.99$--$3.10$ 
 (between the two finest meshes). Straight P2 elements reach only $2.0$--$2.2$ in $L^2$ and $1.5$--$1.7$ in
 $H^1$: the polyhedral boundary limits them, and on the finest meshes curved P2 is 17 to 180 times as accurate
 with the same unknowns and the same matrix pattern. Where the whole boundary carries $u=0$, straight P2 is
-hardly better than P1 (the sphere: $1.5\cdot10^{-3}$ against $2.3\cdot10^{-3}$). On the bored sphere the
+hardly better than P1 (the sphere: $1.5\cdot10^{-3}$ against $2.2\cdot10^{-3}$). On the bored sphere the
 nodes of the rim edges are projected onto the intersection circles, and the rates are those of the smooth
 sphere. Only $26$ edges, all on the coarsest bored sphere ($n=4$: cell size $0.5$ for a ball of radius $0.8$ and a bore of radius $0.2$), had to be
 straightened again. The conjugate gradient iterations about double with each halving of $h$, as the
-condition number $O(h^{-2})$ predicts; the largest systems, $2\cdot10^{5}$ P2 unknowns, take $1.8$--$3.3$\,s
-to assemble and solve, P1 at $n=32$ $0.13$--$0.21$\,s.
+condition number $O(h^{-2})$ predicts; the largest systems, $2\cdot10^{5}$ P2 unknowns, take $1.4$--$3.4$\,s
+to assemble and solve, P1 at $n=32$ $0.10$--$0.17$\,s.
 
 \begin{table}[tbp]
 \centering
@@ -398,16 +554,47 @@ P2 (squares) and curved P2 with the boundary edge nodes projected onto the exact
 \end{figure}
 
 \paragraph{All test domains.}
-On all 25 domains of the test suite (the 17 of Table~\ref{tab:domains} and the eight refinement domains),
-meshed in both modes, $u=e^x\sin y+z^2$ with Dirichlet data on every surface needs 4--26 iterations with P1
-and 12--51 with curved P2 elements, and curved P2 is 28--400 times as accurate as P1 on the same mesh, also on
-the gyroid ($127\,361$ unknowns, $1.7$\,s) and on the meshes whose worst mean ratio is $0.46$. (The domain with
-an undefined region is left out of the comparison: its faces at the undefined region are Neumann boundaries,
-whose condition this $u$ does not satisfy.) Of $241\,000$ curved boundary edges, 209 had to be straightened
-again, all in three domains whose features are only one or two cells wide: the plate with a hole of radius $0.14$ at
-cell size $0.125$ (56 of 114 in fast mode), the cube with two crossing holes (64 of 856) and the slanted bore in
-quality mode (3). There a straight tetrahedron spans a large part of the curved surface, and the curved map of its
-edges would fold it.
+On all 39 domains of the experiments (the 17 of Table~\ref{tab:domains}, the thirteen refinement domains
+besides the torus and the gyroid, and the nine of Table~\ref{tab:gallery}), meshed in both modes,
+$u=e^x\sin y+z^2$ with Dirichlet data on every surface needs 4--26 iterations with P1 and 12--51 with curved
+P2 elements, and curved P2 is 28--400 times as accurate as P1 on the same mesh, also on the gyroid ($127\,361$
+unknowns, $1.7$\,s) and on the meshes whose worst mean ratio is $0.46$. (The domain with an undefined region
+is left out of the comparison: its faces at the undefined region are Neumann boundaries, whose condition this
+$u$ does not satisfy.) Of $457\,000$ curved boundary edges, 1\,026 (0.2\,\%) had to be straightened again, in 12
+of the 39 domains, most of them where a feature is only one or two cells wide: the plate with a hole of radius
+$0.14$ at cell size $0.125$ (56 of 58 in fast mode), the cube with two crossing holes (64 of 792), the bores of
+radius $0.045$ in the Enzensberger star at cell size $0.031$ (144), the tunnels of the torus 1.3 cells wide
+(63--128), the grooves of the other torus (103--121), and the three cylinders cut by the star (107--120). There
+a straight tetrahedron spans a large part of the curved surface, and the curved map of its edges would fold it.
+The narrow feature of the star is not visible in its formula: because $\sqrt{|z|}$ grows infinitely fast at
+$z=0$, the star is a thin fin near each coordinate plane, $|z|<(1.89-\sqrt{|x|}-\sqrt{|y|})^2$, and inside the
+cylinders near the box faces this fin is only $0.07$--$0.12$ thick (cell size $0.125$). Boundary edges there run
+across the fin from one branch of the curve between cylinder and star to the other, and their curved tetrahedra
+fold. At 24 and 32 divisions no edge of this domain is straightened.
+
+\paragraph{A screw on a pipe.}
+Figure~\ref{fig:fem-screw} shows one of the Poisson examples of the web application, a heat problem on a
+domain with non-polynomial leaves: a helical blade between the two helicoids $x\sin 8z-y\cos 8z=0$ and
+$x\sin 8(z+0.2)-y\cos 8(z+0.2)=0$, inside the cylinder $x^2+y^2<0.9$ and trimmed at its ends, joined to a pipe
+$0.05<x^2+y^2<0.1$ (one piece, genus 1; quality mode, $21\times21\times30$ cells; worst mean ratio $0.50$,
+smallest dihedral angle $17.5^\circ$). Hot fluid flows in the bore (Robin, $\alpha=5$, fluid temperature
+$0.2+0.8\,e^{-1.2(z+1.4)}$), the rim of the blade touches a cold casing with a band heater
+($u=0.8\,e^{-40(z-0.5)^2}$), both faces of the blade lose heat (Robin, $\alpha=0.5$), and the ends are
+insulated. The conditions are attached by the text of the leaves, as a user writes them. P1 needs 32 CG
+iterations and curved P2 ($52\,076$ unknowns) 64. The boundary data on the rim are not resolved by the mesh
+as built (interpolation error $0.077$ of their range); adapting to them with tolerance $0.01$ splits only
+along one turn of the rim, at the heater, and adds 387 vertices on surfaces and 22 on the curves where the rim
+meets the blade faces. Every one of them lies on the exact cylinder, or on the exact intersection of cylinder
+and helicoid; the error falls to $0.0099$ with 9\,084 instead of 8\,481 vertices.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fem_screw.pdf}
+\caption{Heat in a screw on a pipe (P1, sixteen levels of $u$): hot fluid in the bore, the rim of the blade at
+a cold casing with a band heater at $z=0.5$. (a) The mesh as built; (b) adapted to the boundary data; (c) the
+rim at the heater in (b): the new vertices lie on the cylinder and on the helical curves where it meets the
+blade faces (bold).}\label{fig:fem-screw}
+\end{figure}
 
 \paragraph{Adaptation with and without projection.}
 Figure~\ref{fig:fem-adapt} adapts coarse meshes ($n=8$) of the three problems with flux conditions to the data,
@@ -421,7 +608,7 @@ are equal. The geometry error of the polyhedron is of order $h^2$, like the $L^2
 enters mainly through the flux through the curved surface.
 
 Second-order elements make the difference decisive. On the projected meshes curved P2 elements gain a factor
-of $8.5$--$13$ from the adaptation ($1.6\cdot10^{-4}$ to $1.6\cdot10^{-5}$ on the cut sphere). A mesh with
+of $8.7$--$13$ from the adaptation ($1.6\cdot10^{-4}$ to $1.6\cdot10^{-5}$ on the cut sphere). A mesh with
 midpoint vertices has no exact geometry left: straight P2 elements on it stay at the error of the coarse
 polyhedron ($1.4\cdot10^{-3}$, $1.0\cdot10^{-3}$, $0.8\cdot10^{-3}$) however much it is refined, 50 to 90 times
 the error with projection, and curved P2 elements on it are even worse---their edge nodes go onto the true

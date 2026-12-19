@@ -209,7 +209,7 @@ public static partial class TetMesher
                     int from = v[EdgeA[e % 6]], to = v[EdgeB[e % 6]];
                     if (e >= 6) (from, to) = (to, from);
                     double g = CollapseGain(from, to);
-                    if (g > bestGain && LinkCondition(from, to) && !_adapting && (_refine is null || CollapseKeepsChords(from, to))) { bestGain = g; bestKind = 4; bestA = from; bestB = to; }
+                    if (g > bestGain && LinkCondition(from, to) && !_adapting && (_refine is null || _q.Items[t] < _rescueBelow || CollapseKeepsChords(from, to))) { bestGain = g; bestKind = 4; bestA = from; bestB = to; }
                 }
 
                 if (bestKind == 1)
@@ -495,8 +495,8 @@ public static partial class TetMesher
                     if (!(worst > 0)) return -1;
                     gain = worst - old;
                 }
-                // during refinement the new boundary edge v0-vk must stay within the tolerance
-                if (_refine is not null && !ChordOk(v0, vk, flags[p] & flags[q] & flags[v0] & flags[vk])) return -1;
+                // during refinement the new boundary edge v0-vk must stay within the tolerance (unless a tetrahedron is very bad)
+                if (_refine is not null && !(old < _rescueBelow) && !ChordOk(v0, vk, flags[p] & flags[q] & flags[v0] & flags[vk])) return -1;
                 if (!apply) return gain;
 
                 var triangles = new List<(int, int, int)>();
