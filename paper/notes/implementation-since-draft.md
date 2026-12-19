@@ -576,3 +576,185 @@ revision: tests, figures and tables from the new examples.
 - **The user's pick (2026-12-18): the half heart is a good candidate** for the paper (figure and test case).
 - Other candidates: the heart, the superballs and the star (non-quadric, non-smooth leaves) for figures and
   for the test set (volume can be measured against a fine reference mesh where there is no closed form).
+
+## Robustness: roots at a vertex up to rounding (2026-12-19)
+
+- Defect: a vertex where leaf j is zero only up to rounding (e.g. g = −5.55e-17 at the triple corner of three equal
+  cylinders x²+y², x²+z², y²+z² < 0.25, which lies on a BCC body diagonal from (0.3, −0.3, 0.3) to (0.4, −0.4, 0.4) at
+  10 divisions) counted as strictly inside or outside. When leaf j was cut, the roots on the edges from that vertex lay
+  about 1e-16 from it; snapping was refused (the vertex already lay on other surfaces: the flag-subset rule), so each such
+  edge got a new vertex at the same point: 6 vertices at one point, 24 zero-volume tetrahedra right after the cut
+  (before placement, smoothing or flips), 9 inverted at the end. Other cases: a grid corner on two cylinders
+  ((0.4, −0.4, 0.3): 0.16 + 0.09 = 0.25), a helicoid that is a grid plane.
+- Rule: a root within `RootTouchFraction` = 1e-8 × h (h = smallest cell side) of an end vertex marks that vertex as
+  lying on the surface (flag set, g = 0, no move), before snapping. Afterwards the vertex never starts a cut of that
+  leaf, exactly as for a vertex where g is exactly 0. This makes the cut points strictly interior to their edges
+  (at least 1e-8 h from both ends), so every sub-tetrahedron of the templates has a volume far above rounding.
+- Measured (native, divisions 6..32, fast and quality mode, 162 meshes of the star, the half pipe cross and the screw):
+  before 21 meshes with a tetrahedron of mean ratio 0 or inverted, after none; worst mean ratio after: star 0.29,
+  half pipe cross 0.10 (6 divisions, cell 0.33 against bore radius 0.22), screw 0.17 (7.5° wedges of the geometry).
+  Touched vertices are common (sphere cut by two planes at 20 divisions: 415, because 0.3 is no grid value in floating
+  point) but snapping used to handle them when the vertex had no other surface; the 25 test domains pass unchanged
+  floors. Statistic `MeshStatistics.Touched`.
+- For the paper: the validity argument of the cut (sub-tetrahedra of a positively oriented tetrahedron cut at interior
+  edge points are positively oriented) needs the cut points to be bounded away from the vertices; this rule gives it.
+
+## Labels, exact placement and missed corners (2026-12-19)
+
+Found in sweeps of divisions 6..32 (star, half pipe cross, cube with three bores, screw; fast and quality mode),
+checking face labels (`FacesWithWrongSurface`), faces without a surface and the distance of boundary vertices from
+their surfaces (`MaxSurfaceDistance`):
+- Relabelling after flips: faces replaced by boundary flips and collapses are labelled from the final vertex flags
+  (those placement uses), no longer from the cut-stage flags. Before: star at 31 divisions, 12 faces labelled z = −1
+  with a vertex not on it (a corner of cylinder, star surface and box face whose first faces did not include the box;
+  placement moved it 5e-6 off the box).
+- Placement retries: placement used to run once, before smoothing; a move leaving a neighbour below mean ratio 0.05
+  (and below half its quality) or inverting it was refused, and the vertex stayed off its surface (half pipe cross at
+  13 and 21 divisions: 8e-3 and 3e-3; three bores at 10: 1.6e-2). Now refused vertices are retried after smoothing with
+  the same test, then accepted at any valid position (no tetrahedron inverts) before the flips, and retried after each
+  flip round; the flips repair the tetrahedra around them. Worst mean ratio of all examples unchanged.
+- Missed corners: when the cut makes no vertex at a point where 3 surfaces meet, three vertices on the three curves
+  around it can form a boundary face with no common surface (star at 26 divisions). If the vertex flags of such a face
+  name exactly 3 surfaces that meet (Newton from the centroid) within its longest edge, and placement can reach that
+  point from the nearest vertex (Newton, move at most h/2), that vertex gets all 3 surfaces. 1 corner in the sweep.
+- After: every sweep mesh exact on its surfaces (< 1e-9) and correctly labelled, except two under-resolved meshes at
+  6 divisions (cell 0.33): the half pipe cross (bores of radius 0.22) and the screw (blade 0.2 thick).
+
+## Orientation of the cut pieces and the stage check (2026-12-19)
+
+- Every stage that changes the mesh now refuses invalid operations itself (snapping: volume ratio > 0.1; placement,
+  smoothing: nothing inverts; flips, edge removal, collapses: new tetrahedra positive; reveal, refinement and flat
+  repair: bisection with a vertex replaced in place). The cut was the exception: its pieces took their orientation
+  from the sign of their computed volume, which hides a fold when that volume is rounding noise.
+- Now each piece's orientation comes from the pattern: its vertices are parent vertices or cut points on parent edges,
+  so it has barycentric coordinates in the parent; the determinant of these with every cut parameter set to ½ (exact
+  in floating point) gives the sign. Justification: for 0 < τ < 1 no piece of the templates degenerates (a simulation
+  of 50 000 random two-and-two cuts, the case with a non-planar quadrilateral, with τ from 1e-8 to 1 − 1e-8 and random
+  vertex ids: the pieces always fill the parent exactly, smallest share 1e-24), so the sign of each piece is the same
+  for all τ. With the touch rule (cut points at least 1e-8 h from the ends) the computed volumes are positive as well;
+  counted in `MeshStatistics.CutNonPositive` (0 in all tests).
+- `MeshSettings.CheckEachStage` (debugging, tests): all volumes positive after every stage, else an exception naming
+  the stage. Cost: 0.5 ms per pass for 121k tetrahedra against a 650 ms build (native); no measurable difference.
+
+## Quality theory for several leaves: what can be claimed (2026-12-19, for the paper)
+
+Discussion with the user, 2026-12-19. **Scope (the user's decision): a single-leaf variant that would reproduce
+isosurface stuffing and inherit its bound is not interesting for the paper. The paper treats several leaves under
+additional assumptions.** Summary: validity is a theorem; quality has a proven *upper* bound set by the input geometry,
+no proven lower bound, and is evaluated relative to the input geometry.
+
+### 1. Validity: a theorem (no assumptions on the input)
+
+Every stage keeps all tetrahedra positively oriented (computed volume > 0):
+- BCC background: positive by construction (volumes of order h³).
+- Cut: (a) touch rule: a root within 1e-8 h of an end vertex marks that vertex as on the surface (no new vertex), applied
+  to all roots including those found after snapping, so every cut point has τ in [δ, 1 − δ], δ about 1e-8;
+  (b) **the cut patterns are valid for all τ in (0, 1): exact computer-assisted proof**, `scripts/cut_validity_check.py`
+  (multilinear argument: a piece's volume share is a multilinear polynomial in the τ's, positive on the open cube iff
+  ≥ 0 at all corners of {0,1}ⁿ and > 0 at one; checked in rational arithmetic for all 50 sign patterns, all orders of
+  parent ids and cut point ids, 6 048 configurations, 29 376 pieces; the oriented shares add up to 1 identically, so the
+  pieces fill the parent exactly). This covers the two-and-two case with its non-planar quadrilateral and the
+  smallest-id diagonal rule; (c) orientation of each piece from the pattern (sign at τ = ½, exact), not from the
+  computed volume (`AddPiece`); the computed volume is only checked (`CutNonPositive`, 0 in all tests).
+- Passive bisection, reveal, curvature refinement, adaptation, flat repair: a vertex replaced in place (orientation kept;
+  a midpoint split of a positive tetrahedron is positive).
+- Snapping: refused if a tetrahedron around the vertex shrinks below 0.1 of its volume.
+- Placement, smoothing: a move is refused if any tetrahedron around the vertex would not stay positive.
+- Flips, edge removal, collapses: done only if all new tetrahedra are positive (and better).
+- Floating point: the guarantee is with respect to computed volumes (no exact predicates). `MeshSettings.CheckEachStage`
+  checks all volumes after every stage in the tests (0.5 ms per pass for 121k tetrahedra).
+History for the text: before 2026-12-19, rounding (a leaf value 5.55e-17 instead of 0 at a vertex) created coincident
+vertices and inverted tetrahedra (star at 10 divisions: 9 inverted; 21 of 162 meshes in a sweep); see the sections above.
+
+### 2. Upper bound set by the input: no mesh can do better (lemma, any conforming mesh)
+
+- **Sharp edges.** Let two surfaces meet along a curve C of the boundary with interior dihedral angle θ(p) at p in C.
+  In any tetrahedral mesh whose boundary contains a polyline of C, the tetrahedra around a boundary edge e of that
+  polyline fill the wedge, so their dihedral angles at e add up to the discrete boundary angle θ_h(e), and at least one
+  is ≤ θ_h(e). With vertices exactly on the surfaces and curves, θ_h(e) → θ(p) as h → 0. Hence
+  **min dihedral angle ≤ min over C of θ + O(h)**. Small θ is the only restriction (for θ > π, re-entrant, several
+  tetrahedra share the angle without limit).
+- **Corners.** The same for solid angles: the tetrahedra at a corner vertex fill its solid angle, so the smallest solid
+  angle of a tetrahedron is at most the corner's.
+- **Boundary triangles.** At a corner, two curves on one surface meet at an angle φ in that surface; the boundary
+  triangles at the corner vertex fill the sector, so **min boundary triangle angle ≤ φ**.
+- **Tangency** (θ → 0: surfaces touching; two cylinders of equal radius crossing, whose intersection is a degenerate
+  curve with 4 singular points) and **features thinner than a cell** make every bound vanish.
+- Consequence: no absolute quality bound exists for arbitrary inequalities; a guarantee can only be relative to θ, φ and
+  the resolution. Measured examples: the screw's 7.5° wedges (worst mean ratio 0.17–0.27), the cylinders of equal radius
+  (5° triangles after refinement, `MeshTests` comment), the 10° test floor met because the test domains have no smaller
+  angles.
+- **Trade-off to state in the paper.** Stuffing reaches an unconditional bound because it does not conform to sharp
+  edges (an edge inside one function is rounded). Metaxa keeps curves between leaves exact (and splits min/max/abs
+  forming a whole side into leaves for that reason), and by the lemma must then pay with quality bounded by the input
+  angles. Example: `max(abs(x), abs(y), abs(z)) < 0.55` as one stuffed function: guaranteed angles, rounded edges; as
+  three leaves: exact edges, 90° wedges, measured quality.
+
+### 3. Assumptions for statements about several leaves
+
+- (A1) Regular surfaces: each leaf is C² near its zero set in the box, with ∇g ≠ 0 there. Box faces count as plane leaves.
+- (A2) Transversality: along every boundary curve the two surfaces meet at an interior angle θ ≥ θ₀ > 0; at most three
+  surfaces through a point, with linearly independent normals at corners; curves meet at corners at angles φ ≥ φ₀ > 0
+  in each surface.
+- (A3) Resolution: h small relative to curvature radii and to the distances between non-adjacent features (each lattice
+  edge crosses each leaf at most once; no feature inside a cell; the conclusion already lists these failure modes).
+- (A4) No undefined (NaN) region touching the boundary.
+
+### 4. What holds under (A1)–(A4)
+
+- **Proven:** validity (section 1); the upper bound min dihedral ≤ θ₀ + O(h), min boundary angle ≤ φ₀ (section 2).
+- **Proven, monotonicity of the improvement stage** (from the acceptance rules in the code): every smoothing move, flip,
+  edge removal and collapse is accepted only if the worst mean ratio of the tetrahedra it replaces rises, so in fast mode
+  the global minimum mean ratio does not decrease *after the last placement*. Caveats: (i) the measure is the mean ratio,
+  not the dihedral angle (a move raising the worst mean ratio can lower some dihedral angle elsewhere); (ii) quality mode
+  also counts boundary triangles: a tetrahedron may drop (say 0.9 → 0.55) to lift a triangle at 0.5, and smoothing for
+  the triangles' mean keeps tetrahedra only above `ImproveBelow` (0.6); so there the minimum is kept only down to
+  min(start minimum over tetrahedra and triangles, 0.6); (iii) placement lowers quality on purpose (exactness first),
+  including the fallback that places refused vertices at any valid position before the flips and after each flip round
+  (2026-12-19; rare).
+- **Not proven: a lower bound for Metaxa, even under (A1)–(A4).** The obstructions are algorithmic, not geometric:
+  1. Conditional snapping: a vertex on surface A may not snap along an edge leaving A (and snaps that shrink a
+     tetrahedron below 0.1 are refused), so a cut point can stay arbitrarily close to it (τ down to the 1e-8 touch
+     limit): the cut alone has no positive lower bound on quality even for planes. Bagley2016 has the same rule ("The
+     warping operation is forbidden for a vertex on an existing surface", pp. 166–167) and reports minimum triangle
+     angles 0.13°–18.64° after smoothing (their Table 1, surface meshes); our improvement stage is what lifts this in
+     practice.
+  2. Sequential cutting: from the second leaf on, the cut works on pieces of earlier cuts, not on lattice
+     tetrahedra; the stuffing case analysis covers lattice tetrahedra only.
+  3. Diagonals by smallest vertex id (stuffing's proof is for its own stencils).
+  4. Exact placement on curves and corners after the cut moves vertices by up to h/2.
+  Even as h → 0 (locally planar configurations, a compact family under (A2)), a compactness argument fails because
+  the algorithm is discontinuous (snap thresholds, refusals).
+- **What a proof would need:** a cleaving-style cut: all leaves treated at once per lattice tetrahedron (cut points on
+  edges, two-surface points on faces, three-surface points inside), generalised warping of lattice vertices onto
+  those points, and stencils for one, two and three surfaces with a case analysis. Lattice cleaving (Bronson2012,
+  Bronson2014) does this for multi-material domains with proven bounds; **its exact assumptions and numbers are still
+  to be verified (related-work.md, open item 7) before the paper quotes them.** For the paper: future work.
+- For reference only (not pursued, the user's decision): with one leaf and a domain inside the box, Metaxa would
+  reproduce stuffing (10.7°–164.8°, Labelle2007PhD) only with stuffing's α_long = 0.24999 and α_short = 0.41189
+  instead of SnapFraction 0.35, unconditional snapping (no 0.1 volume test), stuffing's stencils and diagonals,
+  stuffing's treatment of tetrahedra with all vertices on the surface instead of the flat repair, no reveal, and an
+  improvement stage that never lowers the minimum dihedral angle.
+
+### 5. Results to show: quality relative to the input geometry (experiment, not run yet)
+
+Proposed for the results section, so that "measured" becomes "follows the geometry":
+- For each example satisfying (A1)–(A4) (candidates: star, three bores, half pipe cross at ≥ 7 divisions, pipe tee,
+  bracket, ellipsoid with a slanted bore, sphere cut by a curved surface, half heart on three legs, screw on a pipe,
+  torus with eight rings), compute from the final mesh:
+  - θ_min: smallest interior dihedral angle between the two surfaces at curve vertices, θ = π − ∠(n₁, n₂) with the
+    outward normals of the domain (n = ∇g for a `<` leaf, −∇g for a `>` leaf, negated by `not` accordingly);
+  - φ_min: smallest angle between two curves at a corner, measured in each surface;
+  - the mesh's min dihedral angle and min boundary triangle angle (`MeshStatistics.MinDihedralDegrees`,
+    `MinBoundaryAngleDegrees`).
+  Plot mesh angle against input angle (with the line y = x as the bound of section 2).
+- Resolution sweep under (A2)–(A3): worst quality over divisions 6..32 stays bounded away from 0. Evidence already
+  measured (2026-12-19, both modes, mean ratio): star ≥ 0.34 (fast) / 0.40 (quality), three bores ≥ 0.46 / 0.49, screw
+  ≥ 0.17 (its 7.5° wedges, consistent with section 2); the half pipe cross at 6 divisions (0.10) violates (A3) (bores of
+  radius 0.22, cell 0.33). Dihedral angles to be added.
+- Wording for the Limitations paragraph (draft, to adapt in a paper session): "Validity is guaranteed: every stage keeps
+  all tetrahedra positively oriented, and the cut patterns are valid for every position of the cut points (an exact
+  check of all cases). Quality is not: where two surfaces meet at an angle θ, no mesh that keeps the edge can have
+  all its dihedral angles above θ, so a bound can only be relative to the input. Under transversality and resolution
+  assumptions we measure quality that follows the input angles, but we prove no lower bound; lattice cleaving shows how
+  one could be obtained, at the price of treating all surfaces at once."

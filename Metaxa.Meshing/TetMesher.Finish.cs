@@ -77,10 +77,13 @@ public static partial class TetMesher
                 x[m] = _x[v]; y[m] = _y[v]; z[m] = _z[v]; oldFlags[m] = _flags[v];
             }
             var finalTets = kept.ToArray();
+            CheckVolumes("inside / outside", _s, x, y, z, finalTets);
 
             // 4) boundary faces and their surfaces; vertex flags from them
             await ReportAsync("Boundary", 0);
             var (faces, faceSurface) = BoundaryFaces(x, y, z, oldFlags, finalTets);
+            if (RestoreMissedCorners(x, y, z, oldFlags, faces, faceSurface) > 0)
+                (faces, faceSurface) = BoundaryFaces(x, y, z, oldFlags, finalTets);
 
             var flags = new ulong[nv];
             var fixedVertex = new bool[nv];
@@ -100,7 +103,11 @@ public static partial class TetMesher
             await quality.RunAsync();
             finalTets = quality.Tets;
             if (quality.BoundaryChanged)
-                (faces, faceSurface) = BoundaryFaces(x, y, z, oldFlags, finalTets);   // boundary flips replaced faces
+                // boundary flips and collapses replaced faces: their surface comes from the final vertex flags, which the
+                // vertices were placed by (every flip and collapse keeps a common one). The cut-stage flags may name a surface
+                // a vertex lost when the flags were rebuilt (a corner whose first faces did not include it), and the face
+                // would then carry a surface its vertex is not on.
+                (faces, faceSurface) = BoundaryFaces(x, y, z, flags, finalTets);
             if (quality.VerticesRemoved)
             {
                 // collapses left unused vertices: renumber the used ones
@@ -136,6 +143,58 @@ public static partial class TetMesher
                 Statistics = stats,
                 Settings = _s,
             };
+        }
+
+        /// <summary>
+        /// A boundary face without a common surface whose vertices together lie on exactly 3 surfaces, which meet at a point
+        /// near the face: the cut made no vertex at that corner (each vertex lies on a different curve around it, found at the
+        /// triple corner of three cylinders), and the face cuts the corner off. Its vertices would be kept fixed, off their
+        /// curves. The vertex nearest the corner gets all 3 surfaces, so placement moves it onto the corner and the face
+        /// gets the surface the other two share. Returns the number of corners restored.
+        /// </summary>
+        private int RestoreMissedCorners(double[] x, double[] y, double[] z, ulong[] flags, int[] faces, int[] faceSurface)
+        {
+            int restored = 0;
+            Span<int> surfaces = stackalloc int[3];
+            for (int f = 0; f < faceSurface.Length; f++)
+            {
+                if (faceSurface[f] != TetMesh.NoSurface) continue;
+                int a = faces[f * 3], b = faces[f * 3 + 1], c = faces[f * 3 + 2];
+                ulong union = flags[a] | flags[b] | flags[c];
+                if ((flags[a] & flags[b] & flags[c]) != 0 || BitOperations.PopCount(union) != 3) continue;
+                if (flags[a] == 0 || flags[b] == 0 || flags[c] == 0) continue;
+                SurfacesOf(union, surfaces);
+
+                double cx = (x[a] + x[b] + x[c]) / 3, cy = (y[a] + y[b] + y[c]) / 3, cz = (z[a] + z[b] + z[c]) / 3;
+                double longest = Math.Sqrt(Math.Max(Sq(x, y, z, a, b), Math.Max(Sq(x, y, z, b, c), Sq(x, y, z, c, a))));
+                double px = cx, py = cy, pz = cz;
+                if (!Project(surfaces, ref px, ref py, ref pz)) continue;
+                double dx = px - cx, dy = py - cy, dz = pz - cz;
+                if (Math.Sqrt(dx * dx + dy * dy + dz * dz) > longest) continue;      // no corner near this face
+
+                int nearest = a;
+                double best = double.PositiveInfinity;
+                foreach (int v in (ReadOnlySpan<int>)[a, b, c])
+                {
+                    double ex = x[v] - px, ey = y[v] - py, ez = z[v] - pz, d = ex * ex + ey * ey + ez * ez;
+                    if (d < best) { best = d; nearest = v; }
+                }
+                if ((flags[nearest] & union) == union) continue;
+                // placement must reach the corner from the vertex itself (same Newton, same move limit)
+                double qx = x[nearest], qy = y[nearest], qz = z[nearest];
+                if (!Project(surfaces, ref qx, ref qy, ref qz)) continue;
+                if (Math.Abs(qx - x[nearest]) + Math.Abs(qy - y[nearest]) + Math.Abs(qz - z[nearest]) > 0.5 * _h) continue;
+                flags[nearest] |= union;
+                restored++;
+            }
+            _cornersRestored += restored;
+            return restored;
+        }
+
+        private static double Sq(double[] x, double[] y, double[] z, int a, int b)
+        {
+            double dx = x[a] - x[b], dy = y[a] - y[b], dz = z[a] - z[b];
+            return dx * dx + dy * dy + dz * dz;
         }
 
         private string SurfaceLabel(int s) => s switch
@@ -278,6 +337,9 @@ public static partial class TetMesher
                 MinBoundaryAngleDegrees = nf > 0 ? minAngle : 0,
                 BoundaryAngleBelow20 = angleBelow20,
                 BoundaryAngleBelow30 = angleBelow30,
+                Touched = _touched,
+                CornersRestored = _cornersRestored,
+                CutNonPositive = _cutNonPositive,
                 Snapped = _snapped,
                 CutPoints = _cutPoints,
                 RepairSplits = _repairSplits,

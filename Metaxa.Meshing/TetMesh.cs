@@ -78,6 +78,12 @@ public sealed record MeshStatistics
     public int BoundaryAngleBelow20 { get; init; }
     public int BoundaryAngleBelow30 { get; init; }
 
+    /// <summary>Vertices found on a surface because a root lay on them up to rounding (no move, no new vertex).</summary>
+    public int Touched { get; init; }
+    /// <summary>Corners the cut missed (a boundary face cutting them off), restored on the vertex nearest to them.</summary>
+    public int CornersRestored { get; init; }
+    /// <summary>Pieces of a cut whose computed volume was not positive (should be 0: the cut points stay strictly inside their edges).</summary>
+    public int CutNonPositive { get; init; }
     public int Snapped { get; init; }
     public int CutPoints { get; init; }
     public int RepairSplits { get; init; }

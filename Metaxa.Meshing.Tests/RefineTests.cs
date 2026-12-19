@@ -10,6 +10,7 @@ public class RefineTests
 
     private static MeshSettings Settings(MeshTests.Case c, bool quality) => new()
     {
+        CheckEachStage = true,
         XMin = c.XMin, XMax = c.XMax,
         DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
         Constraints = c.Constraints,

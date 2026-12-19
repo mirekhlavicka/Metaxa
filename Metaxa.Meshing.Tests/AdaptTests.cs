@@ -18,6 +18,7 @@ public class AdaptTests(ITestOutputHelper output)
         var c = MeshTests.Cases.Single(k => k.Name == name);
         return TetMesher.BuildAsync(new MeshSettings
         {
+            CheckEachStage = true,
             XMin = c.XMin, XMax = c.XMax,
             DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
             Constraints = c.Constraints,

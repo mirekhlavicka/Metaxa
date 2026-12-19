@@ -60,6 +60,11 @@ public static partial class TetMesher
             }
             if (roots.Count == 0) return;
 
+            // A root at an end vertex up to rounding (g there is noise such as 5e-17 instead of 0): that vertex lies on
+            // the surface. Cutting would put a second vertex at the same point (zero-volume tetrahedra, later inverted),
+            // and snapping may be refused by the vertex's other surfaces, although it would not move at all.
+            TouchRoots(roots, k);
+
             // Snapping: a root near an end vertex moves the vertex onto the surface (nearest roots first)
             var around = Adjacency.VertexTets(_tets.AsSpan(), _nv);
             var candidates = new List<(double Frac, int V, int W, double Px, double Py, double Pz)>();
@@ -93,9 +98,11 @@ public static partial class TetMesher
                         roots[key] = EdgeRoot(k, Math.Min(a, b), Math.Max(a, b));
                 }
             }
+            TouchRoots(roots, k);      // the new roots too: every cut point stays strictly inside its edge
 
             // New vertices on the edges that are still cut
             var mids = new Dictionary<long, int>(PairKey.Comparer);
+            _cutPointEdge.Clear();
             foreach (var (key, tau) in roots)
             {
                 int lo = (int)(key >> 32), hi = (int)(key & 0xFFFFFFFF);
@@ -107,6 +114,7 @@ public static partial class TetMesher
                 int m = AddVertex(px, py, pz, (_flags[lo] & _flags[hi]) | Bit(k));
                 EvaluateNewVertex(m, k - 1);
                 mids[key] = m;
+                _cutPointEdge[m] = key;
             }
             _cutPoints += mids.Count;
             if (mids.Count == 0) return;
@@ -211,8 +219,89 @@ public static partial class TetMesher
             return true;
         }
 
+        /// <summary>Roots at an end vertex up to rounding (within <see cref="RootTouchFraction"/> × h): that vertex lies on the surface.</summary>
+        private void TouchRoots(Dictionary<long, double> roots, int k)
+        {
+            double touch = RootTouchFraction * _h;
+            foreach (var (key, tau) in roots)
+            {
+                int lo = (int)(key >> 32), hi = (int)(key & 0xFFFFFFFF);
+                double length = Math.Sqrt(Dist2(lo, hi));
+                if (tau * length <= touch) TouchSurface(lo, k);
+                else if ((1 - tau) * length <= touch) TouchSurface(hi, k);
+            }
+        }
+
+        /// <summary>A root closer than this × the smallest cell to an end vertex means the vertex lies on the surface.</summary>
+        private const double RootTouchFraction = 1e-8;
+
+        /// <summary>Vertex v lies on surface k (it is not moved: the distance is rounding noise).</summary>
+        private void TouchSurface(int v, int k)
+        {
+            if (OnSurface(v, k)) return;
+            _flags[v] |= Bit(k);
+            _g[k][v] = 0;
+            _touched++;
+        }
+
         /// <summary>A snap may shrink a tetrahedron around the moved vertex to this fraction of its volume, not more.</summary>
         private const double SnapMinVolumeRatio = 0.1;
+
+        // ------------------------------------------------------------------ orientation of the pieces
+
+        /// <summary>The edge (as a pair key) each cut point of the current cut lies on.</summary>
+        private readonly Dictionary<int, long> _cutPointEdge = [];
+
+        /// <summary>The tetrahedron being split (positively oriented); its pieces are oriented from it.</summary>
+        private int _p0, _p1, _p2, _p3;
+
+        /// <summary>
+        /// Adds a piece of the tetrahedron being split (<see cref="_p0"/>..), positively oriented. The orientation comes
+        /// from the pattern, not from the computed volume: every vertex of a piece is a vertex of the parent or a cut point
+        /// on one of its edges, so the piece has barycentric coordinates in the parent, and their determinant is its signed
+        /// share of the parent's volume. No piece degenerates while the cut points are strictly inside their edges (the
+        /// templates always fill the parent exactly), so the sign is the same for every cut parameter: it is taken with
+        /// all parameters ½, where the determinant is exact (entries 0, ½, 1). Near-zero volumes from cut points close to
+        /// a vertex could otherwise get a sign from rounding and fold the mesh unseen. The real volume is then only
+        /// checked (<see cref="MeshStatistics.CutNonPositive"/>).
+        /// </summary>
+        private void AddPiece(GrowList<int> output, int a, int b, int c, int d)
+        {
+            Span<double> m = stackalloc double[16];
+            m.Clear();
+            Barycentric(a, m[..4]);
+            Barycentric(b, m.Slice(4, 4));
+            Barycentric(c, m.Slice(8, 4));
+            Barycentric(d, m.Slice(12, 4));
+            double share = Det4(m);
+            if (share == 0) throw new InvalidOperationException("Internal error: a degenerate piece in a cut pattern.");
+            if (share < 0) (a, b) = (b, a);
+            if (!(Volume6(a, b, c, d) > 0)) _cutNonPositive++;
+            output.Add(a); output.Add(b); output.Add(c); output.Add(d);
+        }
+
+        /// <summary>Barycentric coordinates of v in the parent, with every cut point taken at the middle of its edge.</summary>
+        private void Barycentric(int v, Span<double> row)
+        {
+            int i = ParentIndex(v);
+            if (i >= 0) { row[i] = 1; return; }
+            if (!_cutPointEdge.TryGetValue(v, out long key))
+                throw new InvalidOperationException("Internal error: a piece vertex is neither a parent vertex nor a cut point.");
+            int lo = ParentIndex((int)(key >> 32)), hi = ParentIndex((int)(key & 0xFFFFFFFF));
+            if (lo < 0 || hi < 0) throw new InvalidOperationException("Internal error: a cut point not on an edge of the parent.");
+            row[lo] = 0.5; row[hi] = 0.5;
+        }
+
+        private int ParentIndex(int v) => v == _p0 ? 0 : v == _p1 ? 1 : v == _p2 ? 2 : v == _p3 ? 3 : -1;
+
+        private static double Det4(ReadOnlySpan<double> m)
+        {
+            double s0 = m[0] * m[5] - m[1] * m[4], s1 = m[0] * m[6] - m[2] * m[4], s2 = m[0] * m[7] - m[3] * m[4];
+            double s3 = m[1] * m[6] - m[2] * m[5], s4 = m[1] * m[7] - m[3] * m[5], s5 = m[2] * m[7] - m[3] * m[6];
+            double c5 = m[10] * m[15] - m[11] * m[14], c4 = m[9] * m[15] - m[11] * m[13], c3 = m[9] * m[14] - m[10] * m[13];
+            double c2 = m[8] * m[15] - m[11] * m[12], c1 = m[8] * m[14] - m[10] * m[12], c0 = m[8] * m[13] - m[9] * m[12];
+            return s0 * c5 - s1 * c4 + s2 * c3 + s3 * c2 - s4 * c1 + s5 * c0;
+        }
 
         private int Mid(Dictionary<long, int> mids, int a, int b)
             => mids.TryGetValue(PairKey.Edge(a, b), out int m)
@@ -230,6 +319,7 @@ public static partial class TetMesher
         private void SplitTet(GrowList<int> output, int k, int v0, int v1, int v2, int v3, Dictionary<long, int> mids)
         {
             Span<int> v = [v0, v1, v2, v3];
+            (_p0, _p1, _p2, _p3) = (v0, v1, v2, v3);
             Span<int> plus = stackalloc int[4], minus = stackalloc int[4], zero = stackalloc int[4];
             int np = 0, nm = 0, nz = 0;
             foreach (int u in v)
@@ -249,8 +339,8 @@ public static partial class TetMesher
             if (np == 1 && nm == 1)
             {
                 int a = plus[0], b = minus[0], m = Mid(mids, a, b);
-                AddTet(output, a, m, zero[0], zero[1], this);
-                AddTet(output, m, b, zero[0], zero[1], this);
+                AddPiece(output, a, m, zero[0], zero[1]);
+                AddPiece(output, m, b, zero[0], zero[1]);
                 return;
             }
 
@@ -273,14 +363,14 @@ public static partial class TetMesher
                 // one vertex z on the surface: tetrahedron (r, m1, m2, z) + pyramid with apex z over (m1, p, q, m2)
                 int p = others[0], q = others[1], z = zero[0];
                 int m1 = Mid(mids, r, p), m2 = Mid(mids, r, q);
-                AddTet(output, r, m1, m2, z, this);
+                AddPiece(output, r, m1, m2, z);
                 PyramidSplit(output, z, m1, p, q, m2);
             }
             else
             {
                 int p1 = others[0], p2 = others[1], p3 = others[2];
                 int m1 = Mid(mids, r, p1), m2 = Mid(mids, r, p2), m3 = Mid(mids, r, p3);
-                AddTet(output, r, m1, m2, m3, this);
+                AddPiece(output, r, m1, m2, m3);
                 Prism(output, p1, p2, p3, m1, m2, m3);
             }
         }
@@ -290,13 +380,13 @@ public static partial class TetMesher
         {
             if (Math.Min(q0, q2) < Math.Min(q1, q3))
             {
-                AddTet(output, apex, q0, q1, q2, this);
-                AddTet(output, apex, q0, q2, q3, this);
+                AddPiece(output, apex, q0, q1, q2);
+                AddPiece(output, apex, q0, q2, q3);
             }
             else
             {
-                AddTet(output, apex, q1, q2, q3, this);
-                AddTet(output, apex, q1, q3, q0, this);
+                AddPiece(output, apex, q1, q2, q3);
+                AddPiece(output, apex, q1, q3, q0);
             }
         }
 
@@ -325,17 +415,17 @@ public static partial class TetMesher
             int s0 = a[best], s1 = a[(best + 1) % 3], s2 = a[(best + 2) % 3];
             int t0 = b[best], t1 = b[(best + 1) % 3], t2 = b[(best + 2) % 3];
 
-            AddTet(output, s0, t0, t1, t2, this);
+            AddPiece(output, s0, t0, t1, t2);
             // pyramid with apex s0 over the quadrilateral (s1, s2, t2, t1)
             if (Math.Min(s1, t2) < Math.Min(s2, t1))
             {
-                AddTet(output, s0, s1, s2, t2, this);
-                AddTet(output, s0, s1, t2, t1, this);
+                AddPiece(output, s0, s1, s2, t2);
+                AddPiece(output, s0, s1, t2, t1);
             }
             else
             {
-                AddTet(output, s0, s1, s2, t1, this);
-                AddTet(output, s0, s2, t2, t1, this);
+                AddPiece(output, s0, s1, s2, t1);
+                AddPiece(output, s0, s2, t2, t1);
             }
         }
 
@@ -415,17 +505,10 @@ public static partial class TetMesher
                     continue;
                 }
 
-                int a = tets[t * 4 + EdgeA[split]], b = tets[t * 4 + EdgeB[split]];
-                int m = splits[PairKey.Edge(a, b)];
-                int o1 = -1, o2 = -1;
-                for (int c = 0; c < 4; c++)
-                {
-                    int u = tets[t * 4 + c];
-                    if (u == a || u == b) continue;
-                    if (o1 < 0) o1 = u; else o2 = u;
-                }
-                AddTet(newTets, a, m, o1, o2, this);
-                AddTet(newTets, m, b, o1, o2, this);
+                // the two halves keep the parent's vertex order (one vertex replaced by the midpoint): same orientation
+                int m = splits[PairKey.Edge(tets[t * 4 + EdgeA[split]], tets[t * 4 + EdgeB[split]])];
+                for (int c = 0; c < 4; c++) newTets.Add(c == EdgeB[split] ? m : tets[t * 4 + c]);
+                for (int c = 0; c < 4; c++) newTets.Add(c == EdgeA[split] ? m : tets[t * 4 + c]);
             }
             _tets = newTets;
             return true;

@@ -65,7 +65,7 @@ public static partial class TetMesher
         // Tetrahedra: 4 vertex ids each, positively oriented
         private GrowList<int> _tets = new();
 
-        private int _snapped, _cutPoints, _repairSplits, _flips23, _flips32, _edgeRemovals, _boundaryFlips, _collapses, _pruned;
+        private int _touched, _cornersRestored, _cutNonPositive, _snapped, _cutPoints, _repairSplits, _flips23, _flips32, _edgeRemovals, _boundaryFlips, _collapses, _pruned;
 
         public Builder(DomainExpression? domain, MeshSettings s, MeshProgress? progress, CancellationToken ct)
         {
@@ -91,11 +91,17 @@ public static partial class TetMesher
         {
             await ReportAsync("Background mesh", 0);
             CreateBackgroundMesh();
+            CheckStage("background mesh");
             if (_leafCount > 0)
             {
                 await EvaluateAllAsync();
-                if (_s.RevealSmallFeatures) await RevealAsync();     // before pruning: it would delete hidden features
+                if (_s.RevealSmallFeatures)
+                {
+                    await RevealAsync();     // before pruning: it would delete hidden features
+                    CheckStage("reveal");
+                }
                 await PruneOutsideAsync();
+                CheckStage("pruning");
             }
 
             for (int k = 0; k < _leafCount; k++)
@@ -103,7 +109,9 @@ public static partial class TetMesher
                 for (int round = 0; ; round++)
                 {
                     await CutAsync(k);
+                    CheckStage($"cut of surface {k} (round {round + 1})");
                     if (round >= _s.RepairRounds || !await RepairFlatAsync(k)) break;
+                    CheckStage($"repair of flat tetrahedra on surface {k} (round {round + 1})");
                 }
             }
 
@@ -112,6 +120,29 @@ public static partial class TetMesher
         }
 
         private int TetCount => _tets.Count >> 2;
+
+        /// <summary>With <see cref="MeshSettings.CheckEachStage"/>: every tetrahedron must have a positive volume.</summary>
+        private void CheckStage(string stage) => CheckVolumes(stage, _s, _x, _y, _z, _tets.AsSpan());
+
+        /// <summary>
+        /// With <see cref="MeshSettings.CheckEachStage"/>: throws <see cref="InvalidOperationException"/> if a tetrahedron has
+        /// a volume that is not positive, with the stage, their number and the first one.
+        /// </summary>
+        private static void CheckVolumes(string stage, MeshSettings s, double[] x, double[] y, double[] z, ReadOnlySpan<int> tets)
+        {
+            if (!s.CheckEachStage) return;
+            int bad = 0, first = -1;
+            for (int t = 0; t < tets.Length / 4; t++)
+            {
+                int a = tets[t * 4], b = tets[t * 4 + 1], c = tets[t * 4 + 2], d = tets[t * 4 + 3];
+                if (Geometry.Volume6(x[a], y[a], z[a], x[b], y[b], z[b], x[c], y[c], z[c], x[d], y[d], z[d]) > 0) continue;
+                if (bad++ == 0) first = t;
+            }
+            if (bad == 0) return;
+            int v = tets[first * 4];
+            throw new InvalidOperationException(FormattableString.Invariant(
+                $"Mesh check after {stage}: {bad} tetrahedra with a volume that is not positive, the first at ({x[v]:G6}, {y[v]:G6}, {z[v]:G6})."));
+        }
 
         private ValueTask ReportAsync(string phase, double fraction)
         {

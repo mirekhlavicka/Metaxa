@@ -12,6 +12,7 @@ public class RevealTests
 
     private static MeshSettings Settings(string constraints, int divisions, bool reveal, bool quality = false, bool curvature = false) => new()
     {
+        CheckEachStage = true,
         DivisionsX = divisions, DivisionsY = divisions, DivisionsZ = divisions,
         Constraints = constraints,
         QualityMesh = quality,
@@ -127,6 +128,7 @@ public class RevealTests
         var c = MeshTests.Cases.Single(k => k.Name == name);
         MeshSettings With(bool reveal) => new()
         {
+            CheckEachStage = true,
             XMin = c.XMin, XMax = c.XMax,
             DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
             Constraints = c.Constraints,
@@ -148,6 +150,7 @@ public class RevealTests
         var c = MeshTests.Cases.Single(k => k.Name == name);
         MeshSettings With(bool curvature) => new()
         {
+            CheckEachStage = true,
             XMin = c.XMin, XMax = c.XMax,
             DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
             Constraints = c.Constraints,
@@ -173,6 +176,7 @@ public class RevealTests
         var c = MeshTests.Cases.Single(k => k.Name == name);
         var m = await TetMesher.BuildAsync(new MeshSettings
         {
+            CheckEachStage = true,
             XMin = c.XMin, XMax = c.XMax,
             DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
             Constraints = c.Constraints,

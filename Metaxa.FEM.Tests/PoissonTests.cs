@@ -13,6 +13,7 @@ public class PoissonTests(ITestOutputHelper output)
     private static Task<TetMesh> Mesh(string constraints, int divisions, bool quality = false) =>
         TetMesher.BuildAsync(new MeshSettings
         {
+            CheckEachStage = true,
             Constraints = constraints,
             DivisionsX = divisions, DivisionsY = divisions, DivisionsZ = divisions,
             QualityMesh = quality,

@@ -48,11 +48,17 @@ public static partial class TetMesher
             {
                 int nv = x.Length;
                 BuildAdjacency();
-                await PlaceAsync();
+                _unplaced = new bool[nv];
+                await PlaceAsync(PlacementPasses, false, false);
 
                 var all = new bool[nv];
                 Array.Fill(all, true);
                 await SmoothAsync(all, b._s.SmoothingPasses, "Smoothing");
+
+                // vertices whose placement was refused: again now that smoothing made room, then at any valid position
+                // (the boundary must be exact; the flips below improve the tetrahedra around them)
+                if (_unplacedCount > 0) await PlaceAsync(1, true, false);
+                if (_unplacedCount > 0) await PlaceAsync(1, true, true);
 
                 for (int round = 0; round < b._s.FlipRounds; round++)
                 {
@@ -60,8 +66,12 @@ public static partial class TetMesher
                     if (touched is null) break;
                     BuildAdjacency();
                     await SmoothAsync(touched, Math.Max(2, b._s.SmoothingPasses / 2), "Smoothing after flips");
+                    if (_unplacedCount > 0) await PlaceAsync(1, true, true);
                 }
             }
+
+            /// <summary>With <see cref="MeshSettings.CheckEachStage"/>: every tetrahedron must have a positive volume.</summary>
+            private void CheckStage(string stage) => CheckVolumes(stage, b._s, x, y, z, _tets);
 
             private void BuildAdjacency()
             {
@@ -72,39 +82,55 @@ public static partial class TetMesher
 
             // ------------------------------------------------------------------ a) exact placement
 
-            private async Task PlaceAsync()
+            /// <summary>Boundary vertices whose last placement was refused (still off their surfaces), and their number.</summary>
+            private bool[] _unplaced = [];
+            private int _unplacedCount;
+
+            /// <summary>
+            /// Moves boundary vertices onto their surfaces (corners first, then curves, then surfaces). A move is kept if the
+            /// worst tetrahedron around stays above <see cref="PlacementMinQuality"/> or keeps half its quality; with
+            /// <paramref name="anyValid"/> if nothing inverts. <paramref name="onlyUnplaced"/>: only the vertices refused before.
+            /// </summary>
+            private async Task PlaceAsync(int passes, bool onlyUnplaced, bool anyValid)
             {
                 int nv = x.Length;
                 double maxMove = 0.5 * b._h;
                 var surfaces = new int[3];
 
-                // corners first, then curves, then surfaces (each pass in that order)
-                for (int pass = 0; pass < PlacementPasses; pass++)
+                for (int pass = 0; pass < passes; pass++)
                 {
                     for (int order = 3; order >= 1; order--)
                     {
                         for (int v = 0; v < nv; v++)
                         {
-                            if ((v & 4095) == 0) await b.ReportAsync("Placing on surfaces", (pass + (3 - order + (double)v / nv) / 3) / PlacementPasses);
-                            if (fixedVertex[v] || flags[v] == 0) continue;
+                            if ((v & 4095) == 0) await b.ReportAsync("Placing on surfaces", (pass + (3 - order + (double)v / nv) / 3) / passes);
+                            if (fixedVertex[v] || flags[v] == 0 || (onlyUnplaced && !_unplaced[v])) continue;
                             int n = BitOperations.PopCount(flags[v]);
                             if (Math.Min(n, 3) != order) continue;
 
                             int count = SurfacesOf(flags[v], surfaces);
                             double px = x[v], py = y[v], pz = z[v];
-                            if (!b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz)) continue;
-                            if (Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) > maxMove) continue;
-                            if (px == x[v] && py == y[v] && pz == z[v]) continue;
-
-                            double before = Worst(v, x[v], y[v], z[v], -2);
-                            double after = Worst(v, px, py, pz, -2);
-                            if (after > 0 && (after >= PlacementMinQuality || after >= 0.5 * before))
+                            bool placed = false;
+                            if (b.Project(surfaces.AsSpan(0, count), ref px, ref py, ref pz)
+                                && Math.Abs(px - x[v]) + Math.Abs(py - y[v]) + Math.Abs(pz - z[v]) <= maxMove)
                             {
-                                x[v] = px; y[v] = py; z[v] = pz;
+                                if (px == x[v] && py == y[v] && pz == z[v]) placed = true;
+                                else
+                                {
+                                    double before = Worst(v, x[v], y[v], z[v], -2);
+                                    double after = Worst(v, px, py, pz, -2);
+                                    if (after > 0 && (anyValid || after >= PlacementMinQuality || after >= 0.5 * before))
+                                    {
+                                        x[v] = px; y[v] = py; z[v] = pz;
+                                        placed = true;
+                                    }
+                                }
                             }
+                            if (placed == _unplaced[v]) { _unplaced[v] = !placed; _unplacedCount += placed ? -1 : 1; }
                         }
                     }
                 }
+                CheckStage(anyValid ? "placement at any valid position" : "placement");
             }
 
             // ------------------------------------------------------------------ b) smoothing
@@ -218,6 +244,7 @@ public static partial class TetMesher
                     if (moved == 0) break;
                     (active, next) = (next, active == initial ? new bool[nv] : active);
                 }
+                CheckStage(phase);
             }
 
             // ------------------------------------------------------------------ boundary triangles

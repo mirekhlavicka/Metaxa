@@ -113,7 +113,7 @@ else
             {
                 <tr><td>Reveal: marked (curvature) / splits / time</td><td>@st.RevealConfirmed.ToString("N0") (@st.RevealBent.ToString("N0")) / @st.RevealSplits.ToString("N0") / @((st.RevealMilliseconds / 1000).ToString("F2")) s</td></tr>
             }
-            <tr><td>Pruned / snapped / cut points / repairs</td><td>@st.PrunedTetrahedra / @st.Snapped / @st.CutPoints / @st.RepairSplits</td></tr>
+            <tr><td>Pruned / touched / snapped / cut points / repairs / corners</td><td>@st.PrunedTetrahedra / @st.Touched / @st.Snapped / @st.CutPoints / @st.RepairSplits / @st.CornersRestored</td></tr>
             <tr><td>Flips 2-3 / 3-2 / edge removals / boundary / collapses</td><td>@st.Flips23 / @st.Flips32 / @st.EdgeRemovals / @st.BoundaryFlips / @st.Collapses</td></tr>
             <tr><td>Time</td><td>@((st.Milliseconds / 1000).ToString("F2")) s</td></tr>
             @if (st.RefineRounds > 0)

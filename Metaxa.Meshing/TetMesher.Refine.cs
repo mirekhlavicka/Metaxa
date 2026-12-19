@@ -101,6 +101,9 @@ public static partial class TetMesher
             {
                 MaxSurfaceDeviation = deviation?.MaxSurface,
                 MaxCurveDeviation = deviation?.MaxCurve,
+                Touched = old.Touched,
+                CornersRestored = old.CornersRestored,
+                CutNonPositive = old.CutNonPositive,
                 Snapped = old.Snapped,
                 CutPoints = old.CutPoints,
                 RepairSplits = old.RepairSplits,
@@ -265,6 +268,7 @@ public static partial class TetMesher
                 Array.Resize(ref flags, _nvUsed);
                 Array.Resize(ref fixedVertex, _nvUsed);
                 if (_nvUsed == start) return false;
+                CheckStage("edge splits");
                 b._refineRounds++;
 
                 // smoothing and flips around the new vertices
@@ -291,6 +295,7 @@ public static partial class TetMesher
                 // last, with no smoothing after it (fast-mode smoothing ignores the triangles and would undo part of it)
                 await b.ReportAsync("Angle flips", 0);
                 if (AngleFlips(region) is not null) BuildAdjacency();
+                CheckStage("angle flips");
                 return true;
             }
 

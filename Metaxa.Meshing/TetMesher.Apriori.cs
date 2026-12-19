@@ -231,7 +231,7 @@ public static partial class TetMesher
                 var swap = pieces; pieces = next; next = swap;
             }
             for (int p = 0; p < count; p++)
-                AddTet(output, pieces[p * 4], pieces[p * 4 + 1], pieces[p * 4 + 2], pieces[p * 4 + 3], this);
+                for (int c = 0; c < 4; c++) output.Add(pieces[p * 4 + c]);     // a vertex replaced in place: the parent's orientation
         }
     }
 }

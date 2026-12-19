@@ -164,7 +164,7 @@ public class SdfTests
     {
         var two = Merge(TriangleMeshes.Sphere(0.5, 4, -0.25), TriangleMeshes.Sphere(0.5, 4, 0.25));
         var meshes = new Dictionary<string, TriangleMeshDistance> { ["two"] = new(two.Vertices, two.Triangles, windingNumber: true) };
-        var s = new MeshSettings { Constraints = "sdf(two) < 0", Meshes = meshes, QualityMesh = quality, DivisionsX = 20, DivisionsY = 20, DivisionsZ = 20 };
+        var s = new MeshSettings { CheckEachStage = true, Constraints = "sdf(two) < 0", Meshes = meshes, QualityMesh = quality, DivisionsX = 20, DivisionsY = 20, DivisionsZ = 20 };
         var m = await TetMesher.BuildAsync(s);
         RevealTests.AssertValid(m);
         var d = await MeshDiagnostics.CheckAsync(m);
@@ -238,7 +238,7 @@ public class SdfTests
     public async Task Domains_with_sdf_are_meshed(string constraints, bool quality)
     {
         var meshes = Ball();
-        var s = new MeshSettings { Constraints = constraints, Meshes = meshes, QualityMesh = quality };
+        var s = new MeshSettings { CheckEachStage = true, Constraints = constraints, Meshes = meshes, QualityMesh = quality };
         var m = await TetMesher.BuildAsync(s);
         RevealTests.AssertValid(m);
         if (constraints == "sdf(ball) < 0")
@@ -328,7 +328,7 @@ public class SdfTests
         // a small mesh ball (r 0.04) on a big analytic one, as the UI example: lost without reveal
         var small = TriangleMeshes.Sphere(0.04, 3, 0.62, 0.55, 0.58);
         var meshes = new Dictionary<string, TriangleMeshDistance> { ["bump"] = new TriangleMeshDistance(small.Vertices, small.Triangles) };
-        var s = new MeshSettings { Constraints = "x*x + y*y + z*z < 0.98 or sdf(bump) < 0", Meshes = meshes, RevealSmallFeatures = true, RevealCurvature = true };
+        var s = new MeshSettings { CheckEachStage = true, Constraints = "x*x + y*y + z*z < 0.98 or sdf(bump) < 0", Meshes = meshes, RevealSmallFeatures = true, RevealCurvature = true };
         var m = await TetMesher.BuildAsync(s);
         RevealTests.AssertValid(m);
         Assert.True(m.Statistics.RevealSplits > 0);

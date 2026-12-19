@@ -58,6 +58,7 @@ public class MeshTests
 
     private static MeshSettings Settings(Case c, bool quality) => new()
     {
+        CheckEachStage = true,
         XMin = c.XMin, XMax = c.XMax,
         DivisionsX = c.Divisions, DivisionsY = c.Divisions, DivisionsZ = c.Divisions,
         Constraints = c.Constraints,
@@ -88,6 +89,7 @@ public class MeshTests
         // validity
         Assert.True(m.TetrahedronCount > 0);
         Assert.Equal(0, st.Inverted);
+        Assert.Equal(0, st.CutNonPositive);
         Assert.Equal(0, MeshChecks.NonConformingFaces(m));
         Assert.Equal(0, MeshChecks.BoundaryMismatches(m));
         Assert.Equal(0, MeshChecks.OpenBoundaryEdges(m));
@@ -214,6 +216,65 @@ public class MeshTests
         Assert.Equal(8, m.Statistics.CornerVertices);
         Assert.True(m.Statistics.EdgeVertices > 0);
         Assert.Equal(6, m.FaceSurface.Distinct().Count());
+    }
+
+    // Surfaces running through vertices up to rounding (2026-12-19): the triple corner of three equal cylinders lies on a
+    // BCC body diagonal, (0.4, -0.4, 0.3) lies on two cylinders (0.16 + 0.09 = 0.25), a helicoid is a grid plane. The leaf
+    // values there are noise such as 5.55e-17 instead of 0; each later cut put another vertex at the same point
+    // (6 vertices at one corner), which left flat and inverted tetrahedra. Divisions = those that failed before the fix.
+    private const string Star = "(x*x + y*y < 0.25 or x*x + z*z < 0.25 or z*z + y*y < 0.25) and sqrt(abs(x)) + sqrt(abs(y)) + sqrt(abs(z)) < 1.89";
+    private const string HalfPipeCross = "(y*y + z*z < 0.15 or x*x + z*z < 0.15 or x*x + y*y < 0.15) and y*y + z*z > 0.05 and x*x + z*z > 0.05 and x*x + y*y > 0.05 and x < 0";
+    private const string Screw = "x*sin(8*z) - y*cos(8*z) < 0 and x*sin(8*(z + 0.2)) - y*cos(8*(z + 0.2)) > 0 and x*x + y*y < 0.9 or x*x + y*y < 0.2";
+
+    public static TheoryData<string, int, bool> RoundingCases()
+    {
+        var data = new TheoryData<string, int, bool>();
+        foreach (bool quality in new[] { false, true })
+        {
+            foreach (int d in new[] { 7, 10, 18, 19, 20, 21, 26, 28, 31 }) data.Add("star", d, quality);
+            foreach (int d in new[] { 6, 7, 8, 9, 10, 13, 21, 22 }) data.Add("half pipe cross", d, quality);
+            data.Add("screw", 20, quality);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(RoundingCases))]
+    public async Task Surfaces_through_vertices_up_to_rounding_leave_no_flat_tetrahedra(string name, int divisions, bool quality)
+    {
+        var s = name switch
+        {
+            "star" => new MeshSettings { Constraints = Star },
+            "half pipe cross" => new MeshSettings { Constraints = HalfPipeCross },
+            _ => new MeshSettings { Constraints = Screw, ZMin = -1.5, ZMax = 1.5 },
+        };
+        s = s with
+        {
+            CheckEachStage = true,
+            DivisionsX = divisions, DivisionsY = divisions, DivisionsZ = name == "screw" ? divisions * 3 / 2 : divisions,
+            QualityMesh = quality,
+        };
+        var m = await TetMesher.BuildAsync(s, null, CancellationToken.None);
+        var st = m.Statistics;
+        Assert.Equal(0, st.Inverted);
+        Assert.Equal(0, st.CutNonPositive);
+        Assert.True(st.MinQuality > 0.05, $"min quality {st.MinQuality:F4}");
+        Assert.True(st.Touched > 0);
+        Assert.Equal(0, MeshChecks.NonConformingFaces(m));
+        Assert.Equal(0, MeshChecks.BoundaryMismatches(m));
+        Assert.Equal(0, MeshChecks.OpenBoundaryEdges(m));
+        // labels and exact placement (2026-12-19): faces relabelled after flips from the final vertex flags (star at 31 had
+        // 12 box faces with a vertex off the box), refused placements retried (half pipe cross at 13 and 21), a missed
+        // corner restored (star at 26). The half pipe cross at 6 divisions (cell 0.33, bores of radius 0.22) is too coarse
+        // for exact corners: faces without a surface remain there.
+        Assert.Equal(0, MeshChecks.FacesWithWrongSurface(m));
+        if (!(name == "half pipe cross" && divisions == 6))
+        {
+            Assert.DoesNotContain(TetMesh.NoSurface, m.FaceSurface);
+            Assert.True(MeshChecks.MaxSurfaceDistance(m, s) < 1e-9, $"max surface distance {MeshChecks.MaxSurfaceDistance(m, s):E1}");
+        }
+        double volume = MeshChecks.Volume(m);
+        Assert.Equal(volume, MeshChecks.VolumeFromBoundary(m), volume * 1e-9);
     }
 
     [Fact]

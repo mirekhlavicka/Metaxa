@@ -72,6 +72,7 @@ public static partial class TetMesher
                 }
                 if (done == 0) { ReleaseDynamic(); return null; }
                 CompactDynamic();
+                CheckStage(phase);
                 return touched;
             }
 
