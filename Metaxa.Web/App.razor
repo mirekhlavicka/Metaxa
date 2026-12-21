@@ -9,6 +9,10 @@
 <div class="app @(_panelOpen ? "panel-open" : "panel-closed")">
     <nav class="rail" aria-label="Tools">
         <button type="button" class="brand" @onclick="SoftResetAsync" title="Metaxa · 3D tetrahedral mesher: back to the Domain tool, colours by surface (keeps the inputs and the mesh)">M</button>
+        <button class="rail-btn @RailActive(Tool.Examples)" @onclick="() => SelectTool(Tool.Examples)" aria-pressed="@(_panelOpen && _tool == Tool.Examples)" title="Ready-made examples: click one to load and build it">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
+            <span>Examples</span>
+        </button>
         <button class="rail-btn @RailActive(Tool.Domain)" @onclick="() => SelectTool(Tool.Domain)" aria-pressed="@(_panelOpen && _tool == Tool.Domain)" title="Domain and meshing">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 21 7v10l-9 5-9-5V7z M12 2v20 M3 7l9 5 9-5" /></svg>
             <span>Domain</span>
@@ -52,10 +56,14 @@
         </header>
 
         @* All panels stay rendered (only hidden), so open / closed sections and scroll positions are kept. *@
+        <div class="panel-body" hidden="@(_tool != Tool.Examples)">
+            <ExamplesPanel Selected="@_domain.ExampleName" OnPick="PickExampleAsync" />
+        </div>
+
         <div class="panel-body" hidden="@(_tool != Tool.Domain)">
             <DomainPanel Inputs="_domain" Building="_building" Error="@_error"
                          OnBuild="BuildFromPanelAsync" OnCancel="Cancel"
-                         OnExamplePicked="OnExamplePickedAsync" OnExampleNameChanged="SetExampleInUrlAsync" />
+                         OnShowExamples="() => SelectTool(Tool.Examples)" OnExampleNameChanged="SetExampleInUrlAsync" />
         </div>
 
         <div class="panel-body" hidden="@(_tool != Tool.Refine)">
@@ -214,7 +222,7 @@
     private int _hoveredSurface = -1;      // the row under the pointer (highlighted while there)
     private bool _picking;
     private bool _poissonFromExample;      // the Poisson inputs were set by picking an example
-    private bool _openPoissonAfterBuild;   // a Poisson example was picked: show the Poisson panel once its mesh is built
+    private Tool? _openAfterBuild;         // the tool of the example's group, shown once its mesh is built (Poisson, Adapt, Refine)
 
     private PoissonSolution? CurrentSolution => _solution is not null && _solutionMesh == _mesh ? _solution : null;
 
@@ -244,6 +252,7 @@
         _domain.Apply(ex);
         ApplyExampleFunction(ex);
         ApplyExamplePoisson(ex);
+        SetToolAfterBuild(ex);
 
         await BuildAsync();
         StateHasChanged();     // not an event handler: Blazor does not re-render by itself
@@ -252,7 +261,7 @@
     // ------------------------------------------------------------------ panel and tools
 
     /// <summary>The tools on the rail; each has a panel. FEM will be added here.</summary>
-    private enum Tool { Domain, Refine, Adapt, Poisson, View }
+    private enum Tool { Examples, Domain, Refine, Adapt, Poisson, View }
 
     private Tool _tool = Tool.Domain;
     private bool _panelOpen = true;
@@ -260,6 +269,7 @@
 
     private string ToolTitle => _tool switch
     {
+        Tool.Examples => "Examples",
         Tool.Domain => "Domain",
         Tool.Refine => "Curvature refinement",
         Tool.Adapt => "Adaptation to a function",
@@ -275,6 +285,12 @@
         if (_panelOpen && _tool == tool) _panelOpen = false;
         else { _tool = tool; _panelOpen = true; }
         await UpdatePickingAsync();
+        if (_panelOpen && _tool == Tool.Examples)
+        {
+            StateHasChanged();
+            await Task.Yield();                       // the panel is shown after the render
+            await Scene.ScrollToElementAsync(ExamplesPanel.CurrentId);
+        }
     }
 
     /// <summary>Picking surfaces on the model is on while the Poisson tool is the current one (also with its panel closed on a phone).</summary>
@@ -316,11 +332,31 @@
 
     // ------------------------------------------------------------------ domain and building
 
+    /// <summary>
+    /// An example clicked in the Examples panel: applied and built at once (the user's choice, 2026-12-21: click through the
+    /// examples and see each). A running job is cancelled first. The panel stays open, except on a phone, where it covers the
+    /// view; an example of the Poisson, adaptation or refinement group opens that tool after its build.
+    /// </summary>
+    private async Task PickExampleAsync(Example ex)
+    {
+        if (_building)
+        {
+            Cancel();
+            while (_building) await Task.Delay(20);  // the job ends at its next progress report
+        }
+        _domain.Apply(ex);
+        await OnExamplePickedAsync(ex);
+        if (_narrow) _panelOpen = false;
+        await BuildAsync();
+        ShowPanelOnError(Tool.Domain);
+    }
+
     private async Task OnExamplePickedAsync(Example ex)
     {
         _error = null;
         ApplyExampleFunction(ex);
         ApplyExamplePoisson(ex);
+        SetToolAfterBuild(ex);
         await SetExampleInUrlAsync(ex.Name);     // the address can be shared: ?example=Torus
     }
 
@@ -360,13 +396,11 @@
             if (ex.AdaptTolerance > 0) _poisson.AdaptTolerance = ex.AdaptTolerance;
             _poisson.AdaptToSource = _poisson.AdaptToBoundary = true;
             _poissonFromExample = true;
-            _openPoissonAfterBuild = true;
             _selectedSurface = -1;
         }
         else if (_poissonFromExample)
         {
             _poissonFromExample = false;
-            _openPoissonAfterBuild = false;
             _poisson.Reset();
             _selectedSurface = -1;
         }
@@ -389,13 +423,25 @@
         ShowPanelOnError(Tool.Domain);
     }
 
-    /// <summary>After a build: for a Poisson example picked before it, the Poisson panel opens with its conditions (not on a phone, where the view comes first).</summary>
-    private async Task OpenPoissonIfExampleAsync()
+    /// <summary>
+    /// The tool an example belongs to, opened after its build: Poisson (its conditions), Adapt (its function g) and
+    /// curvature refinement (2026-12-21, the user's wish: like the Poisson examples); other examples leave the panel alone.
+    /// </summary>
+    private void SetToolAfterBuild(Example ex) => _openAfterBuild = ex.Group switch
     {
-        if (!_openPoissonAfterBuild || _mesh is null || _error is not null) return;
-        _openPoissonAfterBuild = false;
+        ExampleGroup.Poisson => Tool.Poisson,
+        ExampleGroup.Adapt => Tool.Adapt,
+        ExampleGroup.Refine => Tool.Refine,
+        _ => null,
+    };
+
+    /// <summary>After a build: the tool of the example picked before it opens (not on a phone, where the view comes first).</summary>
+    private async Task OpenToolOfExampleAsync()
+    {
+        if (_openAfterBuild is not { } tool || _mesh is null || _error is not null) return;
+        _openAfterBuild = null;
         if (_narrow) return;
-        _tool = Tool.Poisson;
+        _tool = tool;
         _panelOpen = true;
         await UpdatePickingAsync();
     }
@@ -423,7 +469,7 @@
             _poissonAdaptInfo = null;
             await ShowMeshAsync(mesh);
         });
-        await OpenPoissonIfExampleAsync();
+        await OpenToolOfExampleAsync();
     }
 
     /// <summary>Runs a meshing job (build, check or refinement) with progress over the view and Cancel; errors go to the panel.</summary>
@@ -917,10 +963,10 @@
                 _error = ex.Message;
             }
         }
-        var (positions, colors, values, count) = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
-            _built, function, low, high, errors, _adapt.Tolerance, quadratic);
-        _drawnTriangles = count;
-        if (await Scene.SetTrianglesAsync(positions, colors, values, quadratic is not null && !_viewOptions.SubTriangles) is string error) _error = $"Drawing failed: {error}";
+        var drawing = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
+            _built, function, low, high, errors, _adapt.Tolerance, quadratic, _viewOptions.ExactCut);
+        _drawnTriangles = drawing.Triangles;
+        if (await Scene.SetTrianglesAsync(drawing, quadratic is not null && !_viewOptions.SubTriangles) is string error) _error = $"Drawing failed: {error}";
         await UpdatePickingAsync();
         await UpdateHighlightAsync();
     }

@@ -1,0 +1,56 @@
+@* The Examples panel (its own tool since 2026-12-21, the user's choice: an example sets more than the domain, e.g. the
+   Adapt function or the Poisson data). All examples in collapsible groups: the special groups first, then the general
+   examples (the user's order of 2026-12-15). Clicking one applies it and builds it (the shell does that), so one can
+   click through them. The panel scrolls as a whole, so every item can be reached in a low window (the dropdown that
+   was here before could not be scrolled to its end). *@
+<p class="hint">Click an example to load it and build its mesh. Some also set the function of the Adapt tool or the data
+    of the Poisson tool.</p>
+
+@if (Examples.LoadErrors.Count > 0)
+{
+    <div class="hint warn">Some examples could not be read (wwwroot/examples):
+        <ul>@foreach (var error in Examples.LoadErrors) { <li>@error</li> }</ul></div>
+}
+
+@foreach (var (group, title) in Groups)
+{
+    var items = Examples.All.Where(e => e.Group == group).ToArray();
+    if (items.Length == 0) continue;
+    <Section Title="@title" Note="@items.Length.ToString()" Open="@_opened.Contains(group)">
+        <ul class="ex-list">
+            @foreach (var ex in items)
+            {
+                bool current = ex.Name == Selected;
+                <li>
+                    <button type="button" id="@(current ? CurrentId : null)" class="@(current ? "sel" : "")" title="@ex.Constraints"
+                            aria-current="@(current ? "true" : null)" @onclick="() => OnPick.InvokeAsync(ex)">
+                        @(group == ExampleGroup.General ? ex.Name : ex.ShortName)
+                    </button>
+                </li>
+            }
+        </ul>
+    </Section>
+}
+
+@code {
+    /// <summary>The id of the current example's button (the shell scrolls it into view when the panel opens).</summary>
+    public const string CurrentId = "example-current";
+
+    /// <summary>The name of the current example, or "" when the constraints are custom.</summary>
+    [Parameter] public string? Selected { get; set; }
+
+    /// <summary>An example was clicked: the shell applies it and builds.</summary>
+    [Parameter] public EventCallback<Example> OnPick { get; set; }
+
+    private static readonly (ExampleGroup Group, string Title)[] Groups = [.. Examples.Submenus, (ExampleGroup.General, "General examples")];
+
+    // Groups shown open. Only ever grows: the group of the current example opens (also when the example comes from the
+    // address), and Section's Open only acts when its value changes, so a group the user closed stays closed, and clicking
+    // in one group never closes another (that would move the list under the pointer).
+    private readonly HashSet<ExampleGroup> _opened = [];
+
+    protected override void OnParametersSet()
+    {
+        if (Examples.ByName(Selected) is { } ex) _opened.Add(ex.Group);
+    }
+}

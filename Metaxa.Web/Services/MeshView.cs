@@ -86,9 +86,22 @@ public sealed class MeshView
         return MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(list)).ToArray();
     }
 
+    /// <summary>What <see cref="Build"/> returns for scene.js.</summary>
+    /// <param name="CutStart">Triangles from here on are the exact cut (drawn with <paramref name="CutLines"/> as their lines);
+    /// = Triangles without an exact cut.</param>
+    /// <param name="CutLines">Line segments of the exact cut (the traces of the tetrahedra on the plane, 6 floats each), or null.</param>
+    /// <param name="Plane">The clip plane for the GPU, (nx, ny, nz, c): kept where n·p + c ≥ 0; null for no clipping.</param>
+    public sealed record Drawing(byte[] Positions, byte[] Colors, byte[]? Values, int Triangles, int CutStart, byte[]? CutLines, double[]? Plane);
+
     /// <summary>
     /// Triangles to draw: positions and colours (9 floats per triangle each) as raw bytes for scene.js.
     /// <paramref name="clip"/> is 0..1 across the box along <paramref name="axis"/>; <paramref name="flip"/> keeps the other side.
+    /// Without <paramref name="exact"/> the tetrahedra whose centroid is on the kept side are drawn (their outer faces: the
+    /// boundary and the faces towards the dropped ones, which show the mesh inside). With <paramref name="exact"/> (2026-12-21)
+    /// the boundary faces near the kept side are drawn whole and the GPU clips them at the plane (<see cref="Drawing.Plane"/>),
+    /// and the plane itself is drawn exactly: the polygon (triangle or quadrilateral) where it cuts each tetrahedron, with
+    /// the values interpolated along the cut edges, so the levels of a P1 function on it are exact; a P2 solution is evaluated
+    /// with its quadratic shape functions on 4 sub-triangles of each cut triangle (straight tetrahedra).
     /// With <paramref name="function"/> (a value per vertex) also its values normalised from [lo, hi] to 0..1 (3 floats per
     /// triangle; NaN becomes −1), which scene.js draws as levels. With <paramref name="errors"/> (colour mode Error: the
     /// interpolation error per tetrahedron relative to the range of g) each face takes its tetrahedron's colour on the
@@ -96,13 +109,13 @@ public sealed class MeshView
     /// (its vertex values in <paramref name="function"/>) each face is drawn as 4 triangles through its edge midpoint nodes,
     /// with their values and positions (on the exact surface for curved P2), so the quadratic u shows between the vertices.
     /// </summary>
-    public (byte[] Positions, byte[] Colors, byte[]? Values, int Triangles) Build(ClipAxis axis, double clip, bool flip, ColorMode mode,
+    public Drawing Build(ClipAxis axis, double clip, bool flip, ColorMode mode,
         MeshSettings box, double[]? function = null, double low = 0, double high = 1, double[]? errors = null, double tolerance = 1,
-        PoissonSolution? quadratic = null)
+        PoissonSolution? quadratic = null, bool exact = false)
     {
         int nt = _mesh.TetrahedronCount;
-        var keep = new bool[nt];
         double[]? c = axis switch { ClipAxis.X => _cx, ClipAxis.Y => _cy, ClipAxis.Z => _cz, _ => null };
+        double[]? coord = axis switch { ClipAxis.X => _mesh.X, ClipAxis.Y => _mesh.Y, ClipAxis.Z => _mesh.Z, _ => null };
         var (lo, hi) = axis switch
         {
             ClipAxis.X => (box.XMin, box.XMax),
@@ -111,8 +124,7 @@ public sealed class MeshView
             _ => (0.0, 1.0),
         };
         double cut = lo + clip * (hi - lo);
-        for (int t = 0; t < nt; t++)
-            keep[t] = c is null || (flip ? c[t] >= cut : c[t] <= cut);
+        exact &= coord is not null;
 
         Array.Clear(SurfaceFaceCounts);
         var positions = new List<float>();
@@ -122,66 +134,210 @@ public sealed class MeshView
         double scale = high > low ? 1 / (high - low) : 0;
         var tets = _mesh.Tetrahedra;
         var (x, y, z) = (_mesh.X, _mesh.Y, _mesh.Z);
+        float Normalised(double v) => double.IsFinite(v) ? (float)(scale > 0 ? (v - low) * scale : 0.5) : -1f;
 
-        for (int t = 0; t < nt; t++)
+        (float, float, float) FaceColor(int t, int surface) => mode == ColorMode.Quality ? QualityColor(_quality[t])
+            : mode == ColorMode.Error && errors is not null ? ErrorColor(errors[t] / tolerance)
+            : surface >= 0 ? SurfaceColor(surface) : CutColor;
+
+        void Face(int t, int f)
         {
-            if (!keep[t]) continue;
-            for (int f = 0; f < 4; f++)
+            int opposite = tets[t * 4 + f];
+            int a = tets[t * 4 + (f + 1) % 4], b = tets[t * 4 + (f + 2) % 4], d = tets[t * 4 + (f + 3) % 4];
+            if (Geometry.Volume6(x[a], y[a], z[a], x[b], y[b], z[b], x[d], y[d], z[d], x[opposite], y[opposite], z[opposite]) > 0)
+                (b, d) = (d, b);    // outward
+
+            int surface = _surface[t * 4 + f];
+            if (surface >= 0) SurfaceFaceCounts[surface]++;
+            triangleSurface.Add(surface);
+            var (r, g, bl) = FaceColor(t, surface);
+
+            if (quadratic is not null && function is not null)
             {
-                int nb = _across[t * 4 + f];
-                if (nb >= 0 && keep[nb]) continue;     // inner face of the kept part
-
-                int opposite = tets[t * 4 + f];
-                int a = tets[t * 4 + (f + 1) % 4], b = tets[t * 4 + (f + 2) % 4], d = tets[t * 4 + (f + 3) % 4];
-                if (Geometry.Volume6(x[a], y[a], z[a], x[b], y[b], z[b], x[d], y[d], z[d], x[opposite], y[opposite], z[opposite]) > 0)
-                    (b, d) = (d, b);    // outward
-
-                int surface = _surface[t * 4 + f];
-                if (surface >= 0) SurfaceFaceCounts[surface]++;
-                triangleSurface.Add(surface);
-                var (r, g, bl) = mode == ColorMode.Quality ? QualityColor(_quality[t])
-                    : mode == ColorMode.Error && errors is not null ? ErrorColor(errors[t] / tolerance)
-                    : surface >= 0 ? SurfaceColor(surface) : (0.62f, 0.64f, 0.67f);   // cut faces: grey
-
-                if (quadratic is not null && function is not null)
+                // the face's corners (in drawing order) as local ids, and its edge nodes
+                int la = Local(t, a), lb = Local(t, b), ld = Local(t, d);
+                int eab = quadratic.TetEdges[t * 6 + EdgeOf[la * 4 + lb]];
+                int ebd = quadratic.TetEdges[t * 6 + EdgeOf[lb * 4 + ld]];
+                int eda = quadratic.TetEdges[t * 6 + EdgeOf[ld * 4 + la]];
+                // corners: vertex ids ≥ 0, edge nodes as −1 − edge
+                foreach (var (p, q, w) in (ReadOnlySpan<(int, int, int)>)[(a, -1 - eab, -1 - eda), (-1 - eab, b, -1 - ebd), (-1 - eda, -1 - ebd, d), (-1 - eab, -1 - ebd, -1 - eda)])
                 {
-                    // the face's corners (in drawing order) as local ids, and its edge nodes
-                    int la = Local(t, a), lb = Local(t, b), ld = Local(t, d);
-                    int eab = quadratic.TetEdges[t * 6 + EdgeOf[la * 4 + lb]];
-                    int ebd = quadratic.TetEdges[t * 6 + EdgeOf[lb * 4 + ld]];
-                    int eda = quadratic.TetEdges[t * 6 + EdgeOf[ld * 4 + la]];
-                    // corners: vertex ids ≥ 0, edge nodes as −1 − edge
-                    foreach (var (p, q, w) in (ReadOnlySpan<(int, int, int)>)[(a, -1 - eab, -1 - eda), (-1 - eab, b, -1 - ebd), (-1 - eda, -1 - ebd, d), (-1 - eab, -1 - ebd, -1 - eda)])
+                    foreach (int node in (ReadOnlySpan<int>)[p, q, w])
                     {
-                        foreach (int node in (ReadOnlySpan<int>)[p, q, w])
-                        {
-                            double nx, ny, nz, nu;
-                            if (node >= 0) { nx = x[node]; ny = y[node]; nz = z[node]; nu = function[node]; }
-                            else { int e = -1 - node; nx = quadratic.EdgeX[e]; ny = quadratic.EdgeY[e]; nz = quadratic.EdgeZ[e]; nu = quadratic.EdgeU[e]; }
-                            positions.Add((float)nx); positions.Add((float)ny); positions.Add((float)nz);
-                            colors.Add(r); colors.Add(g); colors.Add(bl);
-                            values!.Add(double.IsFinite(nu) ? (float)(scale > 0 ? (nu - low) * scale : 0.5) : -1f);
-                        }
-                    }
-                    triangleSurface.Add(surface); triangleSurface.Add(surface); triangleSurface.Add(surface);   // 4 per face
-                    continue;
-                }
-
-                foreach (int v in (ReadOnlySpan<int>)[a, b, d])
-                {
-                    positions.Add((float)x[v]); positions.Add((float)y[v]); positions.Add((float)z[v]);
-                    colors.Add(r); colors.Add(g); colors.Add(bl);
-                    if (values is not null)
-                    {
-                        double gv = function![v];
-                        values.Add(double.IsFinite(gv) ? (float)(scale > 0 ? (gv - low) * scale : 0.5) : -1f);
+                        double nx, ny, nz, nu;
+                        if (node >= 0) { nx = x[node]; ny = y[node]; nz = z[node]; nu = function[node]; }
+                        else { int e = -1 - node; nx = quadratic.EdgeX[e]; ny = quadratic.EdgeY[e]; nz = quadratic.EdgeZ[e]; nu = quadratic.EdgeU[e]; }
+                        positions.Add((float)nx); positions.Add((float)ny); positions.Add((float)nz);
+                        colors.Add(r); colors.Add(g); colors.Add(bl);
+                        values!.Add(Normalised(nu));
                     }
                 }
+                triangleSurface.Add(surface); triangleSurface.Add(surface); triangleSurface.Add(surface);   // 4 per face
+                return;
+            }
+
+            foreach (int v in (ReadOnlySpan<int>)[a, b, d])
+            {
+                positions.Add((float)x[v]); positions.Add((float)y[v]); positions.Add((float)z[v]);
+                colors.Add(r); colors.Add(g); colors.Add(bl);
+                values?.Add(Normalised(function![v]));
             }
         }
+
+        if (!exact)
+        {
+            var keep = new bool[nt];
+            for (int t = 0; t < nt; t++)
+                keep[t] = c is null || (flip ? c[t] >= cut : c[t] <= cut);
+            for (int t = 0; t < nt; t++)
+            {
+                if (!keep[t]) continue;
+                for (int f = 0; f < 4; f++)
+                {
+                    int nb = _across[t * 4 + f];
+                    if (nb >= 0 && keep[nb]) continue;     // inner face of the kept part
+                    Face(t, f);
+                }
+            }
+            TriangleSurface = [.. triangleSurface];
+            int n = positions.Count / 9;
+            return new(ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), n, n, null, null);
+        }
+
+        // ---- exact cut: kept where dist ≤ 0
+        var dist = new double[_mesh.VertexCount];
+        for (int v = 0; v < dist.Length; v++) dist[v] = flip ? cut - coord![v] : coord![v] - cut;
+
+        // the boundary faces with a vertex on the kept side, whole (the GPU clips them at the plane)
+        for (int t = 0; t < nt; t++)
+            for (int f = 0; f < 4; f++)
+            {
+                if (_across[t * 4 + f] >= 0) continue;
+                int a = tets[t * 4 + (f + 1) % 4], b = tets[t * 4 + (f + 2) % 4], d = tets[t * 4 + (f + 3) % 4];
+                if (dist[a] <= 0 || dist[b] <= 0 || dist[d] <= 0) Face(t, f);
+            }
+        int cutStart = positions.Count / 9;
+
+        // the plane: one polygon per tetrahedron with vertices on both sides; its corners on the crossed edges, each with
+        // barycentric coordinates in the tetrahedron (for P2)
+        var lines = new List<float>();
+        Span<int> neg = stackalloc int[4], pos = stackalloc int[4];     // local vertex numbers
+        Span<double> lam = stackalloc double[16];                        // up to 4 corners × 4 barycentric coordinates
+        Span<double> m01 = stackalloc double[4], m12 = stackalloc double[4], m20 = stackalloc double[4];   // P2: side midpoints
+        for (int t = 0; t < nt; t++)
+        {
+            int nn = 0, np = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                if (dist[tets[t * 4 + i]] < 0) neg[nn++] = i;
+                else pos[np++] = i;
+            }
+            if (nn == 0 || np == 0) continue;
+
+            // corners in cyclic order
+            int corners = 0;
+            void Corner(Span<double> l, int i, int j)
+            {
+                double di = dist[tets[t * 4 + i]], dj = dist[tets[t * 4 + j]];
+                double s = di / (di - dj);
+                var row = l.Slice(corners * 4, 4);
+                row.Clear();
+                row[i] = 1 - s; row[j] = s;
+                corners++;
+            }
+            if (nn == 1 || np == 1)
+            {
+                bool single = nn == 1;
+                int r = single ? neg[0] : pos[0];
+                var others = single ? pos[..np] : neg[..nn];
+                foreach (int o in others) Corner(lam, r, o);
+            }
+            else
+            {
+                Corner(lam, neg[0], pos[0]); Corner(lam, neg[0], pos[1]); Corner(lam, neg[1], pos[1]); Corner(lam, neg[1], pos[0]);
+            }
+
+            var (cr, cg, cb) = FaceColor(t, -1);
+            for (int k = 0; k < corners; k++)
+            {
+                int k2 = (k + 1) % corners;
+                var (px, py, pz) = Point(t, lam.Slice(k * 4, 4));
+                var (qx, qy, qz) = Point(t, lam.Slice(k2 * 4, 4));
+                lines.Add((float)px); lines.Add((float)py); lines.Add((float)pz);
+                lines.Add((float)qx); lines.Add((float)qy); lines.Add((float)qz);
+            }
+            for (int k = 1; k + 1 < corners; k++)       // fan: (0, k, k + 1)
+            {
+                var l0 = lam[..4]; var l1 = lam.Slice(k * 4, 4); var l2 = lam.Slice((k + 1) * 4, 4);
+                if (quadratic is not null && function is not null)
+                {
+                    // 4 sub-triangles through the side midpoints, u from the P2 shape functions
+                    for (int i = 0; i < 4; i++) { m01[i] = 0.5 * (l0[i] + l1[i]); m12[i] = 0.5 * (l1[i] + l2[i]); m20[i] = 0.5 * (l2[i] + l0[i]); }
+                    CutTriangle(t, l0, m01, m20, cr, cg, cb);
+                    CutTriangle(t, m01, l1, m12, cr, cg, cb);
+                    CutTriangle(t, m20, m12, l2, cr, cg, cb);
+                    CutTriangle(t, m01, m12, m20, cr, cg, cb);
+                }
+                else CutTriangle(t, l0, l1, l2, cr, cg, cb);
+            }
+        }
+
+        void CutTriangle(int t, ReadOnlySpan<double> l0, ReadOnlySpan<double> l1, ReadOnlySpan<double> l2, float r, float g, float b)
+        {
+            CutVertex(t, l0, r, g, b);
+            CutVertex(t, l1, r, g, b);
+            CutVertex(t, l2, r, g, b);
+            triangleSurface.Add(-1);
+        }
+
+        void CutVertex(int t, ReadOnlySpan<double> l, float r, float g, float b)
+        {
+            var (px, py, pz) = Point(t, l);
+            positions.Add((float)px); positions.Add((float)py); positions.Add((float)pz);
+            colors.Add(r); colors.Add(g); colors.Add(b);
+            if (values is not null) values.Add(Normalised(Value(t, l)));
+        }
+
+        (double, double, double) Point(int t, ReadOnlySpan<double> l)
+        {
+            double px = 0, py = 0, pz = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                int v = tets[t * 4 + i];
+                px += l[i] * x[v]; py += l[i] * y[v]; pz += l[i] * z[v];
+            }
+            return (px, py, pz);
+        }
+
+        // P1: linear in the barycentric coordinates; P2: the 10 shape functions λi(2λi − 1) and 4λiλj
+        double Value(int t, ReadOnlySpan<double> l)
+        {
+            double u = 0;
+            if (quadratic is null)
+            {
+                for (int i = 0; i < 4; i++) u += l[i] * function![tets[t * 4 + i]];
+                return u;
+            }
+            for (int i = 0; i < 4; i++) u += l[i] * (2 * l[i] - 1) * function![tets[t * 4 + i]];
+            for (int k = 0; k < 6; k++)
+            {
+                var (i, j) = P2Element.TetEdges[k];
+                u += 4 * l[i] * l[j] * quadratic.EdgeU[quadratic.TetEdges[t * 6 + k]];
+            }
+            return u;
+        }
+
         TriangleSurface = [.. triangleSurface];
-        return (ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9);
+        // three.js keeps n·p + c ≥ 0; kept is dist ≤ 0, i.e. −dist ≥ 0. A little slack, so the cut polygons (on the plane) are not clipped.
+        double slack = 1e-6 * (hi - lo);
+        double[] normal = axis switch { ClipAxis.X => [1, 0, 0], ClipAxis.Y => [0, 1, 0], _ => [0, 0, 1] };
+        double[] plane = flip ? [normal[0], normal[1], normal[2], -cut + slack] : [-normal[0], -normal[1], -normal[2], cut + slack];
+        return new(ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9, cutStart,
+            ToBytes(lines), plane);
     }
+
+    /// <summary>The colour of faces that are not on a surface (the cut through the mesh), linear RGB.</summary>
+    private static readonly (float, float, float) CutColor = (0.62f, 0.64f, 0.67f);
 
     private int Local(int t, int v)
     {

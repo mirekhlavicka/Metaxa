@@ -15,7 +15,8 @@ third parties, for testing only.
 * `Metaxa.FEM` - finite elements on its meshes (Poisson, P1 / P2, conjugate gradients with incomplete Cholesky);
   depends only on `Metaxa.Meshing`.
 * `Metaxa.Web` - Blazor WebAssembly (AOT + SIMD in Release) with ThreeJS 0.186.0 served from this site
-  (`wwwroot/lib/three`, MIT licence) via `importmap`. No npm, no CDN at run time.
+  (`wwwroot/lib/three`, MIT licence) via `importmap`, and a CodeMirror 6 formula editor bundled into
+  `wwwroot/lib/codemirror/formula-editor.js` (MIT). No npm, no CDN at run time.
 * Single threaded on purpose (WebAssembly); the UI stays responsive and a build can be cancelled.
 
 ## Running
@@ -30,6 +31,10 @@ dotnet test Metaxa.Meshing.Tests -c Release                           # tests of
 dotnet test Metaxa.FEM.Tests -c Release                               # tests of the FEM library, about 30 s
 ```
 
+The formula editor's bundle is committed; only after changing its source `tools/formula-editor/editor.mjs` (the
+formula language, colours, the API the Blazor component calls) rebuild it with Node.js:
+`cd tools/formula-editor && npm install && npm run build`.
+
 The dev server (F5, Ctrl+F5, `dotnet run`) always runs interpreted, even in Release, and meshing is many times
 slower; AOT happens only on publish. `run-aot.cmd` publishes with AOT (about 2 minutes) and serves the result on
 http://localhost:5180 (Python's `http.server`); `run-aot.cmd serve` serves the last publish again. Use it for big
@@ -41,22 +46,27 @@ meshes and timings; publish again after a code change.
 
 ## Using the app
 
-The tool rail on the left (a bottom bar on phones) opens the panels **Domain**, **Refine**, **Adapt**, **Poisson**
-and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
+The tool rail on the left (a bottom bar on phones) opens the panels **Examples**, **Domain**, **Refine**, **Adapt**,
+**Poisson** and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
 and an amber warning if the mesh has nearly flat tetrahedra (a safety net; see Known limits). The logo "M" is a soft reset:
 back to the Domain panel, colours by surface, no example in the address (inputs and mesh stay).
 
+* **Examples** - ready-made domains in collapsible groups: curvature refinement, small features (reveal), triangle
+  meshes (sdf), adaptation to a function, the Poisson equation (these bring their f and boundary conditions), and the
+  general ones (a hollow ball with three bores, the start example; torus, unions, pipe tee, bracket with a hole,
+  gyroid, a cube with bores cut by `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface, a pipe
+  winding along a helix, rings and grooves around a torus...). A click loads the example and builds it at once, so
+  one can click through them; an example of the Poisson, adaptation or refinement group then opens that tool.
+  Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
+  The examples are data, not code: `Metaxa.Web/wwwroot/examples` holds one JSON file per example and `index.json`
+  with the order (format in `README.md` there). Adding or changing one needs no recompiling, only a reload;
+  files that cannot be read are listed in the Examples panel.
 * **Domain**
-  * **Inequalities** - one domain expression, see below. Empty = the whole box. "Example" fills in ready-made
-    domains: general ones (a hollow ball with three bores, the start example; torus, unions, pipe tee, bracket with a
-    hole, gyroid, a cube with bores cut by `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface, a
-    pipe winding along a helix, rings and grooves around a torus...) at the top of the menu, and submenus
-    with examples for curvature refinement, small features (reveal), triangle meshes (sdf), adaptation to a function
-    and the Poisson equation (these bring their f and boundary conditions).
-    Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
-    The examples are data, not code: `Metaxa.Web/wwwroot/examples` holds one JSON file per example and `index.json`
-    with the menu order (format in `README.md` there). Adding or changing one needs no recompiling, only a reload;
-    files that cannot be read are listed in the Domain panel.
+  * **Inequalities** - one domain expression, see below. Empty = the whole box. The line above it names the current
+    example and links to the Examples panel. The formula editor colours functions, variables, numbers and keywords,
+    colours brackets by depth and marks the bracket matching the one at the cursor; unknown names stand out. The
+    button in its corner opens it large over the app (Escape or the button again closes it). The Adapt function g and
+    the Poisson source f use the same editor.
   * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
     pear, michelinman (the last has overlapping parts: its example turns on "inside by winding number"). "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
     longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
@@ -92,7 +102,10 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
   the selection", to unselect); hovering a row highlights its surface. Elements: P1, P2 with curved boundary edges
   (on the exact surfaces) or P2 straight. "Solve" shows u by levels; "Adapt the mesh to the data" refines where f or
   the boundary values are not well resolved. Without any Dirichlet or Robin surface u is fixed up to a constant.
-* **View** - clip plane along x, y or z (by tetrahedron centroid, so the inside of the mesh is visible), colours by
+* **View** - clip plane along x, y or z; the cut shows either the tetrahedra whose centre is on the kept side (the
+  default: the mesh inside is visible) or the exact plane (the surface clipped at it and the plane cut exactly through
+  the tetrahedra, so the levels of a P1 solution on it are exact; P2 is evaluated with its quadratic shape functions).
+  Small x / y / z arrows in the bottom-right corner of the view show its orientation. Colours by
   surface (with legend), by quality, by the levels of g (with contour lines) or by the error of g, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
   curves and corners, min / mean quality, dihedral angles, boundary triangle angles, counts of the individual
   operations, time. "Mesh check" (a separate step) reports the boundary's pieces, genus and pinches and the
@@ -249,6 +262,8 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
 ## Third-party code
 
 * ThreeJS 0.186.0 (MIT), in `Metaxa.Web/wwwroot/lib/three`.
+* CodeMirror 6 (MIT, Marijn Haverbeke and others), bundled into `Metaxa.Web/wwwroot/lib/codemirror/formula-editor.js`;
+  the packages and the licence text are in `LICENSE.txt` there, the source of the bundle in `tools/formula-editor`.
 * `Metaxa.Meshing/Sdf/TriangleMeshDistance.cs` is a C# port of
   [TriangleMeshDistance](https://github.com/InteractiveComputerGraphics/TriangleMeshDistance)
   by José Antonio Fernández Fernández (MIT licence; the notice is in the file).

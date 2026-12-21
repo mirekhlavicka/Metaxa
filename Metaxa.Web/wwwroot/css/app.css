@@ -13,8 +13,10 @@ html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color
 svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 
 /* ---------------------------------------------------------------- layout: rail | panel | view */
-.app { display:grid; grid-template-columns:var(--rail) auto minmax(0, 1fr); grid-template-areas:"rail panel view"; height:100%; height:100dvh; width:100%; }
-.rail { grid-area:rail; display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:8px 6px; background:#121921; border-right:1px solid var(--line); }
+/* one row of the window's height: in a low window the rail scrolls instead of making the page taller (the page then
+   scrolled, and the bottom of the panel was out of reach) */
+.app { display:grid; grid-template-columns:var(--rail) auto minmax(0, 1fr); grid-template-rows:minmax(0, 1fr); grid-template-areas:"rail panel view"; height:100%; height:100dvh; width:100%; }
+.rail { min-height:0; overflow-y:auto; scrollbar-width:none; grid-area:rail; display:flex; flex-direction:column; align-items:stretch; gap:4px; padding:8px 6px; background:#121921; border-right:1px solid var(--line); }
 .panel { grid-area:panel; width:var(--panel-w); min-height:0; display:flex; flex-direction:column; background:var(--panel); border-right:1px solid var(--line); }
 .view-area { grid-area:view; min-width:0; min-height:0; position:relative; }
 .view { position:absolute; inset:0; overflow:hidden; }
@@ -81,34 +83,40 @@ input[type=number], select { width:100%; padding:6px 8px; background:var(--bg); 
 textarea.formula { width:100%; min-height:96px; padding:8px 10px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; font-family:Consolas, "Cascadia Mono", monospace; font-size:14px; line-height:1.45; resize:vertical; }
 textarea:focus, select:focus, input:not([type=range]):not([type=checkbox]):focus { outline:2px solid var(--accent); outline-offset:-1px; }
 input[type=range] { width:100%; accent-color:var(--accent); }
+/* the formula editor (CodeMirror, Components/FormulaEditor.razor): framed like textarea.formula */
+.formula-editor { border:1px solid var(--line); border-radius:6px; background:var(--bg); overflow:hidden; }
+.formula-editor .cm-editor { min-height:96px; max-height:50vh; }
+.formula-editor .cm-scroller { overflow:auto; }
+.formula-editor:focus-within { outline:2px solid var(--accent); outline-offset:-1px; }
+.formula-editor.invalid { border-color:var(--err); box-shadow:0 0 0 1px var(--err); }
+.formula-wrap { position:relative; }
+.formula-expand { position:absolute; right:4px; bottom:4px; z-index:1; display:grid; place-items:center; width:28px; height:28px; min-height:0; padding:0;
+                  background:#18202acc; border:1px solid var(--line); border-radius:6px; color:var(--muted); }
+.formula-expand svg { width:16px; height:16px; }
+.formula-expand:hover:not(:disabled) { color:var(--text); background:#243040; }
+.formula-backdrop { position:fixed; inset:0; z-index:40; background:#0009; }
+.formula-wrap.expanded .formula-editor { position:fixed; z-index:41; top:8vh; bottom:8vh; left:max(16px, calc(50% - 450px)); right:max(16px, calc(50% - 450px));
+                                         display:flex; flex-direction:column; box-shadow:0 12px 40px #000c; }
+.formula-wrap.expanded .formula-editor .cm-editor { flex:1; min-height:0; max-height:none; font-size:16px; }
+.formula-wrap.expanded .formula-expand { position:fixed; z-index:42; right:calc(max(16px, calc(50% - 450px)) + 6px); bottom:calc(8vh + 6px); }
 input.invalid, textarea.invalid { border-color:var(--err); box-shadow:0 0 0 1px var(--err); }
 .field-error { margin-top:-2px; color:var(--err); font-size:12px; white-space:pre-wrap; }
 
 .axis-row { display:grid; grid-template-columns:20px repeat(3, minmax(0, 1fr)); gap:6px; align-items:center; }
 .axis-row .axis { font-family:Consolas, monospace; color:var(--text); font-size:14px; text-align:center; }
 .axis-head { display:grid; grid-template-columns:20px repeat(3, minmax(0, 1fr)); gap:6px; font-size:11px; color:var(--muted); }
-/* example menu: general examples, then submenus that open in place */
+/* examples: the line in the Domain panel and the lists of the Examples panel */
 .field { display:flex; flex-direction:column; gap:4px; }
+.seg { display:flex; align-items:center; flex-wrap:wrap; gap:2px 14px; }
+.seg .field-label { flex-basis:100%; }
 .field-label { font-size:12px; color:var(--muted); }
-.exmenu { position:relative; }
-.exmenu-btn { width:100%; display:flex; align-items:center; gap:8px; padding:6px 8px; min-height:32px; background:var(--bg); text-align:left; }
-.exmenu-current { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.exmenu-caret { width:6px; height:6px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); transform:rotate(45deg); margin:0 4px 3px; flex:0 0 auto; transition:transform .15s; }
-.exmenu-backdrop { position:fixed; inset:0; z-index:20; }
-.exmenu-list { position:absolute; left:0; right:0; top:calc(100% + 4px); z-index:21; margin:0; padding:4px; list-style:none; background:var(--panel2); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px #0009; max-height:min(70vh, 560px); overflow:auto; overscroll-behavior:contain; }
-.exmenu-list ul { list-style:none; margin:0; padding:0; }
-.exmenu-list button { width:100%; display:flex; align-items:center; gap:8px; text-align:left; background:none; border:none; border-radius:5px; padding:6px 8px; min-height:30px; color:var(--text); }
-.exmenu-list button:hover, .exmenu-list button:focus-visible { background:#2b3948; outline:none; }
-.exmenu-list button.sel { color:var(--accent2); font-weight:600; }
-.exmenu-sep { height:1px; margin:4px 2px; background:var(--line); }
-.exmenu-group > button { font-weight:600; }
-.exmenu-group > button > span:first-child, .exmenu-back > span:last-child { flex:1; }
-.exmenu-count { font-weight:400; font-size:12px; color:var(--muted); }
-.exmenu-caret.right { transform:rotate(-45deg); margin:0 4px 0 0; }
-.exmenu-caret.back { transform:rotate(135deg); margin:0 2px 0 4px; }
-.exmenu-list button.exmenu-back { color:var(--muted); }
-.exmenu-title { padding:6px 8px 4px; font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; border-top:1px solid var(--line); margin-top:2px; }
-@media (max-width:760px) { .exmenu-list button { min-height:38px; } }
+.example-line { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.example-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
+.ex-list { list-style:none; margin:0 -6px; padding:0; display:flex; flex-direction:column; }
+.ex-list button { width:100%; text-align:left; background:none; border:none; border-radius:5px; padding:5px 8px; min-height:30px; color:var(--text); }
+.ex-list button:hover, .ex-list button:focus-visible { background:#2b3948; outline:none; }
+.ex-list button.sel { color:var(--accent2); font-weight:600; background:#ffffff0a; }
+@media (max-width:760px) { .ex-list button { min-height:38px; } }
 .row2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; align-items:end; }
 .row3 { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); gap:8px; align-items:end; }
 .rowname { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:8px; align-items:center; }
@@ -181,6 +189,9 @@ table.stats td:last-child { text-align:right; color:var(--text); font-variant-nu
     .panel { position:relative; }
     /* 16px stops iOS from zooming into a focused input; larger touch targets */
     input[type=number], select, textarea.formula { font-size:16px; min-height:40px; }
+    .formula-editor .cm-content { font-size:16px; }
+    .formula-wrap.expanded .formula-editor { top:8px; bottom:auto; height:60dvh; left:8px; right:8px; }
+    .formula-wrap.expanded .formula-expand { right:14px; bottom:auto; top:calc(8px + 60dvh - 34px); }
     button { min-height:40px; }
     details.sec > summary { padding:12px; }
     .icon-btn { width:40px; height:40px; }

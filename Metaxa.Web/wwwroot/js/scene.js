@@ -14,6 +14,9 @@ let highlight = null;     // overlay of the selected / hovered surface (child of
 let picker = null;        // .NET object told about clicked triangles (OnTrianglePicked), or null when picking is off
 let pressX = 0, pressY = 0, pressId = -1, pressMoved = false;
 const raycaster = new THREE.Raycaster();
+let clipPlanes = [];      // the exact cut: one THREE.Plane the surface is clipped at, or none
+let triad = null;         // the axis triad in the bottom-right corner: { scene, camera } (as in ParaView)
+let triadSize = 120;       // its square in CSS pixels (smaller on phones)
 const highlightMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 const highlightEdgeMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
 
@@ -45,6 +48,7 @@ function levelColor(t) {
 
 const levelMaterial = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
+    clipping: true,                       // the exact cut (clipping_planes chunks below)
     polygonOffset: true,
     polygonOffsetFactor: 1,
     polygonOffsetUnits: 1,
@@ -63,11 +67,13 @@ const levelMaterial = new THREE.ShaderMaterial({
         attribute float value;
         varying float vT;
         varying vec3 vViewPos;
+        #include <clipping_planes_pars_vertex>
         void main() {
             vT = value;
-            vec4 mv = modelViewMatrix * vec4(position, 1.0);
-            vViewPos = mv.xyz;
-            gl_Position = projectionMatrix * mv;
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            vViewPos = mvPosition.xyz;
+            gl_Position = projectionMatrix * mvPosition;
+            #include <clipping_planes_vertex>
         }
     `,
     fragmentShader: /* glsl */ `
@@ -76,7 +82,9 @@ const levelMaterial = new THREE.ShaderMaterial({
         uniform float uLineWidth;
         varying float vT;
         varying vec3 vViewPos;
+        #include <clipping_planes_pars_fragment>
         void main() {
+            #include <clipping_planes_fragment>
             vec3 color;
             if (vT < -0.5) {
                 color = vec3(0.30);                                     // undefined
@@ -106,6 +114,7 @@ export function init(hostElement) {
     host = hostElement;
 
     renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.localClippingEnabled = true;     // the exact cut clips the surface materials (not the box or the triad)
     host.appendChild(renderer.domElement);
 
     scene = new THREE.Scene();
@@ -151,6 +160,8 @@ export function init(hostElement) {
     }, { capture: true });
     canvas.style.cursor = "";
 
+    triad = createTriad();
+
     resizeObserver = new ResizeObserver(resize);
     resizeObserver.observe(host);
     window.addEventListener("resize", resize);
@@ -162,6 +173,77 @@ export function init(hostElement) {
 function render() {
     controls.update();
     renderer.render(scene, camera);
+    renderTriad();
+}
+
+// ---- axis triad: x, y, z arrows in the bottom-right corner that turn with the camera (as in ParaView) ----
+
+const TRIAD_COLORS = [0xe5534b, 0x57ab5a, 0x539bf5];     // x red, y green, z blue
+
+function createTriad() {
+    const tScene = new THREE.Scene();
+    const tCamera = new THREE.OrthographicCamera(-1.55, 1.55, 1.55, -1.55, 0.1, 10);
+    tScene.add(new THREE.AmbientLight(0xffffff, 1.1));
+    const light = new THREE.DirectionalLight(0xffffff, 1.6);
+    light.position.set(0.4, 0.7, 1);
+    tCamera.add(light);
+    tScene.add(tCamera);
+
+    const shaft = new THREE.CylinderGeometry(0.085, 0.085, 0.72, 20);
+    const head = new THREE.ConeGeometry(0.19, 0.38, 24);
+    shaft.translate(0, 0.36, 0);           // from the origin along +y (cylinders and cones point along y)
+    head.translate(0, 0.91, 0);
+    const toAxis = [new THREE.Euler(0, 0, -Math.PI / 2), new THREE.Euler(0, 0, 0), new THREE.Euler(Math.PI / 2, 0, 0)];
+    const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, 1)];
+    ["x", "y", "z"].forEach((name, i) => {
+        const mat = new THREE.MeshLambertMaterial({ color: TRIAD_COLORS[i] });
+        const arrow = new THREE.Group();
+        arrow.add(new THREE.Mesh(shaft, mat), new THREE.Mesh(head, mat));
+        arrow.rotation.copy(toAxis[i]);
+        tScene.add(arrow);
+        const label = triadLabel(name, TRIAD_COLORS[i]);
+        label.position.copy(dirs[i]).multiplyScalar(1.33);
+        tScene.add(label);
+    });
+    tScene.add(new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), new THREE.MeshLambertMaterial({ color: 0xc9d6e3 })));
+    return { scene: tScene, camera: tCamera };
+}
+
+function triadLabel(text, color) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    g.font = "bold 44px system-ui, 'Segoe UI', sans-serif";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillStyle = "#" + new THREE.Color(color).getHexString();
+    g.fillText(text, 32, 34);
+    const texture = new THREE.CanvasTexture(c);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, depthTest: false }));
+    sprite.scale.setScalar(0.5);
+    return sprite;
+}
+
+/** Draws the triad over the scene: its camera looks at the origin from the main camera's direction, with its up. */
+function renderTriad() {
+    if (!triad) return;
+    const size = triadSize, margin = 8;
+    const w = renderer.domElement.clientWidth, h = renderer.domElement.clientHeight;
+    if (w < size * 2 || h < size * 2) return;
+    const tc = triad.camera;
+    tc.position.subVectors(camera.position, controls.target).normalize().multiplyScalar(4);
+    tc.up.copy(camera.up);
+    tc.lookAt(0, 0, 0);
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.setScissorTest(true);
+    renderer.setScissor(w - size - margin, margin, size, size);    // from the bottom left, in CSS pixels
+    renderer.setViewport(w - size - margin, margin, size, size);
+    renderer.render(triad.scene, tc);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, w, h);
+    renderer.autoClear = true;
 }
 
 function resize() {
@@ -175,6 +257,7 @@ function resize() {
     camera.updateProjectionMatrix();
     levelMaterial.uniforms.uLineWidth.value = 1.0 * renderer.getPixelRatio();   // same thickness on hi-dpi screens
     controls.handleResize();             // the trackball maps the pointer to the canvas rectangle
+    triadSize = isNarrow() ? 88 : 120;
     render();
 }
 
@@ -250,11 +333,16 @@ export function isNarrow() {
  * undefined) the triangles show the levels of that function instead of the colours. With quadratic = true every 4 triangles
  * are one face split through its edge midpoints (a P2 solution: (a, mab, mda), (mab, b, mbd), (mda, mbd, d), centre):
  * the lines then show only the face's own edges, each as two segments through its midpoint (curved for curved P2).
+ * The exact cut: triangles from cutStart on are the cut plane, their lines are cutLineBytes (6 floats per segment), and the
+ * surface materials are clipped at plane [nx, ny, nz, c]; without it (null) nothing is clipped.
  */
-export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic) {
+export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, cutStart, cutLineBytes, plane) {
     clearMesh();
+    setClipPlane(plane);
     const positions = asFloat32(positionBytes);
     if (positions.length === 0) return;
+    const nTri = positions.length / 9;
+    cutStart ??= nTri;
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
@@ -263,10 +351,43 @@ export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic) {
     if (valueBytes) geometry.setAttribute("value", new THREE.BufferAttribute(new Float32Array(asFloat32(valueBytes)), 1));
 
     mesh = new THREE.Mesh(geometry, valueBytes ? levelMaterial : material);
-    wire = new THREE.LineSegments(quadratic ? faceEdges(positions) : new THREE.WireframeGeometry(geometry), wireMaterial);
+    wire = new THREE.LineSegments(cutStart < nTri
+        ? surfaceAndCutLines(positions.subarray(0, cutStart * 9), quadratic, cutLineBytes)
+        : quadratic ? faceEdges(positions) : new THREE.WireframeGeometry(geometry), wireMaterial);
     wire.visible = wireVisible;
     mesh.add(wire);
     scene.add(mesh);
+}
+
+/**
+ * The exact cut: the surface triangles (the first cutStart) get their usual lines, the cut triangles the lines C# sent
+ * (the traces of the tetrahedra on the plane: no diagonals of the quadrilaterals, no P2 sub-triangles).
+ */
+function surfaceAndCutLines(surface, quadratic, cutLineBytes) {
+    let lines = new Float32Array(0);
+    if (surface.length > 0) {
+        if (quadratic) lines = faceEdges(surface).getAttribute("position").array;
+        else {
+            const g = new THREE.BufferGeometry();
+            g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(surface), 3));
+            const w = new THREE.WireframeGeometry(g);
+            lines = w.getAttribute("position").array;
+            g.dispose(); w.dispose();
+        }
+    }
+    const cut = cutLineBytes ? asFloat32(cutLineBytes) : new Float32Array(0);
+    const all = new Float32Array(lines.length + cut.length);
+    all.set(lines, 0);
+    all.set(cut, lines.length);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(all, 3));
+    return geometry;
+}
+
+/** The plane [nx, ny, nz, c] the surface materials are clipped at (kept where n·p + c ≥ 0), or none (null). */
+function setClipPlane(plane) {
+    clipPlanes = plane ? [new THREE.Plane(new THREE.Vector3(plane[0], plane[1], plane[2]), plane[3])] : [];
+    for (const m of [material, levelMaterial, wireMaterial, highlightMaterial, highlightEdgeMaterial]) m.clippingPlanes = clipPlanes;
 }
 
 /**
@@ -319,7 +440,8 @@ function pick(clientX, clientY) {
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    const hit = raycaster.intersectObject(mesh, false)[0];
+    // the first hit that is not clipped away (the raycaster does not know the clip plane)
+    const hit = raycaster.intersectObject(mesh, false).find(h => clipPlanes.every(p => p.distanceToPoint(h.point) >= -1e-9));
     picker.invokeMethodAsync("OnTrianglePicked", hit && hit.faceIndex !== undefined ? hit.faceIndex : -1);   // -1: beside the model
 }
 
@@ -374,6 +496,8 @@ export function dispose() {
     resizeObserver?.disconnect();
     window.removeEventListener("resize", resize);
     clearMesh();
+    triad?.scene.traverse(o => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); });
+    triad = null;
     controls.dispose();
     renderer.dispose();
     renderer.domElement.remove();

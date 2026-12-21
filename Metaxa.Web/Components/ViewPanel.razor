@@ -36,6 +36,13 @@ else
                        @oninput="e => Change(() => Options.Clip = double.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
             </label>
             <label class="check"><input type="checkbox" checked="@Options.ClipFlip" @onchange="e => Change(() => Options.ClipFlip = (bool)e.Value!)" /> keep the other side</label>
+            <div class="seg" role="radiogroup" aria-label="The cut shows">
+                <span class="field-label">The cut shows</span>
+                <label class="check" title="The tetrahedra whose centre is on the kept side, with their faces inside: the mesh">
+                    <input type="radio" name="cutmode" checked="@(!Options.ExactCut)" @onchange="() => Change(() => Options.ExactCut = false)" /> tetrahedra</label>
+                <label class="check" title="The plane itself, cut exactly through the tetrahedra (exact levels of a P1 solution), the surface clipped at it">
+                    <input type="radio" name="cutmode" checked="@Options.ExactCut" @onchange="() => Change(() => Options.ExactCut = true)" /> exact plane</label>
+            </div>
         }
         <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
         @if (Options.Wireframe && Options.ColorMode == ColorMode.Solution && SolutionIsP2)

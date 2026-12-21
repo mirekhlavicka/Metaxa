@@ -5,18 +5,13 @@
     <code>and</code> / <code>or</code> / <code>not</code> combine them.</p>
 
 <Section Title="Inequalities">
-    <div class="field">
+    <div class="example-line">
         <span class="field-label">Example</span>
-        <ExampleMenu Selected="@Inputs.ExampleName" OnPick="OnExampleSelected" />
+        <span class="example-name" title="@Inputs.ExampleName">@(Inputs.ExampleName is { Length: > 0 } name ? name : "(own formula)")</span>
+        <button type="button" class="link" @onclick="() => OnShowExamples.InvokeAsync()">All examples</button>
     </div>
-    @if (Examples.LoadErrors.Count > 0)
-    {
-        <div class="hint warn">Some examples could not be read (wwwroot/examples):
-            <ul>@foreach (var error in Examples.LoadErrors) { <li>@error</li> }</ul></div>
-    }
-    <textarea class="formula @Invalid(SettingsField.Constraints)" spellcheck="false" autocapitalize="off" autocomplete="off"
-              @bind="Inputs.Constraints" @bind:event="oninput" @bind:after="OnConstraintsEdited"
-              placeholder="(empty: the whole box is meshed)" aria-label="Inequalities"></textarea>
+    <FormulaEditor Class="@Invalid(SettingsField.Constraints)" @bind-Value="Inputs.Constraints" @bind-Value:after="OnConstraintsEdited"
+                   Placeholder="(empty: the whole box is meshed)" AriaLabel="Inequalities" />
     @if (Inputs.FieldError is { Field: SettingsField.Constraints })
     {
         <div class="field-error">@Inputs.FieldError.Message</div>
@@ -173,8 +168,8 @@
     [Parameter] public EventCallback OnBuild { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
-    /// <summary>An example was picked from the list (Inputs already hold it).</summary>
-    [Parameter] public EventCallback<Example> OnExamplePicked { get; set; }
+    /// <summary>"All examples": the shell opens the Examples tool.</summary>
+    [Parameter] public EventCallback OnShowExamples { get; set; }
 
     /// <summary>Typing made the constraints match another example, or none (""): for the address.</summary>
     [Parameter] public EventCallback<string> OnExampleNameChanged { get; set; }
@@ -378,12 +373,6 @@
     private async Task BoxFromMeshAsync()
     {
         if (await LoadAsync() is LoadedMesh mesh) Inputs.SetBoxAround(mesh);
-    }
-
-    private async Task OnExampleSelected(Example ex)
-    {
-        Inputs.Apply(ex);
-        await OnExamplePicked.InvokeAsync(ex);
     }
 
     private async Task OnConstraintsEdited()

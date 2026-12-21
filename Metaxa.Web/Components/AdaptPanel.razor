@@ -9,8 +9,7 @@
 else
 {
     <Section Title="Function g(x, y, z)">
-        <textarea class="formula" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Function g"
-                  @bind="Inputs.Function" @bind:event="oninput" @bind:after="SettingsChanged"></textarea>
+        <FormulaEditor @bind-Value="Inputs.Function" @bind-Value:after="SettingsChanged" AriaLabel="Function g" />
         <label>
             Examples
             <select value="" @onchange="PickExample">

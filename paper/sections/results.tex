@@ -580,12 +580,12 @@ $0.05<x^2+y^2<0.1$ (one piece, genus 1; quality mode, $21\times21\times30$ cells
 smallest dihedral angle $17.5^\circ$). Hot fluid flows in the bore (Robin, $\alpha=5$, fluid temperature
 $0.2+0.8\,e^{-1.2(z+1.4)}$), the rim of the blade touches a cold casing with a band heater
 ($u=0.8\,e^{-40(z-0.5)^2}$), both faces of the blade lose heat (Robin, $\alpha=0.5$), and the ends are
-insulated. The conditions are attached by the text of the leaves, as a user writes them. P1 needs 32 CG
+insulated. The conditions are attached by the text of the leaves. P1 needs 32 CG
 iterations and curved P2 ($52\,076$ unknowns) 64. The boundary data on the rim are not resolved by the mesh
-as built (interpolation error $0.077$ of their range); adapting to them with tolerance $0.01$ splits only
-along one turn of the rim, at the heater, and adds 387 vertices on surfaces and 22 on the curves where the rim
-meets the blade faces. Every one of them lies on the exact cylinder, or on the exact intersection of cylinder
-and helicoid; the error falls to $0.0099$ with 9\,084 instead of 8\,481 vertices.
+as built (error $0.077$ of their range); adapting to them with tolerance $0.01$ splits only
+along the rim at the heater and adds 387 vertices on surfaces and 22 on the curves where the rim
+meets the blade faces. All of them lie on the exact cylinder or on its exact intersection with a
+helicoid; the error falls to $0.0099$ with 9\,084 instead of 8\,481 vertices.
 
 \begin{figure}[tbp]
 \centering

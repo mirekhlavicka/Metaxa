@@ -173,3 +173,7 @@ LaTeX source of a scientific article describing it.
   - Answered 2026-12-19 in the main project (notes/implementation-since-draft.md, "Why the star needs straightened P2
     edges"). The cause is a narrow feature after all: thin fins of the star surface. Correct the "no narrow feature"
     wording in the paper.
+- Layout 2026-12-21: standard float parameters in `main.tex` (topfraction 0.9, bottomfraction 0.8, textfraction 0.07,
+  floatpagefraction 0.7, topnumber 3, totalnumber 4; with `placeins` [section]); 59 pages, floats 0-2 pages after their
+  first mention except the float-dense start of Results (3-4, accepted). Screw paragraph trimmed one line so it no longer
+  spills alone under its figure. `arxiv.sh` re-run (59 pages, 21 figures, 13 tables; notes/arxiv-submission.md updated).

@@ -22,6 +22,12 @@ public sealed class ViewOptions
     public ClipAxis ClipAxis { get; set; } = ClipAxis.None;
     public double Clip { get; set; } = 0.5;
     public bool ClipFlip { get; set; }
+
+    /// <summary>
+    /// The clip shows the exact plane (the polygons where it cuts the tetrahedra, exact levels of a P1 function; the surface
+    /// clipped on the GPU) instead of the tetrahedra on the kept side (the default: shows the mesh inside).
+    /// </summary>
+    public bool ExactCut { get; set; }
     public ColorMode ColorMode { get; set; } = ColorMode.Surface;
     public bool Wireframe { get; set; } = true;
 

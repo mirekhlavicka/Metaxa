@@ -1,0 +1,147 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@* A formula editor (CodeMirror 6, wwwroot/lib/codemirror/formula-editor.js, built from tools/formula-editor): colours,
+   brackets coloured by depth, the matching bracket at the cursor (2026-12-21, the user's wish for long formulas). Binds
+   like a textarea: @bind-Value, with @bind-Value:after for what the textarea did with @bind:after. The editor owns the
+   inside of the div: Blazor never renders into it (no child content). If the module cannot load, a plain textarea is
+   shown instead. *@
+@if (_failed)
+{
+    <textarea class="formula @Class" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="@Placeholder"
+              aria-label="@AriaLabel" value="@Value" @oninput="OnFallbackInput"></textarea>
+}
+else
+{
+    @* The expand button shows the same editor large over the app (a pseudo-modal: the frame becomes fixed), so the
+       editor is not created again and keeps the cursor and the undo history. *@
+    <div class="formula-wrap @(_expanded ? "expanded" : "")">
+        @if (_expanded)
+        {
+            <div class="formula-backdrop" @onclick="Collapse"></div>
+        }
+        <div class="formula-editor @Class" @ref="_host"></div>
+        <button type="button" class="formula-expand" @onclick="Toggle" aria-pressed="@(_expanded ? "true" : "false")"
+                title="@(_expanded ? "Back to the panel (Esc)" : "Edit in a large window")" aria-label="@(_expanded ? "Back to the panel" : "Edit in a large window")">
+            @if (_expanded)
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /></svg>
+            }
+            else
+            {
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg>
+            }
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter] public string? Value { get; set; }
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public string? Placeholder { get; set; }
+
+    /// <summary>Extra classes of the frame, e.g. "invalid".</summary>
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>The bundle with ?v= and a hash made at build time (see AddSceneJsHash in the project file).</summary>
+    private static readonly string ModuleUrl = "./lib/codemirror/formula-editor.js" + (
+        typeof(FormulaEditor).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>()
+            .FirstOrDefault(a => a.Key == "FormulaEditorHash")?.Value is { Length: >= 12 } hash
+            ? "?v=" + hash[..12].ToLowerInvariant()
+            : "");
+
+    private ElementReference _host;
+    private IJSObjectReference? _module, _editor;
+    private DotNetObjectReference<FormulaEditor>? _self;
+    private string _text = "";      // the text the editor holds (as far as .NET knows)
+    private bool _failed;
+    private bool _expanded;
+
+    private async Task Toggle()
+    {
+        _expanded = !_expanded;
+        await FocusAsync();
+    }
+
+    private async Task Collapse()
+    {
+        _expanded = false;
+        await FocusAsync();
+    }
+
+    /// <summary>Escape in the editor: the large window closes (in the panel it does nothing).</summary>
+    [JSInvokable]
+    public async Task OnEscape()
+    {
+        if (!_expanded) return;
+        _expanded = false;
+        StateHasChanged();
+        await FocusAsync();
+    }
+
+    private async Task FocusAsync()
+    {
+        await Task.Yield();          // after the render that moved the frame
+        try { if (_editor is not null) await _editor.InvokeVoidAsync("focus"); }
+        catch (JSException) { }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        _text = Value ?? "";
+        try
+        {
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", ModuleUrl);
+            _editor = await _module.InvokeAsync<IJSObjectReference>("create", _host, _text, _self,
+                new { ariaLabel = AriaLabel, placeholder = Placeholder });
+        }
+        catch (JSException)
+        {
+            _failed = true;          // the plain textarea
+            StateHasChanged();
+            return;
+        }
+        if ((Value ?? "") != _text) await SetEditorAsync();    // changed while the module loaded
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_editor is not null && (Value ?? "") != _text) await SetEditorAsync();
+    }
+
+    private async Task SetEditorAsync()
+    {
+        _text = Value ?? "";
+        try { await _editor!.InvokeVoidAsync("setValue", _text); }
+        catch (JSException) { }
+    }
+
+    private Task OnFallbackInput(ChangeEventArgs e) => OnChanged(e.Value as string ?? "");
+
+    /// <summary>The user changed the text (called by the editor, or the fallback textarea).</summary>
+    [JSInvokable]
+    public async Task OnChanged(string text)
+    {
+        _text = text;
+        await ValueChanged.InvokeAsync(text);
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_editor is not null)
+            {
+                await _editor.InvokeVoidAsync("destroy");
+                await _editor.DisposeAsync();
+            }
+            if (_module is not null) await _module.DisposeAsync();
+        }
+        catch (JSException) { }
+        catch (JSDisconnectedException) { }
+        _self?.Dispose();
+    }
+}

@@ -9,11 +9,10 @@
 else
 {
     <Section Title="Equation">
-        <label>
-            Right side f(x, y, z)
-            <textarea class="formula" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Right side f"
-                      @bind="Inputs.Source" @bind:event="oninput"></textarea>
-        </label>
+        <div class="field">
+            <span class="field-label">Right side f(x, y, z)</span>
+            <FormulaEditor @bind-Value="Inputs.Source" AriaLabel="Right side f" />
+        </div>
         <NumberInput Label="Conductivity k" Title="A positive constant" @bind-Value="Inputs.Conductivity" min="0.001" step="0.1" />
         <label>
             Elements

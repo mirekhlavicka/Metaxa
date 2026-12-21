@@ -33,10 +33,18 @@
     <GetFileHash Files="wwwroot/js/scene.js" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="SceneJsHash" />
     </GetFileHash>
+    <!-- the same for the formula editor (CodeMirror bundle, built from tools/formula-editor) -->
+    <GetFileHash Files="wwwroot/lib/codemirror/formula-editor.js" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="FormulaEditorHash" />
+    </GetFileHash>
     <ItemGroup>
       <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
         <_Parameter1>SceneJsHash</_Parameter1>
         <_Parameter2>$(SceneJsHash)</_Parameter2>
+      </AssemblyAttribute>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>FormulaEditorHash</_Parameter1>
+        <_Parameter2>$(FormulaEditorHash)</_Parameter2>
       </AssemblyAttribute>
     </ItemGroup>
   </Target>
