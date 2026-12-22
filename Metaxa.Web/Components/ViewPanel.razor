@@ -7,31 +7,65 @@ else
 {
     var st = Mesh.Statistics;
     <Section Title="Display">
-        <div class="row2">
-            <label>
-                Clip along
-                <select value="@Options.ClipAxis" @onchange="OnClipAxis">
-                    <option value="None">none</option>
-                    <option value="X">x</option>
-                    <option value="Y">y</option>
-                    <option value="Z">z</option>
-                </select>
+        <label>
+            Colour
+            <select value="@Options.ColorMode" @onchange="e => Change(() => Options.ColorMode = Enum.Parse<ColorMode>((string)e.Value!))">
+                <option value="Surface">by surface</option>
+                <option value="Quality">by quality</option>
+                <option value="Function" disabled="@(Function is null)">levels of g</option>
+                <option value="Error" disabled="@(Function is null)">error of g</option>
+                <option value="Solution" disabled="@(!HasSolution)">solution u</option>
+            </select>
+        </label>
+        <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
+        <label class="check" title="The sharp edges of the model: boundary edges where two different surfaces meet, drawn as thick lines">
+            <input type="checkbox" checked="@Options.FeatureCurves" @onchange="e => Change(() => Options.FeatureCurves = (bool)e.Value!)" /> feature curves</label>
+        <label class="check" title="Shade the curved surfaces smoothly with their exact normals (from the inequalities); sharp edges stay sharp. The outline stays that of the triangles">
+            <input type="checkbox" checked="@Options.Smooth" @onchange="e => Change(() => Options.Smooth = (bool)e.Value!)" /> smooth shading</label>
+        @if (Options.Smooth)
+        {
+            <label title="A white highlight (Blinn-Phong, as ParaView's Specular): shows how the surfaces bend. 0 = matte">
+                Gloss
+                <input type="range" min="0" max="1" step="0.05" value="@Options.Gloss.ToString(CultureInfo.InvariantCulture)"
+                       @oninput="OnGloss" />
             </label>
-            <label>
-                Colour
-                <select value="@Options.ColorMode" @onchange="e => Change(() => Options.ColorMode = Enum.Parse<ColorMode>((string)e.Value!))">
-                    <option value="Surface">by surface</option>
-                    <option value="Quality">by quality</option>
-                    <option value="Function" disabled="@(Function is null)">levels of g</option>
-                    <option value="Error" disabled="@(Function is null)">error of g</option>
-                    <option value="Solution" disabled="@(!HasSolution)">solution u</option>
-                </select>
-            </label>
-        </div>
+        }
+        @if (Options.Wireframe && Options.ColorMode == ColorMode.Solution && SolutionIsP2)
+        {
+            <label class="check" title="A P2 face is drawn as 4 triangles through its edge midpoints; they are not elements of the mesh">
+                <input type="checkbox" checked="@Options.SubTriangles" @onchange="e => Change(() => Options.SubTriangles = (bool)e.Value!)" /> show the P2 sub-triangles</label>
+        }
+        @if (Options.ColorMode is ColorMode.Function or ColorMode.Solution)
+        {
+            <label class="check" title="The colours change smoothly with the value instead of in 16 levels (the same viridis palette)">
+                <input type="checkbox" checked="@Options.Continuous" @onchange="OnContinuous" /> continuous scale</label>
+            <label class="check"><input type="checkbox" checked="@Options.Contours" @onchange="OnContours" /> contour lines between the levels</label>
+        }
+        <label class="check" title="Hover over the model (tap on a touch screen) to see the coordinates, the surface and the value shown by the colours at that point">
+            <input type="checkbox" checked="@Options.Probe" @onchange="OnProbe" /> show the value under the cursor</label>
+        <button @onclick="OnResetView">Reset the camera</button>
+    </Section>
+
+    <Section Title="Clip plane" Note="@ClipNote">
+        <label>
+            Clip along
+            <select value="@Options.ClipAxis" @onchange="OnClipAxis">
+                <option value="None">none</option>
+                <option value="X">x</option>
+                <option value="Y">y</option>
+                <option value="Z">z</option>
+                <option value="View">facing the view</option>
+            </select>
+        </label>
+        @if (Options.ClipAxis == ClipAxis.View)
+        {
+            <p class="hint">The plane faces the camera as it was when chosen; it stays when you rotate, so the cut can be seen from the side.</p>
+            <button @onclick="OnTakeView">Face the current view again</button>
+        }
         @if (Options.ClipAxis != ClipAxis.None)
         {
             <label>
-                Clip position
+                Position
                 <input type="range" min="0" max="1" step="0.005" value="@Options.Clip.ToString(CultureInfo.InvariantCulture)"
                        @oninput="e => Change(() => Options.Clip = double.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
             </label>
@@ -44,18 +78,48 @@ else
                     <input type="radio" name="cutmode" checked="@Options.ExactCut" @onchange="() => Change(() => Options.ExactCut = true)" /> exact plane</label>
             </div>
         }
-        <label class="check"><input type="checkbox" checked="@Options.Wireframe" @onchange="OnWireframe" /> wireframe</label>
-        @if (Options.Wireframe && Options.ColorMode == ColorMode.Solution && SolutionIsP2)
-        {
-            <label class="check" title="A P2 face is drawn as 4 triangles through its edge midpoints; they are not elements of the mesh">
-                <input type="checkbox" checked="@Options.SubTriangles" @onchange="e => Change(() => Options.SubTriangles = (bool)e.Value!)" /> show the P2 sub-triangles</label>
-        }
-        @if (Options.ColorMode is ColorMode.Function or ColorMode.Solution)
-        {
-            <label class="check"><input type="checkbox" checked="@Options.Contours" @onchange="OnContours" /> contour lines between the levels</label>
-        }
-        <button @onclick="OnResetView">Reset the camera</button>
     </Section>
+
+    @if (Options.ColorMode is ColorMode.Function or ColorMode.Solution)
+    {
+        string name = Options.ColorMode == ColorMode.Solution ? "u" : "g";
+        <Section Title="Isosurfaces" Note="@IsoNote">
+            <label class="check"><input type="checkbox" checked="@Options.Isosurfaces" @onchange="e => Change(() => Options.Isosurfaces = (bool)e.Value!)" /> show isosurfaces of @name</label>
+            @if (Options.Isosurfaces)
+            {
+                <div class="seg" role="radiogroup" aria-label="Isosurface levels">
+                    <label class="check"><input type="radio" name="isomode" checked="@(!Options.IsoMany)" @onchange="() => Change(() => Options.IsoMany = false)" /> one level</label>
+                    <label class="check"><input type="radio" name="isomode" checked="@Options.IsoMany" @onchange="() => Change(() => Options.IsoMany = true)" /> evenly spaced</label>
+                </div>
+                @if (Options.IsoMany)
+                {
+                    <label>
+                        Number of levels
+                        <select value="@Options.IsoCount" @onchange="e => Change(() => Options.IsoCount = int.Parse((string)e.Value!))">
+                            @for (int n = 2; n <= 8; n++)
+                            {
+                                <option value="@n">@n</option>
+                            }
+                        </select>
+                    </label>
+                }
+                else
+                {
+                    <label>
+                        @name =
+                        <input type="range" min="0" max="1" step="0.002" value="@Options.IsoFraction.ToString(CultureInfo.InvariantCulture)"
+                               @oninput="e => Change(() => Options.IsoFraction = double.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
+                    </label>
+                    <NumberInput TValue="double" Value="IsoValue" ValueChanged="SetIsoValue" aria-label="@($"isosurface level of {name}")" />
+                }
+                <div class="seg" role="radiogroup" aria-label="The model's surface">
+                    <span class="field-label">The model's surface</span>
+                    <label class="check"><input type="radio" name="isoboundary" checked="@(Options.IsoBoundary == IsoBoundary.Transparent)" @onchange="() => Change(() => Options.IsoBoundary = IsoBoundary.Transparent)" /> transparent</label>
+                    <label class="check"><input type="radio" name="isoboundary" checked="@(Options.IsoBoundary == IsoBoundary.Hidden)" @onchange="() => Change(() => Options.IsoBoundary = IsoBoundary.Hidden)" /> hidden</label>
+                </div>
+            }
+        </Section>
+    }
 
     <Section Title="@(Options.ColorMode switch { ColorMode.Quality => "Quality scale", ColorMode.Function => "Levels of g", ColorMode.Error => "Error of g", ColorMode.Solution => "Solution u", _ => "Surfaces" })">
         @if (Options.ColorMode == ColorMode.Error)
@@ -67,11 +131,11 @@ else
         }
         else if (Options.ColorMode == ColorMode.Solution)
         {
-            <p class="hint">The solution u of the FEM Poisson tool, 16 levels between its smallest and largest value (the scale is over the view).</p>
+            <p class="hint">The solution u of the FEM Poisson tool, @(Options.Continuous ? "continuous colours" : "16 levels") between its smallest and largest value (the scale is over the view).</p>
         }
         else if (Options.ColorMode == ColorMode.Function)
         {
-            <p class="hint">g = <code>@Function</code>, 16 levels between its smallest and largest value at the vertices (the scale is over the view); grey where g is undefined. Set g in the Adapt tool.</p>
+            <p class="hint">g = <code>@Function</code>, @(Options.Continuous ? "continuous colours" : "16 levels") between its smallest and largest value at the vertices (the scale is over the view); grey where g is undefined. Set g in the Adapt tool.</p>
         }
         else if (Options.ColorMode == ColorMode.Quality)
         {
@@ -172,6 +236,56 @@ else
     [Parameter] public string? Function { get; set; }
 
     [Parameter] public EventCallback OnContoursChanged { get; set; }
+
+    /// <summary>The continuous scale changed: only the shader changes, no new drawing.</summary>
+    [Parameter] public EventCallback OnContinuousChanged { get; set; }
+
+    private Task OnContinuous(ChangeEventArgs e)
+    {
+        Options.Continuous = e.Value is true;
+        return OnContinuousChanged.InvokeAsync();
+    }
+    [Parameter] public EventCallback OnProbeChanged { get; set; }
+
+    /// <summary>The gloss changed: only the materials change, no new drawing.</summary>
+    [Parameter] public EventCallback OnGlossChanged { get; set; }
+
+    private Task OnGloss(ChangeEventArgs e)
+    {
+        Options.Gloss = double.Parse((string)e.Value!, CultureInfo.InvariantCulture);
+        return OnGlossChanged.InvokeAsync();
+    }
+
+    /// <summary>The clip plane faces the current view: the shell takes the camera direction and draws.</summary>
+    [Parameter] public EventCallback OnTakeView { get; set; }
+
+    /// <summary>The state of the clip in the section's head, so it shows when the section is closed.</summary>
+    private string? ClipNote => Options.ClipAxis == ClipAxis.None ? null
+        : $"{(Options.ClipAxis == ClipAxis.View ? "view" : Options.ClipAxis.ToString().ToLowerInvariant())}{(Options.ExactCut ? ", exact" : "")}";
+
+    /// <summary>The isosurfaces in the section's head.</summary>
+    private string? IsoNote => !Options.Isosurfaces ? null
+        : Options.IsoMany ? $"{Options.IsoCount} levels"
+        : $"{(Options.ColorMode == ColorMode.Solution ? "u" : "g")} = {IsoValue.ToString("G4", CultureInfo.InvariantCulture)}";
+
+    /// <summary>The range of the function the levels show (isosurface values).</summary>
+    [Parameter] public double LevelLow { get; set; }
+    [Parameter] public double LevelHigh { get; set; } = 1;
+
+    /// <summary>The single isosurface level as a value, rounded to about 4 digits of the range (for the input).</summary>
+    private double IsoValue
+    {
+        get
+        {
+            double range = LevelHigh - LevelLow, v = LevelLow + Options.IsoFraction * range;
+            if (!(range > 0)) return v;
+            int decimals = Math.Clamp(4 - (int)Math.Floor(Math.Log10(range)), 0, 15);
+            return Math.Round(v, decimals);
+        }
+    }
+
+    private Task SetIsoValue(double v) => Change(() =>
+        Options.IsoFraction = LevelHigh > LevelLow ? Math.Clamp((v - LevelLow) / (LevelHigh - LevelLow), 0, 1) : 0.5);
     [Parameter] public EventCallback OnResetView { get; set; }
 
     private MeshDiagnosis? _diagnosis;
@@ -238,16 +352,23 @@ else
     }
 
     /// <summary>A new clip axis; along y the other side is kept by default.</summary>
-    private Task OnClipAxis(ChangeEventArgs e) => Change(() =>
+    private Task OnClipAxis(ChangeEventArgs e)
     {
         Options.ClipAxis = Enum.Parse<ClipAxis>((string)e.Value!);
         Options.ClipFlip = Options.ClipAxis == ClipAxis.Y;
-    });
+        return Options.ClipAxis == ClipAxis.View ? OnTakeView.InvokeAsync() : OnRedraw.InvokeAsync();
+    }
 
     private Task OnContours(ChangeEventArgs e)
     {
         Options.Contours = e.Value is true;
         return OnContoursChanged.InvokeAsync();
+    }
+
+    private Task OnProbe(ChangeEventArgs e)
+    {
+        Options.Probe = (bool)e.Value!;
+        return OnProbeChanged.InvokeAsync();
     }
 
     private Task OnWireframe(ChangeEventArgs e)

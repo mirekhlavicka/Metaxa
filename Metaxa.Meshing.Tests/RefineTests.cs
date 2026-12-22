@@ -119,6 +119,37 @@ public class RefineTests
     }
 
     [Fact]
+    public async Task The_projector_gives_the_surface_normals()
+    {
+        var m = await Build("sphere cut by two planes");                 // x*x+y*y+z*z < 0.81 and z < 0.3 and x < 0.4, box ±1
+        var p = new TetMesher.Projector(m);
+        int checkedVertices = 0;
+        for (int v = 0; v < m.VertexCount; v++)
+        {
+            ulong f = m.VertexFlags[v];
+            if (f == 0) continue;
+            for (int s = 0; s < 64; s++)
+            {
+                if ((f & (1UL << s)) == 0) continue;
+                Assert.True(p.Gradient(s, m.X[v], m.Y[v], m.Z[v], out double gx, out double gy, out double gz));
+                double len = Math.Sqrt(gx * gx + gy * gy + gz * gz);
+                var (ex, ey, ez) = s switch
+                {
+                    0 => (m.X[v], m.Y[v], m.Z[v]),                       // the sphere: radial
+                    1 => (0.0, 0.0, 1.0),                                // z < 0.3
+                    2 => (1.0, 0.0, 0.0),                                // x < 0.4
+                    _ => throw new InvalidOperationException($"surface {s}"),
+                };
+                double elen = Math.Sqrt(ex * ex + ey * ey + ez * ez);
+                double cos = (gx * ex + gy * ey + gz * ez) / (len * elen);
+                Assert.True(Math.Abs(Math.Abs(cos) - 1) < 1e-6, $"vertex {v}, surface {s}: cos {cos}");
+                checkedVertices++;
+            }
+        }
+        Assert.True(checkedVertices > 500, $"{checkedVertices} checked");
+    }
+
+    [Fact]
     public async Task Accurate_mesh_is_left_as_it_is()
     {
         var m = await Build("cube from max and abs");          // planes only: nothing to refine

@@ -91,8 +91,8 @@
 
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             <ViewPanel Mesh="_mesh" Options="_viewOptions" FaceCounts="_faceCounts" DrawnTriangles="_drawnTriangles"
-                       Function="@_shownFunction" HasSolution="CurrentSolution is not null" SolutionIsP2="@(CurrentSolution is { Elements: not Elements.P1 })"
-                       OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnResetView="ResetViewAsync" />
+                       Function="@_shownFunction" LevelLow="LevelRange.Low" LevelHigh="LevelRange.High" HasSolution="CurrentSolution is not null" SolutionIsP2="@(CurrentSolution is { Elements: not Elements.P1 })"
+                       OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnContinuousChanged="() => Scene.SetContinuousAsync(_viewOptions.Continuous)" OnProbeChanged="SetProbeAsync" OnTakeView="TakeViewAsync" OnGlossChanged="() => Scene.SetGlossAsync(_viewOptions.Gloss)" OnResetView="ResetViewAsync" />
         </div>
     </aside>
 
@@ -139,11 +139,15 @@
         {
             <div class="level-legend" title="@_shownFunction">
                 <div class="level-title">g = @_shownFunction</div>
-                <div class="level-bar">
-                    @for (int i = 0; i < MeshView.Levels; i++)
+                <div class="level-bar" style="@(_viewOptions.Continuous ? $"background:{MeshView.ContinuousCss()}" : null)">
+                    @if (!_viewOptions.Continuous)
                     {
-                        <span style="background:@MeshView.LevelCss(i)"></span>
+                        @for (int i = 0; i < MeshView.Levels; i++)
+                        {
+                            <span style="background:@MeshView.LevelCss(i)"></span>
+                        }
                     }
+                    @IsoTicks(_functionMin, _functionMax)
                 </div>
                 <div class="level-scale"><span>@Num(_functionMin)</span><span>@Num(0.5 * (_functionMin + _functionMax))</span><span>@Num(_functionMax)</span></div>
             </div>
@@ -152,11 +156,15 @@
         {
             <div class="level-legend">
                 <div class="level-title">solution u (FEM Poisson, f = @_solvedSource)</div>
-                <div class="level-bar">
-                    @for (int i = 0; i < MeshView.Levels; i++)
+                <div class="level-bar" style="@(_viewOptions.Continuous ? $"background:{MeshView.ContinuousCss()}" : null)">
+                    @if (!_viewOptions.Continuous)
                     {
-                        <span style="background:@MeshView.LevelCss(i)"></span>
+                        @for (int i = 0; i < MeshView.Levels; i++)
+                        {
+                            <span style="background:@MeshView.LevelCss(i)"></span>
+                        }
                     }
+                    @IsoTicks(_solutionMin, _solutionMax)
                 </div>
                 <div class="level-scale"><span>@Num(_solutionMin, _solutionMin, _solutionMax)</span><span>@Num(0.5 * (_solutionMin + _solutionMax), _solutionMin, _solutionMax)</span><span>@Num(_solutionMax, _solutionMin, _solutionMax)</span></div>
             </div>
@@ -237,6 +245,7 @@
         }
         _narrow = await Scene.IsNarrowAsync();
         Scene.TrianglePicked += index => _ = InvokeAsync(() => OnTrianglePickedAsync(index));
+        Scene.ProbeText = ProbeText;
         if (_narrow) _panelOpen = false;     // phones: start with the view
 
         // ?example=<name> (a shared link): start with that example; otherwise with the first of the menu (index.json),
@@ -963,12 +972,100 @@
                 _error = ex.Message;
             }
         }
+        double[]? isoLevels = IsoShown && function is not null ? _viewOptions.IsoLevels(low, high) : null;
         var drawing = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
-            _built, function, low, high, errors, _adapt.Tolerance, quadratic, _viewOptions.ExactCut);
+            _built, function, low, high, errors, _adapt.Tolerance, quadratic, _viewOptions.ExactCut, isoLevels, _viewOptions.ViewNormal,
+            _viewOptions.FeatureCurves, _viewOptions.Smooth);
         _drawnTriangles = drawing.Triangles;
-        if (await Scene.SetTrianglesAsync(drawing, quadratic is not null && !_viewOptions.SubTriangles) is string error) _error = $"Drawing failed: {error}";
+        if (await Scene.SetTrianglesAsync(drawing, quadratic is not null && !_viewOptions.SubTriangles,
+                isoLevels is null ? IsoBoundary.Solid : _viewOptions.IsoBoundary) is string error) _error = $"Drawing failed: {error}";
         await UpdatePickingAsync();
         await UpdateHighlightAsync();
+        await Scene.SetProbeAsync(_viewOptions.Probe);
+    }
+
+    private Task SetProbeAsync() => Scene.SetProbeAsync(_viewOptions.Probe);
+
+    /// <summary>The clip plane faces the camera as it is now (clip plane "facing the view").</summary>
+    private async Task TakeViewAsync()
+    {
+        if (await Scene.GetViewDirectionAsync() is { Length: 3 } d) _viewOptions.ViewNormal = d;
+        await Redraw();
+    }
+
+    /// <summary>Isosurfaces are drawn: switched on and the colours show levels of g or u.</summary>
+    private bool IsoShown => _viewOptions.Isosurfaces && _viewOptions.ColorMode is ColorMode.Function or ColorMode.Solution;
+
+    /// <summary>The range of the function the levels show (for the isosurfaces and the View panel).</summary>
+    private (double Low, double High) LevelRange => _viewOptions.ColorMode == ColorMode.Solution
+        ? (_solutionMin, _solutionMax) : (_functionMin, _functionMax);
+
+    /// <summary>Tick marks of the isosurface levels on the legend's bar.</summary>
+    private RenderFragment IsoTicks(double low, double high) => builder =>
+    {
+        if (!IsoShown || !(high > low)) return;
+        int seq = 0;
+        foreach (double level in _viewOptions.IsoLevels(low, high))
+        {
+            builder.OpenElement(seq++, "i");
+            builder.AddAttribute(seq++, "class", "iso-tick");
+            builder.AddAttribute(seq++, "style", $"left:{(100 * (level - low) / (high - low)).ToString("F2", CultureInfo.InvariantCulture)}%");
+            builder.AddAttribute(seq++, "title", $"isosurface {level.ToString("G4", CultureInfo.InvariantCulture)}");
+            builder.CloseElement();
+        }
+    };
+
+    private string? _probeFormula;                 // g compiled for the probe (exact values, colour mode Function)
+    private TetMesh? _probeMesh;
+    private Metaxa.Meshing.Expressions.Function3? _probeG;
+
+    /// <summary>
+    /// The probe's text for a point under the cursor (2026-12-22): the coordinates, the value the colours show there and
+    /// the surface. u is the FEM value at the point (P1 linear, P2 the quadratic shape functions), g is evaluated exactly,
+    /// quality and the error of g are per tetrahedron. Null: nothing to show.
+    /// </summary>
+    private string? ProbeText(SceneInterop.ProbeHit hit)
+    {
+        if (_view is null || _mesh is null) return null;
+        Span<double> l = stackalloc double[4];
+        if (!_view.ProbePoint(hit.Triangle, hit.W0, hit.W1, hit.W2, l)) return null;
+        int t = _view.TriangleTet[hit.Triangle];
+        int surface = _view.TriangleSurface[hit.Triangle];
+        static string G(double v) => double.IsFinite(v) ? v.ToString("G5", CultureInfo.InvariantCulture) : "undefined";
+        // coordinates: rounding noise (a cut at z = 0 gives z = 1e-16) shown as 0
+        double size = _built is null ? 1 : Math.Max(_built.XMax - _built.XMin, Math.Max(_built.YMax - _built.YMin, _built.ZMax - _built.ZMin));
+        string C(double v) => G(Math.Abs(v) < 1e-9 * size ? 0 : v);
+        var lines = new List<string> { $"x {C(hit.X)}, y {C(hit.Y)}, z {C(hit.Z)}" };
+        switch (_viewOptions.ColorMode)
+        {
+            case ColorMode.Solution when CurrentSolution is { } solution:
+                lines.Add($"u = {G(_view.ValueAt(t, l, solution.U, solution.Elements == Elements.P1 ? null : solution))}");
+                break;
+            case ColorMode.Function when _shownFunction is not null:
+                try
+                {
+                    if (_probeG is null || _probeFormula != _shownFunction || _probeMesh != _mesh)
+                    {
+                        _probeG = Metaxa.Meshing.Expressions.ExpressionCompiler.Compile(_shownFunction, _mesh.Settings.Meshes);
+                        (_probeFormula, _probeMesh) = (_shownFunction, _mesh);
+                    }
+                    lines.Add($"g = {G(_probeG(hit.X, hit.Y, hit.Z))}");
+                }
+                catch (FormatException)
+                {
+                }
+                break;
+            case ColorMode.Error when _errorReport?.Errors is { } errors && t < errors.Length:
+                lines.Add(double.IsNaN(errors[t]) ? "error of g: undefined"
+                    : $"error of g: {G(errors[t])} of the range ({(errors[t] / _adapt.Tolerance).ToString("0.##", CultureInfo.InvariantCulture)} × the tolerance)");
+                break;
+            case ColorMode.Quality:
+                lines.Add($"tetrahedron quality {_view.QualityOf(t).ToString("0.###", CultureInfo.InvariantCulture)}");
+                break;
+        }
+        lines.Add(surface >= 0 && _mesh.SurfaceLabels[surface] is string label ? $"surface {label}"
+            : surface == MeshView.IsoSurface ? "on an isosurface" : "cut through the mesh");
+        return string.Join("\n", lines);
     }
 
     private async Task SetContoursAsync()

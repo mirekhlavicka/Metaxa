@@ -102,14 +102,26 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
   the selection", to unselect); hovering a row highlights its surface. Elements: P1, P2 with curved boundary edges
   (on the exact surfaces) or P2 straight. "Solve" shows u by levels; "Adapt the mesh to the data" refines where f or
   the boundary values are not well resolved. Without any Dirichlet or Robin surface u is fixed up to a constant.
-* **View** - clip plane along x, y or z; the cut shows either the tetrahedra whose centre is on the kept side (the
-  default: the mesh inside is visible) or the exact plane (the surface clipped at it and the plane cut exactly through
-  the tetrahedra, so the levels of a P1 solution on it are exact; P2 is evaluated with its quadratic shape functions).
-  Small x / y / z arrows in the bottom-right corner of the view show its orientation. Colours by
-  surface (with legend), by quality, by the levels of g (with contour lines) or by the error of g, wireframe; statistics: vertices, tetrahedra, boundary faces, vertices on
-  curves and corners, min / mean quality, dihedral angles, boundary triangle angles, counts of the individual
-  operations, time. "Mesh check" (a separate step) reports the boundary's pieces, genus and pinches and the
-  tetrahedra lying clearly outside the domain (spikes and bridges). Mouse: rotate, zoom, pan.
+* **View**, in three sections:
+  * *Display* - colours by surface (with legend), by quality, by the levels of g, by the error of g or by the
+    solution u; wireframe; **feature curves** (the edges where two surfaces meet, as thick lines); **smooth shading**
+    (normals from the gradients of the inequalities, so curved surfaces look round and sharp edges stay sharp) with
+    a **gloss** slider (a white Blinn-Phong highlight, as ParaView's Specular); for levels of g and u a **continuous
+    scale** instead of 16 levels (viridis) and contour lines; **the value under the cursor** (x, y, z and u, g, the
+    quality or the error at the point, with the surface's name; on touch screens by a tap). All off by default.
+  * *Clip plane* - along x, y or z, or **facing the view** (the plane is taken from the camera once and stays when
+    rotating, so the cut can be seen from the side). The cut shows either the tetrahedra whose centre is on the kept
+    side (the default: the mesh inside is visible) or the exact plane (the surface clipped at it and the plane cut
+    exactly through the tetrahedra, so the levels of a P1 solution on it are exact; P2 is evaluated with its
+    quadratic shape functions; no wireframe on the cut, its outline drawn with the wireframe).
+  * *Isosurfaces* of u or g - one level (slider or number) or 2-8 evenly spaced levels, with the model's surface
+    transparent or hidden; marked on the legend bar. Exact for P1; a P2 solution is split into 8 tetrahedra.
+  
+  Small x / y / z arrows in the bottom-right corner of the view show its orientation. Statistics: vertices,
+  tetrahedra, boundary faces, vertices on curves and corners, min / mean quality, dihedral angles, boundary triangle
+  angles, counts of the individual operations, time. "Mesh check" (a separate step) reports the boundary's pieces,
+  genus and pinches and the tetrahedra lying clearly outside the domain (spikes and bridges). Mouse: rotate, zoom,
+  pan.
 
 ## Domain expressions
 
@@ -261,7 +273,8 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
 
 ## Third-party code
 
-* ThreeJS 0.186.0 (MIT), in `Metaxa.Web/wwwroot/lib/three`.
+* ThreeJS 0.186.0 (MIT), in `Metaxa.Web/wwwroot/lib/three`, with its TrackballControls and fat-line addons
+  (`examples/jsm/lines`).
 * CodeMirror 6 (MIT, Marijn Haverbeke and others), bundled into `Metaxa.Web/wwwroot/lib/codemirror/formula-editor.js`;
   the packages and the licence text are in `LICENSE.txt` there, the source of the bundle in `tools/formula-editor`.
 * `Metaxa.Meshing/Sdf/TriangleMeshDistance.cs` is a C# port of

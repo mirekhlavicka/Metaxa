@@ -168,6 +168,10 @@ table.stats td:last-child { text-align:right; color:var(--text); font-variant-nu
 .level-title { font-family:Consolas, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text, #d6dde6); }
 .level-bar { display:flex; height:12px; border-radius:3px; overflow:hidden; border:1px solid #0006; }
 .level-bar span { flex:1 1 0; }
+.level-bar { position:relative; overflow:visible; }
+.level-bar span:first-of-type { border-radius:3px 0 0 3px; }
+.level-bar span:last-of-type { border-radius:0 3px 3px 0; }
+.level-bar .iso-tick { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:#fff; box-shadow:0 0 0 1px #000c; border-radius:1px; }
 .level-scale { display:flex; justify-content:space-between; font-variant-numeric:tabular-nums; }
 
 #blazor-error-ui { background:#5a1d1d; color:#fff; bottom:0; box-sizing:border-box; display:none; left:0; padding:0.6rem 1.25rem; position:fixed; width:100%; z-index:1000; }

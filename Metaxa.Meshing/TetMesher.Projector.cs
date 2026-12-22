@@ -33,10 +33,23 @@ public static partial class TetMesher
             for (ulong rest = surfaces; rest != 0; rest &= rest - 1) ids[k++] = BitOperations.TrailingZeroCount(rest);
             return _b.ProjectPublic(ids[..n], ref x, ref y, ref z);
         }
+
+        /// <summary>
+        /// The gradient of the function whose zero set is <paramref name="surface"/> (a leaf g_k or a box face) at a point,
+        /// as the mesher computes it (exact for sdf leaves, else central differences); its direction is the surface normal
+        /// up to the sign (2026-12-22, smooth shading). False if it is not finite or zero.
+        /// </summary>
+        public bool Gradient(int surface, double x, double y, double z, out double gx, out double gy, out double gz)
+        {
+            (gx, gy, gz) = _b.GradientPublic(surface, x, y, z);
+            return double.IsFinite(gx) && double.IsFinite(gy) && double.IsFinite(gz) && gx * gx + gy * gy + gz * gz > 0;
+        }
     }
 
     private sealed partial class Builder
     {
         public bool ProjectPublic(ReadOnlySpan<int> surfaces, ref double x, ref double y, ref double z) => Project(surfaces, ref x, ref y, ref z);
+
+        public (double Gx, double Gy, double Gz) GradientPublic(int surface, double x, double y, double z) => Gradient(surface, x, y, z);
     }
 }

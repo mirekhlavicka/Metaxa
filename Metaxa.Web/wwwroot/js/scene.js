@@ -2,10 +2,14 @@
 // Math coordinates are used directly: z is up (camera.up = +z).
 import * as THREE from "three";
 import { TrackballControls } from "three/addons/controls/TrackballControls.js";
+import { LineSegments2 } from "three/addons/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/addons/lines/LineSegmentsGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 
 let host, renderer, scene, camera, controls, resizeObserver;
 let mesh = null;          // the drawn triangles (non-indexed: 3 vertices per triangle, flat colours)
 let wire = null;          // edges of the triangles, child of `mesh`
+let features = null;      // feature curves (where two surfaces meet) as thick lines, child of the scene
 let wireVisible = true;
 let boxLines = null;      // the input box
 let lastBox = null;       // [x0, x1, y0, y1, z0, z1] of the current box, for resetView
@@ -13,6 +17,11 @@ let fitted = false;
 let highlight = null;     // overlay of the selected / hovered surface (child of `mesh`)
 let picker = null;        // .NET object told about clicked triangles (OnTrianglePicked), or null when picking is off
 let pressX = 0, pressY = 0, pressId = -1, pressMoved = false;
+let prober = null;        // .NET object asked for the probe text (OnProbe), or null when the probe is off
+let probeTip = null;      // the probe's tooltip (pointer-events: none, so it never takes an event from the trackball)
+let probeAt = null;       // client position waiting for a probe (at most one raycast per frame), or null
+let probeShownAt = null;  // client position of the shown tooltip, or null
+let probeSeq = 0;         // answers of older probes are dropped
 const raycaster = new THREE.Raycaster();
 let clipPlanes = [];      // the exact cut: one THREE.Plane the surface is clipped at, or none
 let triad = null;         // the axis triad in the bottom-right corner: { scene, camera } (as in ParaView)
@@ -21,7 +30,15 @@ const highlightMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff, transpa
 const highlightEdgeMaterial = new THREE.LineBasicMaterial({ color: 0xffffff });
 
 const material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+// smooth shading (2026-12-22): the same colours with a white Blinn-Phong highlight (gloss, as ParaView's Specular);
+// the level shader adds the same term itself (uGloss, uShininess)
+const glossyMaterial = new THREE.MeshPhongMaterial({ vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+let gloss = 0.3;
 const wireMaterial = new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 });
+// feature curves: WebGL draws plain lines 1 px wide whatever linewidth says, so the fat lines of the addons
+// (screen-space quads; width in CSS pixels, resolution set in resize)
+const featureMaterial = new LineMaterial({ color: 0x0b0e12, linewidth: 2.5 });
+featureMaterial.clipping = true;
 
 // ---- levels of a function (as in the 2D project ThreeChartDemo) ----
 // The value of the function, normalised to 0..1 per vertex in C#, is a vertex attribute; the GPU interpolates it and the
@@ -62,26 +79,42 @@ const levelMaterial = new THREE.ShaderMaterial({
         },
         uContours: { value: 0.0 },        // off by default, as ViewOptions.Contours
         uLineWidth: { value: 1.0 },       // in framebuffer pixels, scaled by the pixel ratio in resize()
+        uContinuous: { value: 0.0 },      // continuous viridis instead of 16 levels (2026-12-22)
+        uStops: { value: LEVEL_STOPS.map(c => new THREE.Vector3(...c)) },   // the viridis stops in sRGB
+        uSmooth: { value: 0.0 },          // smooth shading: the normal attribute instead of the flat normal
+        uGloss: { value: 0.3 },           // smooth shading: strength of the white highlight (0 = matte)
+        uShininess: { value: 38.0 },      // its sharpness (Blinn-Phong exponent)
     },
     vertexShader: /* glsl */ `
         attribute float value;
         varying float vT;
         varying vec3 vViewPos;
+        varying vec3 vNormal;
         #include <clipping_planes_pars_vertex>
         void main() {
             vT = value;
             vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
             vViewPos = mvPosition.xyz;
+            vNormal = normalMatrix * normal;
             gl_Position = projectionMatrix * mvPosition;
             #include <clipping_planes_vertex>
         }
     `,
     fragmentShader: /* glsl */ `
+        #ifndef OPACITY
+        #define OPACITY 1.0
+        #endif
         uniform vec3 uPalette[${LEVELS}];
         uniform float uContours;
         uniform float uLineWidth;
+        uniform float uSmooth;
+        uniform float uContinuous;
+        uniform vec3 uStops[${LEVEL_STOPS.length}];
+        uniform float uGloss;
+        uniform float uShininess;
         varying float vT;
         varying vec3 vViewPos;
+        varying vec3 vNormal;
         #include <clipping_planes_pars_fragment>
         void main() {
             #include <clipping_planes_fragment>
@@ -90,8 +123,16 @@ const levelMaterial = new THREE.ShaderMaterial({
                 color = vec3(0.30);                                     // undefined
             } else {
                 float x = clamp(vT, 0.0, 1.0) * ${LEVELS}.0;
-                int level = int(min(floor(x), ${LEVELS - 1}.0));
-                color = uPalette[level];
+                if (uContinuous > 0.5) {
+                    // continuous: interpolated between the stops in sRGB (as the levels' colours are), then to linear
+                    float s = clamp(vT, 0.0, 1.0) * ${LEVEL_STOPS.length - 1}.0;
+                    int i = int(min(floor(s), ${LEVEL_STOPS.length - 2}.0));
+                    vec3 c = mix(uStops[i], uStops[i + 1], s - float(i));
+                    color = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+                } else {
+                    int level = int(min(floor(x), ${LEVELS - 1}.0));
+                    color = uPalette[level];
+                }
                 if (uContours > 0.5) {
                     float n = floor(x + 0.5);                            // nearest level border
                     if (n > 0.5 && n < ${LEVELS - 1}.5) {
@@ -102,13 +143,52 @@ const levelMaterial = new THREE.ShaderMaterial({
                     }
                 }
             }
-            vec3 normal = normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));
-            float light = 0.45 + 0.75 * abs(dot(normal, normalize(vec3(0.3, 0.6, 1.0))));
-            gl_FragColor = vec4(color * light, 1.0);
+            // flat: the normal of the triangle from the derivatives; smooth: the interpolated normals sent by C#
+            vec3 normal = uSmooth > 0.5 ? normalize(vNormal) : normalize(cross(dFdx(vViewPos), dFdy(vViewPos)));
+            vec3 toLight = normalize(vec3(0.3, 0.6, 1.0));
+            float light = 0.45 + 0.75 * abs(dot(normal, toLight));
+            vec3 shaded = color * light;
+            #ifndef NO_GLOSS
+            if (uSmooth > 0.5 && uGloss > 0.0) {
+                // Blinn-Phong highlight, white; the normal turned towards the viewer (double-sided surfaces)
+                vec3 toEye = normalize(-vViewPos);
+                vec3 n = dot(normal, toEye) < 0.0 ? -normal : normal;
+                float spec = pow(max(dot(n, normalize(toLight + toEye)), 0.0), uShininess);
+                shaded += vec3(uGloss * spec);
+            }
+            #endif
+            gl_FragColor = vec4(shaded, OPACITY);
             #include <colorspace_fragment>
         }
     `,
 });
+
+// the model's boundary while isosurfaces are shown (2026-12-22): see-through (same shader and uniforms, so contours and
+// line width follow) or not drawn at all; the isosurfaces themselves use levelMaterial
+const levelGlassMaterial = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    clipping: true,
+    uniforms: levelMaterial.uniforms,
+    vertexShader: levelMaterial.vertexShader,
+    fragmentShader: levelMaterial.fragmentShader,
+    defines: { OPACITY: "0.22" },
+    transparent: true,
+    depthWrite: false,
+});
+const hiddenMaterial = new THREE.MeshBasicMaterial({ visible: false });
+// the isosurfaces: flat-shaded, so no gloss (a highlight would light single facets)
+const levelIsoMaterial = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    clipping: true,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+    uniforms: levelMaterial.uniforms,
+    vertexShader: levelMaterial.vertexShader,
+    fragmentShader: levelMaterial.fragmentShader,
+    defines: { NO_GLOSS: "" },
+});
+let isoPreferred = false;   // the probe takes an isosurface behind a see-through or hidden boundary
 
 export function init(hostElement) {
     host = hostElement;
@@ -156,9 +236,29 @@ export function init(hostElement) {
     canvas.addEventListener("pointerup", e => {
         if (e.pointerId !== pressId) return;
         pressId = -1;
-        if (!pressMoved) pick(e.clientX, e.clientY);
+        if (!pressMoved) {
+            pick(e.clientX, e.clientY);
+            if (prober) probeAt = { x: e.clientX, y: e.clientY };     // a tap shows the value (touch screens have no hover)
+        }
     }, { capture: true });
     canvas.style.cursor = "";
+
+    // the probe: hover with no button pressed asks for the value under the cursor; pressing (a drag of the trackball),
+    // the wheel and leaving the view hide it. The listeners only watch: the trackball gets every event as before.
+    canvas.addEventListener("pointermove", e => {
+        if (!prober) return;
+        if (e.buttons !== 0) { hideProbe(); return; }
+        if (e.pointerType !== "touch") probeAt = { x: e.clientX, y: e.clientY };
+    }, { capture: true, passive: true });
+    canvas.addEventListener("pointerdown", () => hideProbe(), { capture: true, passive: true });
+    // a lifted finger leaves at once: a tapped value stays until the next touch
+    canvas.addEventListener("pointerleave", e => { if (e.pointerType !== "touch") hideProbe(); }, { capture: true, passive: true });
+    canvas.addEventListener("wheel", () => hideProbe(), { capture: true, passive: true });
+    probeTip = document.createElement("div");
+    probeTip.style.cssText = "position:absolute; display:none; pointer-events:none; z-index:5; padding:5px 8px; border-radius:6px;"
+        + " background:#18202aee; border:1px solid #30363d; color:#d6dde6; font:12px/1.45 Consolas, monospace; white-space:pre;"
+        + " box-shadow:0 2px 8px #0008;";
+    host.appendChild(probeTip);
 
     triad = createTriad();
 
@@ -171,6 +271,7 @@ export function init(hostElement) {
 }
 
 function render() {
+    if (probeAt) { const at = probeAt; probeAt = null; probe(at.x, at.y); }
     controls.update();
     renderer.render(scene, camera);
     renderTriad();
@@ -256,6 +357,7 @@ function resize() {
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     levelMaterial.uniforms.uLineWidth.value = 1.0 * renderer.getPixelRatio();   // same thickness on hi-dpi screens
+    featureMaterial.resolution.set(w, h);
     controls.handleResize();             // the trackball maps the pointer to the canvas rectangle
     triadSize = isNarrow() ? 88 : 120;
     render();
@@ -290,6 +392,12 @@ export function setBox(box, refit) {
 }
 
 /** Aims the camera at the box again from the default direction, z up. */
+/** The unit vector from the point the camera looks at towards the camera (the normal of a clip plane facing the view). */
+export function getViewDirection() {
+    const d = camera.position.clone().sub(controls.target).normalize();
+    return [d.x, d.y, d.z];
+}
+
 export function resetView() {
     if (lastBox) fit(lastBox);
 }
@@ -333,10 +441,13 @@ export function isNarrow() {
  * undefined) the triangles show the levels of that function instead of the colours. With quadratic = true every 4 triangles
  * are one face split through its edge midpoints (a P2 solution: (a, mab, mda), (mab, b, mbd), (mda, mbd, d), centre):
  * the lines then show only the face's own edges, each as two segments through its midpoint (curved for curved P2).
- * The exact cut: triangles from cutStart on are the cut plane, their lines are cutLineBytes (6 floats per segment), and the
- * surface materials are clipped at plane [nx, ny, nz, c]; without it (null) nothing is clipped.
+ * The exact cut: triangles from cutStart on are the cut plane, drawn without wireframe lines (only the surfaces get them,
+ * plus outlineBytes, 6 floats per segment: where the plane meets the surface), and the surface materials are clipped at
+ * plane [nx, ny, nz, c]; without it (null) nothing is clipped.
+ * Triangles from isoStart on are isosurfaces (levels material, no lines); the triangles before them (the boundary and the
+ * cut) are then drawn as boundary says: "solid", "transparent" or "hidden".
  */
-export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, cutStart, cutLineBytes, plane) {
+export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, cutStart, outlineBytes, plane, isoStart, boundary, featureBytes, normalBytes) {
     clearMesh();
     setClipPlane(plane);
     const positions = asFloat32(positionBytes);
@@ -347,38 +458,60 @@ export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, c
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(new Float32Array(positions), 3));
     geometry.setAttribute("color", new THREE.BufferAttribute(new Float32Array(asFloat32(colorBytes)), 3));
-    geometry.computeVertexNormals();      // non-indexed: flat normal per triangle
+    // smooth shading: the normals from C# (exact surface normals); otherwise flat (non-indexed: one normal per triangle)
+    if (normalBytes && normalBytes.byteLength === positions.length * 4)
+        geometry.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(asFloat32(normalBytes)), 3));
+    else geometry.computeVertexNormals();
+    levelMaterial.uniforms.uSmooth.value = geometry.getAttribute("normal") && normalBytes ? 1.0 : 0.0;
     if (valueBytes) geometry.setAttribute("value", new THREE.BufferAttribute(new Float32Array(asFloat32(valueBytes)), 1));
 
-    mesh = new THREE.Mesh(geometry, valueBytes ? levelMaterial : material);
+    isoStart ??= nTri;
+    isoPreferred = false;
+    if (valueBytes && isoStart < nTri) {
+        geometry.addGroup(0, isoStart * 3, 0);
+        geometry.addGroup(isoStart * 3, (nTri - isoStart) * 3, 1);
+        const outer = boundary === "hidden" ? hiddenMaterial : boundary === "transparent" ? levelGlassMaterial : levelMaterial;
+        mesh = new THREE.Mesh(geometry, [outer, levelIsoMaterial]);
+        isoPreferred = boundary === "hidden" || boundary === "transparent";
+    } else mesh = new THREE.Mesh(geometry, valueBytes ? levelMaterial : normalBytes ? glossyMaterial : material);
     wire = new THREE.LineSegments(cutStart < nTri
-        ? surfaceAndCutLines(positions.subarray(0, cutStart * 9), quadratic, cutLineBytes)
+        ? surfaceLines(positions.subarray(0, cutStart * 9), quadratic, outlineBytes)
         : quadratic ? faceEdges(positions) : new THREE.WireframeGeometry(geometry), wireMaterial);
-    wire.visible = wireVisible;
+    wire.visible = wireVisible && boundary !== "hidden";
     mesh.add(wire);
     scene.add(mesh);
+    if (featureBytes && featureBytes.byteLength > 0) {
+        const g = new LineSegmentsGeometry();
+        g.setPositions(asFloat32(featureBytes));
+        // dark on the surface; light when the boundary is see-through or hidden (the lines then stand against the background)
+        featureMaterial.color.set(isoPreferred ? 0xc9d1d9 : 0x0b0e12);
+        features = new LineSegments2(g, featureMaterial);
+        scene.add(features);
+    }
+    if (probeShownAt) probeAt = probeShownAt;     // the drawing changed under the tooltip: ask again
 }
 
 /**
- * The exact cut: the surface triangles (the first cutStart) get their usual lines, the cut triangles the lines C# sent
- * (the traces of the tetrahedra on the plane: no diagonals of the quadrilaterals, no P2 sub-triangles).
+ * The exact cut: lines only on the surface triangles (the first cutStart), none inside the cut plane, plus its outline
+ * (where the plane meets the surface).
  */
-function surfaceAndCutLines(surface, quadratic, cutLineBytes) {
-    let lines = new Float32Array(0);
-    if (surface.length > 0) {
-        if (quadratic) lines = faceEdges(surface).getAttribute("position").array;
-        else {
-            const g = new THREE.BufferGeometry();
-            g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(surface), 3));
-            const w = new THREE.WireframeGeometry(g);
-            lines = w.getAttribute("position").array;
-            g.dispose(); w.dispose();
-        }
+function surfaceLines(surface, quadratic, outlineBytes) {
+    let lines;
+    if (quadratic) {
+        const f = faceEdges(surface);
+        lines = f.getAttribute("position").array;
+        f.dispose();
+    } else {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(surface), 3));
+        const w = new THREE.WireframeGeometry(g);
+        lines = w.getAttribute("position").array;
+        g.dispose(); w.dispose();
     }
-    const cut = cutLineBytes ? asFloat32(cutLineBytes) : new Float32Array(0);
-    const all = new Float32Array(lines.length + cut.length);
+    const outline = outlineBytes ? asFloat32(outlineBytes) : new Float32Array(0);
+    const all = new Float32Array(lines.length + outline.length);
     all.set(lines, 0);
-    all.set(cut, lines.length);
+    all.set(outline, lines.length);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(all, 3));
     return geometry;
@@ -387,7 +520,7 @@ function surfaceAndCutLines(surface, quadratic, cutLineBytes) {
 /** The plane [nx, ny, nz, c] the surface materials are clipped at (kept where n·p + c ≥ 0), or none (null). */
 function setClipPlane(plane) {
     clipPlanes = plane ? [new THREE.Plane(new THREE.Vector3(plane[0], plane[1], plane[2]), plane[3])] : [];
-    for (const m of [material, levelMaterial, wireMaterial, highlightMaterial, highlightEdgeMaterial]) m.clippingPlanes = clipPlanes;
+    for (const m of [material, glossyMaterial, levelMaterial, levelIsoMaterial, levelGlassMaterial, wireMaterial, highlightMaterial, highlightEdgeMaterial, featureMaterial]) m.clippingPlanes = clipPlanes;
 }
 
 /**
@@ -419,6 +552,11 @@ function faceEdges(p) {
 
 function clearMesh() {
     clearHighlight();
+    if (features) {
+        scene.remove(features);
+        features.geometry.dispose();
+        features = null;
+    }
     if (!mesh) return;
     scene.remove(mesh);
     mesh.geometry.dispose();
@@ -437,12 +575,80 @@ export function setPicking(dotNetRef) {
 
 function pick(clientX, clientY) {
     if (!picker || !mesh) return;
+    const hit = hitAt(clientX, clientY);
+    picker.invokeMethodAsync("OnTrianglePicked", hit ? hit.faceIndex : -1);   // -1: beside the model
+}
+
+/**
+ * The first hit of the drawn triangles under a client position that is not clipped away and not on a hidden boundary,
+ * or null. With preferIso, an isosurface behind a see-through boundary wins (the probe).
+ */
+function hitAt(clientX, clientY, preferIso = false) {
+    if (!mesh) return null;
     const rect = renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
-    // the first hit that is not clipped away (the raycaster does not know the clip plane)
-    const hit = raycaster.intersectObject(mesh, false).find(h => clipPlanes.every(p => p.distanceToPoint(h.point) >= -1e-9));
-    picker.invokeMethodAsync("OnTrianglePicked", hit && hit.faceIndex !== undefined ? hit.faceIndex : -1);   // -1: beside the model
+    // the raycaster does not know the clip plane, nor invisible materials
+    const shown = (h) => h.faceIndex !== undefined
+        && clipPlanes.every(p => p.distanceToPoint(h.point) >= -1e-9)
+        && (!Array.isArray(mesh.material) || mesh.material[h.face.materialIndex].visible);
+    const hits = raycaster.intersectObject(mesh, false).filter(shown);
+    if (preferIso && isoPreferred) {
+        const iso = hits.find(h => h.face.materialIndex === 1);
+        if (iso) return iso;
+    }
+    return hits[0] ?? null;
+}
+
+// ---- the probe: the value under the cursor (2026-12-22) ----
+
+/** Probe on (a DotNetObjectReference with OnProbe(triangle, w0, w1, w2, x, y, z) returning the text, or null) or off (null). */
+export function setProbe(dotNetRef) {
+    prober = dotNetRef;
+    if (!prober) hideProbe();
+}
+
+function hideProbe() {
+    probeSeq++;
+    probeAt = null;
+    probeShownAt = null;
+    if (probeTip) probeTip.style.display = "none";
+}
+
+const probeTriangle = new THREE.Triangle();
+const probeBary = new THREE.Vector3();
+
+function probe(clientX, clientY) {
+    if (!prober) return;
+    const hit = hitAt(clientX, clientY, true);
+    if (!hit) { hideProbe(); return; }
+    // barycentric coordinates of the point in its drawn triangle
+    const p = mesh.geometry.getAttribute("position");
+    const i = hit.faceIndex * 3;
+    probeTriangle.setFromAttributeAndIndices(p, i, i + 1, i + 2);
+    probeTriangle.getBarycoord(hit.point, probeBary);
+    const seq = ++probeSeq;
+    prober.invokeMethodAsync("OnProbe", hit.faceIndex, probeBary.x, probeBary.y, probeBary.z, hit.point.x, hit.point.y, hit.point.z)
+        .then(text => {
+            if (seq !== probeSeq) return;     // the pointer moved on, or the probe was hidden meanwhile
+            if (!text) { hideProbe(); return; }
+            showProbe(text, clientX, clientY);
+        })
+        .catch(() => { if (seq === probeSeq) hideProbe(); });
+}
+
+/** The tooltip beside the pointer, kept inside the view. */
+function showProbe(text, clientX, clientY) {
+    probeTip.textContent = text;
+    probeTip.style.display = "block";
+    const rect = host.getBoundingClientRect();
+    const w = probeTip.offsetWidth, h = probeTip.offsetHeight;
+    let left = clientX - rect.left + 16, top = clientY - rect.top + 16;
+    if (left + w > rect.width - 4) left = clientX - rect.left - 16 - w;
+    if (top + h > rect.height - 4) top = clientY - rect.top - 16 - h;
+    probeTip.style.left = Math.max(4, left) + "px";
+    probeTip.style.top = Math.max(4, top) + "px";
+    probeShownAt = { x: clientX, y: clientY };
 }
 
 /**
@@ -480,6 +686,24 @@ export function scrollToElement(id) {
     document.getElementById(id)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
+/** The gloss of smooth shading: 0 (matte) .. 1 (strong, sharp highlight), as ParaView's Specular. */
+export function setGloss(value) {
+    gloss = Math.min(Math.max(value, 0), 1);
+    const shininess = 20 + 60 * gloss;                    // a stronger highlight is also a sharper one
+    levelMaterial.uniforms.uGloss.value = gloss;
+    levelMaterial.uniforms.uShininess.value = shininess;
+    // three's Phong normalises the highlight ((shininess / 2 + 1) / 4π) and the camera light has intensity 1.9: scaled so
+    // the surface colours get the same highlight as the level shader's plain gloss · (n·h)^shininess
+    glossyMaterial.specular.setScalar(gloss / (1.9 * 0.25 * (0.5 * shininess + 1) / Math.PI));
+    glossyMaterial.shininess = shininess;
+}
+setGloss(gloss);
+
+/** Continuous colours (viridis) instead of the 16 levels. */
+export function setContinuous(on) {
+    levelMaterial.uniforms.uContinuous.value = on ? 1.0 : 0.0;
+}
+
 /** Contour lines on the level borders of a function on or off. */
 export function setContours(visible) {
     levelMaterial.uniforms.uContours.value = visible ? 1.0 : 0.0;
@@ -487,7 +711,7 @@ export function setContours(visible) {
 
 export function setWireframe(visible) {
     wireVisible = visible;
-    if (wire) wire.visible = visible;
+    if (wire) wire.visible = visible && !(Array.isArray(mesh?.material) && mesh.material[0] === hiddenMaterial);
 }
 
 export function dispose() {

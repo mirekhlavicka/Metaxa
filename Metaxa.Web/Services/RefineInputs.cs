@@ -24,6 +24,12 @@ public sealed class ViewOptions
     public bool ClipFlip { get; set; }
 
     /// <summary>
+    /// Clip plane View: its unit normal, towards the camera as it was when taken (fixed afterwards, so the cut can be
+    /// looked at from the side). Kept is the side away from the camera, so the near half is removed.
+    /// </summary>
+    public double[]? ViewNormal { get; set; }
+
+    /// <summary>
     /// The clip shows the exact plane (the polygons where it cuts the tetrahedra, exact levels of a P1 function; the surface
     /// clipped on the GPU) instead of the tetrahedra on the kept side (the default: shows the mesh inside).
     /// </summary>
@@ -31,12 +37,54 @@ public sealed class ViewOptions
     public ColorMode ColorMode { get; set; } = ColorMode.Surface;
     public bool Wireframe { get; set; } = true;
 
+    /// <summary>Smooth shading with the exact surface normals; off by default (flat shading shows the triangles).</summary>
+    public bool Smooth { get; set; }
+
+    /// <summary>Smooth shading: strength of a white Blinn-Phong highlight, 0 (matte) .. 1 (as ParaView's Specular).</summary>
+    public double Gloss { get; set; } = 0.3;
+
+    /// <summary>Feature curves (where two surfaces meet) as thick lines; off by default.</summary>
+    public bool FeatureCurves { get; set; }
+
+    /// <summary>Levels of g / solution u in continuous colours instead of 16 levels; off by default.</summary>
+    public bool Continuous { get; set; }
+
     /// <summary>Contour lines between the levels of the function (colour mode Function); off by default.</summary>
     public bool Contours { get; set; }
 
     /// <summary>With a P2 solution shown: the wireframe also draws the 4 triangles each face is drawn as (off: only the mesh edges).</summary>
     public bool SubTriangles { get; set; }
+
+    /// <summary>The probe: hovering (or tapping) the model shows the value under the cursor; off by default.</summary>
+    public bool Probe { get; set; }
+
+    /// <summary>Isosurfaces of the drawn function (levels of g, solution u); off by default.</summary>
+    public bool Isosurfaces { get; set; }
+
+    /// <summary>Several evenly spaced levels instead of the one at <see cref="IsoFraction"/>.</summary>
+    public bool IsoMany { get; set; }
+
+    /// <summary>The single level, as a fraction of the function's range (0 = min, 1 = max).</summary>
+    public double IsoFraction { get; set; } = 0.5;
+
+    /// <summary>The number of evenly spaced levels (min + k (max − min) / (n + 1), k = 1..n).</summary>
+    public int IsoCount { get; set; } = 3;
+
+    /// <summary>The model's boundary while isosurfaces are shown.</summary>
+    public IsoBoundary IsoBoundary { get; set; } = IsoBoundary.Transparent;
+
+    /// <summary>The isosurface levels as values in [low, high].</summary>
+    public double[] IsoLevels(double low, double high) => IsoMany
+        ? [.. Enumerable.Range(1, IsoCount).Select(k => low + k * (high - low) / (IsoCount + 1))]
+        : [low + IsoFraction * (high - low)];
 }
+
+/// <summary>
+/// How the model's boundary is drawn while isosurfaces are shown: transparent or hidden in the UI. Solid is only the
+/// drawing without isosurfaces: a solid boundary would hide them, also with a clip plane (they lie in the kept part,
+/// behind the cut), so the UI does not offer it (the user, 2026-12-22).
+/// </summary>
+public enum IsoBoundary { Solid, Transparent, Hidden }
 
 public static class Fmt
 {

@@ -74,12 +74,13 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
     /// Non-indexed triangles: 9 floats of positions and 9 of colours per triangle; with <paramref name="values"/> (3 floats
     /// per triangle, a function normalised to 0..1, negative = undefined) they are drawn as levels of that function.
     /// </summary>
-    public async Task<string?> SetTrianglesAsync(MeshView.Drawing d, bool quadratic = false)
+    public async Task<string?> SetTrianglesAsync(MeshView.Drawing d, bool quadratic = false, IsoBoundary boundary = IsoBoundary.Solid)
     {
         if (_module is null) return null;
         try
         {
-            await _module.InvokeVoidAsync("setTriangles", d.Positions, d.Colors, d.Values, quadratic, d.CutStart, d.CutLines, d.Plane);
+            string b = boundary switch { IsoBoundary.Transparent => "transparent", IsoBoundary.Hidden => "hidden", _ => "solid" };
+            await _module.InvokeVoidAsync("setTriangles", d.Positions, d.Colors, d.Values, quadratic, d.CutStart, d.Outline, d.Plane, d.IsoStart, b, d.Features, d.Normals);
             return null;
         }
         catch (JSException ex)
@@ -140,6 +141,63 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         public void OnTrianglePicked(int index) => owner.TrianglePicked?.Invoke(index);
     }
 
+    // ---- the probe (the value under the cursor)
+
+    /// <summary>A point under the cursor: drawn triangle, barycentric coordinates in it, and the point itself.</summary>
+    public readonly record struct ProbeHit(int Triangle, double W0, double W1, double W2, double X, double Y, double Z);
+
+    private DotNetObjectReference<ProbeHandler>? _probeRef;
+
+    /// <summary>The text the probe shows for a point (null: nothing).</summary>
+    public Func<ProbeHit, string?>? ProbeText { get; set; }
+
+    /// <summary>The probe on or off.</summary>
+    public async Task SetProbeAsync(bool on)
+    {
+        if (_module is null) return;
+        if (on) _probeRef ??= DotNetObjectReference.Create(new ProbeHandler(this));
+        try
+        {
+            await _module.InvokeVoidAsync("setProbe", on ? _probeRef : null);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    public sealed class ProbeHandler(SceneInterop owner)
+    {
+        [JSInvokable]
+        public string? OnProbe(int triangle, double w0, double w1, double w2, double x, double y, double z)
+            => owner.ProbeText?.Invoke(new(triangle, w0, w1, w2, x, y, z));
+    }
+
+    /// <summary>The gloss of smooth shading, 0 (matte) .. 1.</summary>
+    public async Task SetGlossAsync(double gloss)
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("setGloss", gloss);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
+    /// <summary>Continuous colours instead of the 16 levels.</summary>
+    public async Task SetContinuousAsync(bool on)
+    {
+        if (_module is null) return;
+        try
+        {
+            await _module.InvokeVoidAsync("setContinuous", on);
+        }
+        catch (JSException)
+        {
+        }
+    }
+
     /// <summary>Contour lines between the levels of a function on or off.</summary>
     public async Task<string?> SetContoursAsync(bool visible)
     {
@@ -166,6 +224,20 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         catch (JSException ex)
         {
             return ex.Message;
+        }
+    }
+
+    /// <summary>The unit vector from the camera's target towards the camera, or null.</summary>
+    public async Task<double[]?> GetViewDirectionAsync()
+    {
+        if (_module is null) return null;
+        try
+        {
+            return await _module.InvokeAsync<double[]>("getViewDirection");
+        }
+        catch (JSException)
+        {
+            return null;
         }
     }
 
@@ -217,6 +289,7 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         {
             await _module.InvokeVoidAsync("dispose");
             _pickRef?.Dispose();
+            _probeRef?.Dispose();
             await _module.DisposeAsync();
         }
         catch (JSDisconnectedException)
