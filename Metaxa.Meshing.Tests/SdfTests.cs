@@ -204,6 +204,115 @@ public class SdfTests
         Assert.Throws<FormatException>(() => Stl.Read(System.Text.Encoding.ASCII.GetBytes("solid x\nvertex 1 2 3\nvertex 1 2\n")));
     }
 
+    /// <summary>The mesh as a PLY file with what real files have around the needed data: a comment, normals, colours, a vertex no face uses, an edge element.</summary>
+    private static byte[] WritePly(double[] vertices, int[][] faces, string format, string newLine = "\n")
+    {
+        var file = new MemoryStream();
+        bool ascii = format == "ascii", big = format == "binary_big_endian";
+        void Text(string s) => file.Write(System.Text.Encoding.ASCII.GetBytes(s));
+        void Bytes(byte[] b) { if (big) Array.Reverse(b); file.Write(b); }
+        void Double(double v) { if (ascii) Text(v.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " "); else Bytes(BitConverter.GetBytes(v)); }
+        void Float(float v) { if (ascii) Text(v.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + " "); else Bytes(BitConverter.GetBytes(v)); }
+        void Int(int v) { if (ascii) Text(v + " "); else Bytes(BitConverter.GetBytes(v)); }
+        void Byte(byte v) { if (ascii) Text(v + " "); else file.WriteByte(v); }
+        void Line() { if (ascii) Text(newLine); }
+
+        int n = vertices.Length / 3;
+        Text(string.Join(newLine, "ply", $"format {format} 1.0", "comment a test", $"element vertex {n + 1}",
+            "property float nx", "property double x", "property double y", "property double z", "property uchar red",
+            "element edge 1", "property int vertex1", "property list uchar float weights",
+            $"element face {faces.Length}", "property uchar flags", "property list uchar int vertex_indices", "end_header") + newLine);
+        for (int i = 0; i <= n; i++)
+        {
+            Float(0.5f);
+            for (int a = 0; a < 3; a++) Double(i < n ? vertices[3 * i + a] : 100);
+            Byte(200);
+            Line();
+        }
+        Int(7); Byte(2); Float(1); Float(2); Line();
+        foreach (var f in faces)
+        {
+            Byte(10); Byte((byte)f.Length);
+            foreach (int v in f) Int(v);
+            Line();
+        }
+        return file.ToArray();
+    }
+
+    [Theory]
+    [InlineData("ascii", "\n")]
+    [InlineData("ascii", "\r\n")]
+    [InlineData("binary_little_endian", "\n")]
+    [InlineData("binary_little_endian", "\r\n")]
+    [InlineData("binary_big_endian", "\n")]
+    public void Ply_is_read_in_all_formats(string format, string newLine)
+    {
+        var mesh = TriangleMeshes.Torus(0.6, 0.25, 32, 16);
+        var m = TriangleMeshFile.Read(WritePly(mesh.Vertices, [.. mesh.Triangles.Chunk(3)], format, newLine));
+        Assert.Equal(mesh.VertexCount, m.VertexCount);             // the unused vertex is gone
+        Assert.Equal(mesh.TriangleCount, m.TriangleCount);
+        var a = new TriangleMeshDistance(mesh.Vertices, mesh.Triangles);
+        var b = new TriangleMeshDistance(m.Vertices, m.Triangles);
+        Assert.True(b.IsClosed);
+        foreach (var (x, y, z) in Points(500, 1, 4)) Assert.Equal(a.Signed(x, y, z), b.Signed(x, y, z), 1e-14);
+    }
+
+    [Fact]
+    public void Ply_polygons_are_split_and_repeated_vertices_merged()
+    {
+        // a prism of height 1 over a dart (concave at (0.2, 0.2), area 0.2), every face with its own copies of its corners
+        (double X, double Y)[] dart = [(0, 0), (1, 0), (0.2, 0.2), (0, 1)];
+        for (int shift = 0; shift < 4; shift++)
+        {
+            var d = Enumerable.Range(0, 4).Select(i => dart[(i + shift) % 4]).ToArray();
+            var polygons = new List<(double X, double Y, double Z)[]>
+            {
+                d.Select(p => (p.X, p.Y, 1.0)).ToArray(),
+                d.Reverse().Select(p => (p.X, p.Y, 0.0)).ToArray(),
+            };
+            for (int i = 0; i < 4; i++)
+            {
+                var (p, q) = (d[i], d[(i + 1) % 4]);
+                polygons.Add([(p.X, p.Y, 0), (q.X, q.Y, 0), (q.X, q.Y, 1), (p.X, p.Y, 1)]);
+            }
+            var vertices = polygons.SelectMany(f => f).SelectMany(p => new[] { p.X, p.Y, p.Z }).ToArray();
+            var faces = Enumerable.Range(0, 6).Select(f => Enumerable.Range(4 * f, 4).ToArray()).ToArray();
+            var m = TriangleMeshFile.Read(WritePly(vertices, faces, "binary_little_endian"));
+            Assert.Equal((8, 12), (m.VertexCount, m.TriangleCount));
+            var sdf = new TriangleMeshDistance(m.Vertices, m.Triangles);
+            Assert.True(sdf.IsClosed);
+            Assert.True(sdf.Signed(0.1, 0.1, 0.5) < 0);
+            Assert.True(sdf.Signed(0.3, 0.3, 0.5) > 0);            // in the notch
+            Assert.True(sdf.Signed(0.3, 0.3, 0.99) > 0);           // also just under its lid, if there were one
+            double area = 0;
+            for (int t = 0; t < m.Triangles.Length; t += 3)
+            {
+                double[] P(int k) => m.Vertices[(3 * m.Triangles[t + k])..(3 * m.Triangles[t + k] + 3)];
+                var (p, q, r) = (P(0), P(1), P(2));
+                if (p[2] == 1 && q[2] == 1 && r[2] == 1)
+                    area += Math.Abs((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])) / 2;
+            }
+            Assert.Equal(0.2, area, 1e-14);                         // no triangle folded over
+        }
+    }
+
+    [Fact]
+    public void Bad_ply_is_rejected()
+    {
+        var mesh = TriangleMeshes.Box(0.5, 0.3, 0.2, 1);
+        int[][] faces = [.. mesh.Triangles.Chunk(3)];
+        foreach (var format in new[] { "ascii", "binary_little_endian", "binary_big_endian" })
+        {
+            var good = WritePly(mesh.Vertices, faces, format);
+            for (int length = 4; length < good.Length - 2; length += 7)
+                Assert.Throws<FormatException>(() => TriangleMeshFile.Read(good[..length]));
+            Assert.Throws<FormatException>(() => TriangleMeshFile.Read(WritePly(mesh.Vertices, [[0, 1, 99]], format)));
+            Assert.Throws<FormatException>(() => TriangleMeshFile.Read(WritePly(mesh.Vertices, [[0, 1, -1]], format)));
+            Assert.Throws<FormatException>(() => TriangleMeshFile.Read(WritePly(mesh.Vertices, [], format)));
+        }
+        Assert.Throws<FormatException>(() => TriangleMeshFile.Read(WritePly(mesh.Vertices, faces, "ebcdic")));
+    }
+
     private static Dictionary<string, TriangleMeshDistance> Ball()
     {
         var m = TriangleMeshes.Sphere(0.7, 4);

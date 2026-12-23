@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Metaxa.Meshing.Sdf;
 
@@ -31,26 +33,61 @@ public sealed record LoadedMesh(MeshEntry Entry, TriangleMesh Mesh, TriangleMesh
 }
 
 /// <summary>
-/// The meshes for sdf(name, x, y, z): STL files in wwwroot/meshes, fetched when a build first names them and kept
-/// (one copy as in the file, one fitted to the cube [-1, 1]³), and the user's own STL files (<see cref="AddUser"/>),
+/// The meshes for sdf(name, x, y, z): STL and PLY files in wwwroot/meshes (listed in index.json there), fetched when a build first names them and kept
+/// (one copy as in the file, one fitted to the cube [-1, 1]³), and the user's own files (<see cref="AddUser"/>),
 /// read in the browser only: nothing is uploaded, and they are gone after a reload. Scoped: one per app.
 /// </summary>
 public sealed class MeshLibrary(HttpClient http)
 {
-    public static readonly MeshEntry[] All =
-    [
-        new("bunny", "meshes/bunny.stl", "Stanford bunny"),
-        new("bear", "meshes/bear.stl", "Bear"),
-        new("polarbear", "meshes/polarbear.stl", "Polar bear"),
-        new("teddy", "meshes/teddy.stl", "Teddy bear"),
-        new("cat", "meshes/cat.stl", "Cat (4.6 MB)"),
-        new("penguin", "meshes/penguin.stl", "Penguin (11 MB)"),
-        new("shrek", "meshes/shrek.stl", "Shrek head"),
-        new("pear", "meshes/pear.stl", "Pear (7 MB)"),
-        new("michelinman", "meshes/michelinman.stl", "Michelin man (12 MB; overlapping parts: inside by winding number)"),
-    ];
+    public const string Folder = "meshes/";
 
-    /// <summary>Largest STL file the user may add (WebAssembly memory: the file, its parsed copy and the tree).</summary>
+    /// <summary>The built-in meshes in list order; empty if index.json could not be read.</summary>
+    public static MeshEntry[] All { get; private set; } = [];
+
+    /// <summary>Entries of index.json that are invalid ("entry 3: message"); they are left out.</summary>
+    public static IReadOnlyList<string> LoadErrors { get; private set; } = [];
+
+    /// <summary>The mesh selected at the start ("" if there is none).</summary>
+    public static string DefaultName => All.Length > 0 ? All[0].Name : "";
+
+    /// <summary>
+    /// Reads wwwroot/meshes/index.json (format in README.md there), so a mesh is added without recompiling. Only the
+    /// list: the mesh files are fetched when used. To be called before <see cref="Examples.LoadAsync"/>, which checks the
+    /// mesh names.
+    /// </summary>
+    public static async Task LoadAsync(HttpClient http)
+    {
+        MeshFile?[] files;
+        try
+        {
+            files = await DataFiles.GetAsync(http, Folder + "index.json", ExampleJson.Default.MeshFileArray) ?? [];
+        }
+        catch (Exception e)
+        {
+            LoadErrors = [$"index.json: {DataFiles.Message(e)}"];
+            return;
+        }
+
+        var (list, errors) = (new List<MeshEntry>(), new List<string>());
+        for (int i = 0; i < files.Length; i++)
+        {
+            try
+            {
+                var entry = (files[i] ?? throw new FormatException("empty (null)")).ToEntry();
+                if (list.Any(m => string.Equals(m.Name, entry.Name, StringComparison.OrdinalIgnoreCase)))
+                    throw new FormatException($"the name \"{entry.Name}\" is already used by another mesh");
+                list.Add(entry);
+            }
+            catch (FormatException e)
+            {
+                errors.Add($"entry {i + 1}: {e.Message}");
+            }
+        }
+        All = [.. list];
+        LoadErrors = errors;
+    }
+
+    /// <summary>Largest mesh file the user may add (WebAssembly memory: the file, its parsed copy and the tree).</summary>
     public const long MaxUserFileBytes = 200L * 1024 * 1024;
 
     private readonly Dictionary<(string Name, bool Fit, bool Winding), LoadedMesh> _loaded = [];
@@ -65,12 +102,12 @@ public sealed class MeshLibrary(HttpClient http)
     public MeshEntry? Find(string name) => Entries.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// Adds the user's STL file (binary or ASCII) under a name made from the file name (see <see cref="ToIdentifier"/>),
-    /// unique among all meshes. Throws <see cref="FormatException"/> if it is no STL.
+    /// Adds the user's STL or PLY file (binary or ASCII) under a name made from the file name (see <see cref="ToIdentifier"/>),
+    /// unique among all meshes. Throws <see cref="FormatException"/> if it is neither.
     /// </summary>
     public MeshEntry AddUser(string fileName, byte[] data)
     {
-        var mesh = Stl.Read(data);
+        var mesh = TriangleMeshFile.Read(data);
         string name = Unique(ToIdentifier(Path.GetFileNameWithoutExtension(fileName)));
         var entry = new MeshEntry(name, fileName, $"your file {fileName} ({Size(data.Length)})", mesh);
         _user.Add(entry);
@@ -148,13 +185,13 @@ public sealed class MeshLibrary(HttpClient http)
             byte[] data;
             try
             {
-                data = await http.GetByteArrayAsync(entry.File, ct);
+                data = await DataFiles.GetBytesAsync(http, entry.File, ct);
             }
             catch (HttpRequestException ex)
             {
                 throw new InvalidOperationException($"The mesh '{entry.Name}' could not be loaded: {ex.Message}", ex);
             }
-            mesh = Stl.Read(data);
+            mesh = TriangleMeshFile.Read(data);
         }
         if (fit) mesh = mesh.FitToCube();
         var loaded = new LoadedMesh(entry, mesh, new TriangleMeshDistance(mesh.Vertices, mesh.Triangles, winding), fit);
@@ -174,5 +211,25 @@ public sealed class MeshLibrary(HttpClient http)
             result[name] = (await GetAsync(name, fit, winding, ct)).Sdf;
         }
         return result;
+    }
+}
+
+/// <summary>One entry of wwwroot/meshes/index.json as written; <see cref="ToEntry"/> checks it.</summary>
+internal sealed class MeshFile
+{
+    public string? Name { get; set; }
+    public string? File { get; set; }
+    public string? Description { get; set; }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    public MeshEntry ToEntry()
+    {
+        Unknown.ThrowIfAny("");
+        if (string.IsNullOrWhiteSpace(Name)) throw new FormatException("\"name\" is missing");
+        string name = Name.Trim();
+        if (MeshLibrary.ToIdentifier(name) != name.ToLowerInvariant())
+            throw new FormatException($"the name \"{name}\" cannot be used in sdf(name) (for example \"{MeshLibrary.ToIdentifier(name)}\" can)");
+        if (string.IsNullOrWhiteSpace(File)) throw new FormatException($"\"file\" of \"{name}\" is missing");
+        return new MeshEntry(name, MeshLibrary.Folder + File.Trim(), string.IsNullOrWhiteSpace(Description) ? name : Description.Trim());
     }
 }

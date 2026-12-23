@@ -56,7 +56,7 @@ public static class Stl
     private static TriangleMesh ReadBinary(byte[] data)
     {
         int n = (int)BitConverter.ToUInt32(data, 80);
-        var builder = new Builder(n);
+        var builder = new TriangleMeshBuilder(n);
         for (int t = 0; t < n; t++)
         {
             int o = 84 + t * 50 + 12;                       // skip the normal
@@ -70,7 +70,7 @@ public static class Stl
 
     private static TriangleMesh ReadAscii(string text)
     {
-        var builder = new Builder(1024);
+        var builder = new TriangleMeshBuilder(1024);
         Span<int> corner = stackalloc int[3];
         int k = 0;
         foreach (var raw in text.Split('\n'))
@@ -83,7 +83,7 @@ public static class Stl
             if (k == 3) { builder.Triangle(corner[0], corner[1], corner[2]); k = 0; }
         }
         if (k != 0) throw new FormatException("The number of vertices is not a multiple of 3.");
-        if (builder.TriangleCount == 0) throw new FormatException("No triangles found (neither binary nor ASCII STL).");
+        if (builder.TriangleCount == 0) throw new FormatException("No triangles found (neither STL nor PLY).");
         return builder.ToMesh();
     }
 
@@ -145,32 +145,41 @@ public static class Stl
         double n = Math.Sqrt(nx * nx + ny * ny + nz * nz);
         return n > 0 ? (nx / n, ny / n, nz / n) : (0, 0, 0);
     }
+}
 
-    private sealed class Builder(int triangles)
+/// <summary>Reads a triangle mesh file of any supported format, recognised by its content: PLY, else STL.</summary>
+public static class TriangleMeshFile
+{
+    public static TriangleMesh Read(byte[] data) => Ply.IsPly(data) ? Ply.Read(data) : Stl.Read(data);
+}
+
+/// <summary>Collects triangles, merging vertices with identical coordinates and dropping degenerate triangles.</summary>
+internal sealed class TriangleMeshBuilder(int triangles)
+{
+    private readonly Dictionary<(double, double, double), int> _index = new(triangles);
+    private readonly List<double> _vertices = new(triangles * 3);
+    private readonly List<int> _triangles = new(triangles * 3);
+
+    public int TriangleCount => _triangles.Count / 3;
+
+    public (double X, double Y, double Z) Point(int i) => (_vertices[3 * i], _vertices[3 * i + 1], _vertices[3 * i + 2]);
+
+    public int Vertex(double x, double y, double z)
     {
-        private readonly Dictionary<(double, double, double), int> _index = new(triangles);
-        private readonly List<double> _vertices = new(triangles * 3);
-        private readonly List<int> _triangles = new(triangles * 3);
-
-        public int TriangleCount => _triangles.Count / 3;
-
-        public int Vertex(double x, double y, double z)
-        {
-            if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z)) throw new FormatException("A vertex coordinate is not a finite number.");
-            if (x == 0) x = 0; if (y == 0) y = 0; if (z == 0) z = 0;       // -0 and 0 are one point
-            if (_index.TryGetValue((x, y, z), out int i)) return i;
-            i = _vertices.Count / 3;
-            _vertices.Add(x); _vertices.Add(y); _vertices.Add(z);
-            _index.Add((x, y, z), i);
-            return i;
-        }
-
-        public void Triangle(int a, int b, int c)
-        {
-            if (a == b || b == c || a == c) return;
-            _triangles.Add(a); _triangles.Add(b); _triangles.Add(c);
-        }
-
-        public TriangleMesh ToMesh() => new([.. _vertices], [.. _triangles]);
+        if (!double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(z)) throw new FormatException("A vertex coordinate is not a finite number.");
+        if (x == 0) x = 0; if (y == 0) y = 0; if (z == 0) z = 0;       // -0 and 0 are one point
+        if (_index.TryGetValue((x, y, z), out int i)) return i;
+        i = _vertices.Count / 3;
+        _vertices.Add(x); _vertices.Add(y); _vertices.Add(z);
+        _index.Add((x, y, z), i);
+        return i;
     }
+
+    public void Triangle(int a, int b, int c)
+    {
+        if (a == b || b == c || a == c) return;
+        _triangles.Add(a); _triangles.Add(b); _triangles.Add(c);
+    }
+
+    public TriangleMesh ToMesh() => new([.. _vertices], [.. _triangles]);
 }

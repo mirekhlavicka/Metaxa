@@ -1,0 +1,13 @@
+[
+  // the meshes for sdf(name), in list order; format in README.md
+  { "name": "bunny", "file": "bunny.stl", "description": "Stanford bunny" },
+  { "name": "bear", "file": "bear.stl", "description": "Bear" },
+  { "name": "polarbear", "file": "polarbear.stl", "description": "Polar bear" },
+  { "name": "teddy", "file": "teddy.stl", "description": "Teddy bear" },
+  { "name": "cat", "file": "cat.stl", "description": "Cat (4.6 MB)" },
+  { "name": "penguin", "file": "penguin.stl", "description": "Penguin (11 MB)" },
+  { "name": "shrek", "file": "shrek.stl", "description": "Shrek head" },
+  { "name": "pear", "file": "pear.stl", "description": "Pear (7 MB)" },
+  { "name": "michelinman", "file": "michelinman.stl", "description": "Michelin man (12 MB; overlapping parts: inside by winding number)" },
+  { "name": "star", "file": "star.stl", "description": "Star" }
+]

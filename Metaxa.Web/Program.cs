@@ -12,8 +12,12 @@ builder.Services.AddScoped<SceneInterop>();
 builder.Services.AddScoped(_ => new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) });
 builder.Services.AddScoped<MeshLibrary>();
 
-// the examples are data (wwwroot/examples): read before the first render, which uses them
+// the list of meshes and the examples are data (wwwroot/meshes, wwwroot/examples): read before the first render, which
+// uses them; the meshes first, because the examples' mesh names are checked against them
 using (var http = new HttpClient { BaseAddress = new Uri(builder.HostEnvironment.BaseAddress) })
+{
+    await MeshLibrary.LoadAsync(http);
     await Examples.LoadAsync(http);
+}
 
 await builder.Build().RunAsync();

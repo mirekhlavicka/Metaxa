@@ -2,7 +2,7 @@
 
 Type a domain such as `x*x + y*y + z*z < 0.8 and z < 0.3` and get a conforming, good-quality
 tetrahedral mesh of it, fully in the browser (Blazor WebAssembly + ThreeJS), hostable on any static web server.
-Triangle meshes (STL) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
+Triangle meshes (STL, PLY) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
 On the mesh, the Poisson equation (steady heat) can be solved with P1 or P2 finite elements (P2 also curved to the
 exact boundary), with Dirichlet, Neumann or Robin conditions per surface; heat and wave equations come next.
 
@@ -76,7 +76,7 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
     tetrahedral mesh. It takes a second or two and is not part of the build. "Inside by winding number" (off by
     default) decides inside / outside of the meshes by the generalized winding number instead of the nearest triangle:
     right for such meshes (overlapping parts count as one solid, inner shells are ignored), up to about 2× slower.
-    Your own STL file (binary or ASCII) can be dropped onto the Meshes section or chosen with a click: it is read in
+    Your own STL or PLY file (binary or ASCII) can be dropped onto the Meshes section or chosen with a click: it is read in
     the browser only (nothing is uploaded), gets a name from its file name (renamable) and stays in the list until the
     page is reloaded.
   * **Box and divisions** - X/Y/Z min and max and the divisions per axis. "Cubic cells (from x)" sets the Y and Z
@@ -195,7 +195,7 @@ Triangle meshes for `sdf(name)`:
 ```csharp
 using Metaxa.Meshing.Sdf;
 
-var bunny = Stl.Read(File.ReadAllBytes("bunny.stl")).FitToCube();      // binary or ASCII STL; FitToCube is optional
+var bunny = TriangleMeshFile.Read(File.ReadAllBytes("bunny.stl")).FitToCube();      // STL or PLY; FitToCube is optional
 var settings = new MeshSettings
 {
     XMin = -1.05, XMax = 1.05, YMin = -1.05, YMax = 1.05, ZMin = -1.05, ZMax = 1.05,

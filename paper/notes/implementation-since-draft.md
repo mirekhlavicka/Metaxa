@@ -262,6 +262,7 @@ A moved bunny recognised as a distance (the bunny-and-bear union): −23 %.
 
 ### 3.4 Input: STL, fitting to the unit cube
 
+- `Sdf/Ply.cs` (2026-12-23) reads PLY too: ASCII and binary, polygons split into triangles, same vertex merging.
 - `Sdf/Stl.cs` reads binary and ASCII STL. A file is binary if 84 + 50 n equals its size (ASCII files start with
   "solid", but so do some binary ones).
 - Identical corner coordinates are merged into one vertex, which the pseudonormals need. Degenerate triangles are

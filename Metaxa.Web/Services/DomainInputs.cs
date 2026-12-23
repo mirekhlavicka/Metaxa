@@ -36,7 +36,7 @@ public sealed class DomainInputs
     public bool WindingMeshes { get; set; }
 
     /// <summary>The mesh chosen in the Meshes section (for its information and "Box from mesh").</summary>
-    public string MeshName { get; set; } = MeshLibrary.All[0].Name;
+    public string MeshName { get; set; } = MeshLibrary.DefaultName;
 
     /// <summary>Set by a rejected build, cleared when that input is edited.</summary>
     public FieldError? FieldError { get; set; }

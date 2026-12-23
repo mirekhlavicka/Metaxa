@@ -101,11 +101,11 @@ public static class Examples
         string[] files;
         try
         {
-            files = await GetAsync(http, "index.json", ExampleJson.Default.StringArray) ?? [];
+            files = await DataFiles.GetAsync(http, Folder + "index.json", ExampleJson.Default.StringArray) ?? [];
         }
         catch (Exception e)
         {
-            LoadErrors = [$"index.json: {Message(e)}"];
+            LoadErrors = [$"index.json: {DataFiles.Message(e)}"];
             return;
         }
 
@@ -113,13 +113,13 @@ public static class Examples
         {
             try
             {
-                var data = await GetAsync(http, file, ExampleJson.Default.ExampleFile)
+                var data = await DataFiles.GetAsync(http, Folder + file, ExampleJson.Default.ExampleFile)
                            ?? throw new FormatException("the file is empty (null)");
                 return (Example: data.ToExample(), Error: (string?)null);
             }
             catch (Exception e)
             {
-                return (Example: (Example?)null, Error: $"{file}: {Message(e)}");
+                return (Example: (Example?)null, Error: $"{file}: {DataFiles.Message(e)}");
             }
         }));
 
@@ -135,16 +135,34 @@ public static class Examples
         LoadErrors = errors;
     }
 
-    private static async Task<T?> GetAsync<T>(HttpClient http, string file, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
+}
+
+/// <summary>Fetching the files under wwwroot that can be edited without recompiling (examples, meshes).</summary>
+internal static class DataFiles
+{
+    public static async Task<T?> GetAsync<T>(HttpClient http, string file, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> type)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, Folder + file);
-        request.SetBrowserRequestCache(BrowserRequestCache.NoCache);     // revalidate: an edited file is seen after a reload
-        using var response = await http.SendAsync(request);
-        if (!response.IsSuccessStatusCode) throw new HttpRequestException($"not found ({(int)response.StatusCode})");
+        using var response = await SendAsync(http, file);
         return await response.Content.ReadFromJsonAsync(type);
     }
 
-    private static string Message(Exception e) => e switch
+    public static async Task<byte[]> GetBytesAsync(HttpClient http, string file, CancellationToken ct)
+    {
+        using var response = await SendAsync(http, file, ct);
+        return await response.Content.ReadAsByteArrayAsync(ct);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient http, string file, CancellationToken ct = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, file);
+        request.SetBrowserRequestCache(BrowserRequestCache.NoCache);     // revalidate: an edited file is seen after a reload
+        var response = await http.SendAsync(request, ct);
+        if (response.IsSuccessStatusCode) return response;
+        response.Dispose();
+        throw new HttpRequestException($"not found ({(int)response.StatusCode})");
+    }
+
+    public static string Message(Exception e) => e switch
     {
         JsonException j => j.LineNumber is long line ? $"not valid JSON near line {line + 1}, position {j.BytePositionInLine + 1}" : "not valid JSON",
         _ => e.Message,
@@ -308,4 +326,5 @@ internal static class UnknownProperties
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(string[]))]
 [JsonSerializable(typeof(ExampleFile))]
+[JsonSerializable(typeof(MeshFile[]))]
 internal sealed partial class ExampleJson : JsonSerializerContext;

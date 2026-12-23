@@ -58,6 +58,11 @@
             <button @onclick="RemoveMesh" disabled="@(Building || _loading)" title="Remove your mesh from the list">Remove</button>
         </div>
     }
+    @if (MeshLibrary.LoadErrors.Count > 0)
+    {
+        <div class="hint warn">Some meshes could not be read (wwwroot/meshes):
+            <ul>@foreach (var error in MeshLibrary.LoadErrors) { <li>@error</li> }</ul></div>
+    }
     <div class="row3">
         <button @onclick="CheckMeshAsync" disabled="@(Building || _loading)" title="Is the mesh a valid solid? Its topology, and whether the inside / outside sign jumps (overlapping or self-intersecting parts): a lattice of about 100 000 points, a second or two">Check</button>
         <button @onclick="ShowMeshInfoAsync" disabled="@(Building || _loading)" title="Load the mesh and show its size">Info</button>
@@ -76,10 +81,10 @@
         <p class="hint @(_meshInfo.Contains("not a valid solid") ? "warn" : "")">@_meshInfo</p>
     }
     <div class="drop @(_dragOver ? "over" : "") @(_fileStatus is null ? "" : "busy")" @ondragenter="() => _dragOver = true" @ondragleave="() => _dragOver = false" @ondrop="() => _dragOver = false">
-        <InputFile @key="_fileKey" OnChange="OnFileChosen" accept=".stl" disabled="@(Building || _loading)" title="Choose an STL file, or drop one here" />
+        <InputFile @key="_fileKey" OnChange="OnFileChosen" accept=".stl,.ply" disabled="@(Building || _loading)" title="Choose an STL or PLY file, or drop one here" />
         @if (_fileStatus is null)
         {
-            <span>Drop your STL file here, or click to choose one</span>
+            <span>Drop your STL or PLY file here, or click to choose one</span>
         }
         else
         {
@@ -90,7 +95,7 @@
         }
     </div>
     <p class="hint">Your file is read in the browser only, nothing is uploaded; it stays in the list until the page is reloaded.
-        Binary or ASCII STL, closed and consistently oriented, up to @(MeshLibrary.MaxUserFileBytes >> 20) MB.</p>
+        STL or PLY (binary or ASCII), closed and consistently oriented, up to @(MeshLibrary.MaxUserFileBytes >> 20) MB.</p>
 </Section>
 
 <Section Title="Box and divisions" Note="@Inputs.DivisionsNote">
@@ -285,7 +290,7 @@
     private void RemoveMesh()
     {
         Meshes.RemoveUser(Inputs.MeshName);
-        Inputs.MeshName = _newName = MeshLibrary.All[0].Name;
+        Inputs.MeshName = _newName = MeshLibrary.DefaultName;
         _meshInfo = null;
     }
 
