@@ -1,0 +1,21 @@
+{
+  // The quartic with tetrahedral symmetry, drilled by three bores: one lobe (the one at the camera) starts hot and the heat
+  // finds its way through the thin necks into the other three; the bores are cooled a little.
+  "name": "Quartic with three bores: heat spreading from lobe to lobe, curved P2 elements (heat)",
+  "constraints": "x**4 + 2*x*x*y*y + 2*x*x*z*z + y**4 + 2*y*y*z*z + z**4 + 8*x*y*z - 10*x*x - 10*y*y - 10*z*z + 20 < 0\nand x*x + y*y > 0.3 and x*x + z*z > 0.3 and y*y + z*z > 0.3",
+  "half": 3,
+  "divisions": 16,
+  "quality": true,
+  "refineFirst": true,
+  "heat": {
+    "initial": "exp(-0.6*((x - 1.5)**2 + (y + 1.5)**2 + (z - 1.5)**2))",
+    "endTime": 3,
+    "frames": 150,
+    "elements": "p2",
+    "conditions": [
+      { "surface": "x*x + y*y = 0.3", "kind": "robin", "value": "0", "alpha": 0.2 },
+      { "surface": "x*x + z*z = 0.3", "kind": "robin", "value": "0", "alpha": 0.2 },
+      { "surface": "y*y + z*z = 0.3", "kind": "robin", "value": "0", "alpha": 0.2 },
+    ],
+  },
+}

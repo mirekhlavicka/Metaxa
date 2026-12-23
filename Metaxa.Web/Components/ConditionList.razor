@@ -1,0 +1,76 @@
+@* The boundary conditions of a FEM panel: a row per surface of the mesh (kind, g, α), then the rows kept for surfaces the
+   mesh lacks. Used by the Poisson and the heat panel. *@
+@if (Selected >= 0)
+{
+    <div class="bc-clear"><button type="button" class="link" @onclick="() => OnSelect.InvokeAsync(Selected)"
+            title="Unselect the surface (also: click it again, or click beside the model)">Clear the selection</button></div>
+}
+<div class="bc-list">
+    @for (int s = 0; s < 64; s++)
+    {
+        var label = Mesh.SurfaceLabels[s];
+        if (label is null) continue;
+        var row = Inputs.Find(label);
+        if (row is null) continue;     // the shell adds the rows when it shows a mesh
+        int surface = s;
+        <div class="bc-row @(Selected == s ? "selected" : "")" id="@($"{IdPrefix}{s}")"
+             @onmouseenter="() => OnHover.InvokeAsync(surface)" @onmouseleave="() => OnHover.InvokeAsync(-1)">
+            <div class="bc-head" @onclick="() => OnSelect.InvokeAsync(surface)" title="Show this surface on the model">
+                <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
+                <span class="label" title="@label">@label</span>
+            </div>
+            <div class="bc-fields">
+                <select value="@row.Kind" aria-label="Kind of condition on @label"
+                        @onchange="e => row.Kind = Enum.Parse<BoundaryKind>((string)e.Value!)">
+                    <option value="Neumann">Neumann</option>
+                    <option value="Dirichlet">Dirichlet</option>
+                    <option value="Robin">Robin</option>
+                </select>
+                <input class="formula-line" spellcheck="false" autocapitalize="off" autocomplete="off"
+                       aria-label="g on @label" title="@ValueTitle(row.Kind)" @bind="row.Value" @bind:event="oninput" />
+                @if (row.Kind == BoundaryKind.Robin)
+                {
+                    <NumberInput Label="α" Title="α ≥ 0 in k ∂u/∂n + α u = g" @bind-Value="row.Alpha" min="0" step="0.5" />
+                }
+            </div>
+        </div>
+    }
+</div>
+@{ var stale = Inputs.Rows.Where(r => !BoundaryInputs.InMesh(r, Mesh)).ToList(); }
+@if (stale.Count > 0)
+{
+    <p class="hint">Conditions kept for surfaces the current mesh does not have (used again if they come back):</p>
+    <div class="bc-list stale">
+        @foreach (var r in stale)
+        {
+            <div class="bc-head">
+                <span class="label" title="@r.Surface">@r.Surface: @r.Kind @r.Value</span>
+                <button class="link" @onclick="() => Inputs.Rows.Remove(r)">remove</button>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public BoundaryInputs Inputs { get; set; } = default!;
+    [Parameter, EditorRequired] public TetMesh Mesh { get; set; } = default!;
+
+    /// <summary>The element id of surface s's row is this + s (all panels stay rendered, so each needs its own ids).</summary>
+    [Parameter, EditorRequired] public string IdPrefix { get; set; } = "";
+
+    /// <summary>The surface picked on the model or by its row (highlighted), or −1.</summary>
+    [Parameter] public int Selected { get; set; } = -1;
+
+    /// <summary>A row's surface was chosen (its header clicked).</summary>
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+
+    /// <summary>The pointer is over a row (its surface), or left it (−1).</summary>
+    [Parameter] public EventCallback<int> OnHover { get; set; }
+
+    private static string ValueTitle(BoundaryKind kind) => kind switch
+    {
+        BoundaryKind.Dirichlet => "u = g",
+        BoundaryKind.Robin => "k ∂u/∂n + α u = g",
+        _ => "k ∂u/∂n = g (outward normal; 0 = insulated)",
+    };
+}

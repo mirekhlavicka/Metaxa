@@ -1,0 +1,20 @@
+{
+  // Heat flows in through the end x = 0.9 for a short time (one smooth pulse, 0 <= t <= 0.1), then this end is insulated:
+  // the pulse travels into the tee and divides at the joint, getting weaker and wider. The other ends are cold, the walls
+  // lose a little heat.
+  "name": "Pipe tee: a hot pulse entering one end (heat)",
+  "constraints": "(y*y + z*z < 0.16 and abs(x) < 0.9) or (x*x + y*y < 0.16 and z > 0 and z < 0.9)",
+  "divisions": 20,
+  "heat": {
+    "initial": "0",
+    "endTime": 0.4,
+    "frames": 160,
+    "conditions": [
+      { "surface": "x = 0.9", "kind": "neumann", "value": "if(t < 0.1, 5*sin(pi*t/0.1)**2, 0)" },
+      { "surface": "-(x) = 0.9", "kind": "dirichlet", "value": "0" },
+      { "surface": "z = 0.9", "kind": "dirichlet", "value": "0" },
+      { "surface": "y*y + z*z = 0.16", "kind": "robin", "value": "0", "alpha": 0.2 },
+      { "surface": "x*x + y*y = 0.16", "kind": "robin", "value": "0", "alpha": 0.2 },
+    ],
+  },
+}

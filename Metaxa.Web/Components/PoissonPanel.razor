@@ -14,70 +14,11 @@ else
             <FormulaEditor @bind-Value="Inputs.Source" AriaLabel="Right side f" />
         </div>
         <NumberInput Label="Conductivity k" Title="A positive constant" @bind-Value="Inputs.Conductivity" min="0.001" step="0.1" />
-        <label>
-            Elements
-            <select @bind="Inputs.Elements" aria-label="Elements">
-                <option value="@Elements.P1">P1: linear</option>
-                <option value="@Elements.P2Curved">P2: quadratic, curved boundary</option>
-                <option value="@Elements.P2Straight">P2: quadratic, straight edges</option>
-            </select>
-        </label>
-        <p class="hint">P2 adds a node at the midpoint of every edge (about 8× the unknowns of P1) and is far more accurate for
-            smooth u. With a curved boundary the midpoints of boundary edges lie on the exact surfaces and the elements there
-            are curved; with straight edges the boundary stays the polyhedron of the mesh, which limits the accuracy.</p>
+        <ElementsField @bind-Value="Inputs.Elements" />
     </Section>
 
     <Section Title="Boundary conditions">
-        @if (Selected >= 0)
-        {
-            <div class="bc-clear"><button type="button" class="link" @onclick="() => OnSelect.InvokeAsync(Selected)"
-                    title="Unselect the surface (also: click it again, or click beside the model)">Clear the selection</button></div>
-        }
-        <div class="bc-list">
-            @for (int s = 0; s < 64; s++)
-            {
-                var label = Mesh.SurfaceLabels[s];
-                if (label is null) continue;
-                var row = Inputs.Find(label);
-                if (row is null) continue;     // the shell adds the rows when it shows a mesh
-                int surface = s;
-                <div class="bc-row @(Selected == s ? "selected" : "")" id="bc-row-@s"
-                     @onmouseenter="() => OnHover.InvokeAsync(surface)" @onmouseleave="() => OnHover.InvokeAsync(-1)">
-                    <div class="bc-head" @onclick="() => OnSelect.InvokeAsync(surface)" title="Show this surface on the model">
-                        <span class="swatch" style="background:@MeshView.SurfaceCss(s)"></span>
-                        <span class="label" title="@label">@label</span>
-                    </div>
-                    <div class="bc-fields">
-                        <select value="@row.Kind" aria-label="Kind of condition on @label"
-                                @onchange="e => row.Kind = Enum.Parse<BoundaryKind>((string)e.Value!)">
-                            <option value="Neumann">Neumann</option>
-                            <option value="Dirichlet">Dirichlet</option>
-                            <option value="Robin">Robin</option>
-                        </select>
-                        <input class="formula-line" spellcheck="false" autocapitalize="off" autocomplete="off"
-                               aria-label="g on @label" title="@ValueTitle(row.Kind)" @bind="row.Value" @bind:event="oninput" />
-                        @if (row.Kind == BoundaryKind.Robin)
-                        {
-                            <NumberInput Label="α" Title="α ≥ 0 in k ∂u/∂n + α u = g" @bind-Value="row.Alpha" min="0" step="0.5" />
-                        }
-                    </div>
-                </div>
-            }
-        </div>
-        @{ var stale = Inputs.Rows.Where(r => !PoissonInputs.InMesh(r, Mesh)).ToList(); }
-        @if (stale.Count > 0)
-        {
-            <p class="hint">Conditions kept for surfaces the current mesh does not have (used again if they come back):</p>
-            <div class="bc-list stale">
-                @foreach (var r in stale)
-                {
-                    <div class="bc-head">
-                        <span class="label" title="@r.Surface">@r.Surface: @r.Kind @r.Value</span>
-                        <button class="link" @onclick="() => Inputs.Rows.Remove(r)">remove</button>
-                    </div>
-                }
-            </div>
-        }
+        <ConditionList Inputs="Inputs" Mesh="Mesh" IdPrefix="@RowId" Selected="Selected" OnSelect="OnSelect" OnHover="OnHover" />
         @if (!Inputs.FixesU(Mesh))
         {
             <p class="hint warn">No Dirichlet or Robin surface: u is fixed only up to a constant (shown with mean 0), and a solution
@@ -85,63 +26,34 @@ else
         }
     </Section>
 
-    <Section Title="Adapt the mesh to the data" Open="false">
-        <p class="hint">Refines where linear interpolation does not resolve f (in the tetrahedra) or a surface's value g (on its
-            boundary triangles), each relative to its own range. New boundary vertices go onto the exact surfaces. Smooth data
-            do not guarantee a small error in u: corners and edges of the domain can still need more. Solve again afterwards.</p>
-        <label class="check"><input type="checkbox" @bind="Inputs.AdaptToSource" @bind:after="AdaptChanged" /> the right side f</label>
-        <label class="check"><input type="checkbox" @bind="Inputs.AdaptToBoundary" @bind:after="AdaptChanged" /> the boundary values g</label>
-        <div class="row2">
-            <NumberInput Label="Tolerance" Title="Largest allowed interpolation error, relative to the range of each function"
-                         @bind-Value="Inputs.AdaptTolerance" @bind-Value:after="AdaptChanged" min="0.0005" max="0.5" step="0.005" />
-            <NumberInput Label="Rounds" Title="Most mark-and-split rounds" @bind-Value="Inputs.AdaptRounds" min="1" max="20" />
-        </div>
-        <div class="row2">
-            <NumberInput Label="Smallest edge (cells)" Title="Edges up to this length (in cells) are not split"
-                         @bind-Value="Inputs.AdaptMinEdgeFraction" @bind-Value:after="AdaptChanged" min="0.01" max="1" step="0.0625" />
-            <NumberInput Label="Most vertices" Title="No more splits once the mesh has this many vertices"
-                         @bind-Value="Inputs.AdaptMaxVertices" min="1000" step="10000" />
-        </div>
-        <label class="check" title="Also at the edge midpoints (finds saddles; about 2.5× the evaluations)">
-            <input type="checkbox" @bind="Inputs.AdaptMidpoints" @bind:after="AdaptChanged" /> also measure at the edge midpoints
-        </label>
-        <label class="check" title="Off: new boundary vertices stay at the edge midpoints, on the old flat facets (for a comparison)">
-            <input type="checkbox" @bind="Inputs.AdaptProjectBoundary" /> new boundary vertices on the exact surfaces
-        </label>
-        @if (AdaptReport is { } r)
-        {
-            <table class="stats">
-                @if (Inputs.AdaptToSource)
-                {
-                    <tr><td>f: largest error / range</td><td>@(double.IsNaN(r.Min) ? "–" : r.MaxError.ToString("F4", CultureInfo.InvariantCulture))</td></tr>
-                    <tr><td>Tetrahedra above the tolerance</td><td>@r.Marked.ToString("N0") of @r.Tetrahedra.ToString("N0")</td></tr>
-                }
-                @if (Inputs.AdaptToBoundary)
-                {
-                    <tr><td>g: largest error / range</td><td>@r.MaxSurfaceError.ToString("F4", CultureInfo.InvariantCulture)</td></tr>
-                    <tr><td>Boundary triangles above the tolerance</td><td>@r.MarkedTriangles.ToString("N0")</td></tr>
-                }
-            </table>
-        }
-        <div class="row2">
-            <button @onclick="OnAdaptCheck" disabled="@Building" title="Measure the interpolation errors (does not change the mesh)">Check</button>
-            <button @onclick="OnAdapt" disabled="@Building" title="Refine the mesh to the data">Adapt the mesh</button>
-        </div>
-        @if (CanUndoAdapt)
-        {
-            <button @onclick="OnAdaptUndo" disabled="@Building">Back to the mesh before adaptation</button>
-        }
-        @if (AdaptInfo is not null)
-        {
-            <p class="hint">@AdaptInfo</p>
-        }
-    </Section>
+    <AdaptSection Title="Adapt the mesh to the data" Inputs="Inputs" State="Adapt" Building="Building"
+                  OnCheck="OnAdaptCheck" OnAdapt="OnAdapt" OnUndo="OnAdaptUndo">
+        <Intro>
+            <p class="hint">Refines where linear interpolation does not resolve f (in the tetrahedra) or a surface's value g (on its
+                boundary triangles), each relative to its own range. New boundary vertices go onto the exact surfaces. Smooth data
+                do not guarantee a small error in u: corners and edges of the domain can still need more. Solve again afterwards.</p>
+            <label class="check"><input type="checkbox" @bind="Inputs.AdaptToSource" @bind:after="AdaptChanged" /> the right side f</label>
+            <label class="check"><input type="checkbox" @bind="Inputs.AdaptToBoundary" @bind:after="AdaptChanged" /> the boundary values g</label>
+        </Intro>
+        <Rows Context="r">
+            @if (Inputs.AdaptToSource)
+            {
+                <tr><td>f: largest error / range</td><td>@(double.IsNaN(r.Min) ? "–" : r.MaxError.ToString("F4", CultureInfo.InvariantCulture))</td></tr>
+                <tr><td>Tetrahedra above the tolerance</td><td>@r.Marked.ToString("N0") of @r.Tetrahedra.ToString("N0")</td></tr>
+            }
+            @if (Inputs.AdaptToBoundary)
+            {
+                <tr><td>g: largest error / range</td><td>@r.MaxSurfaceError.ToString("F4", CultureInfo.InvariantCulture)</td></tr>
+                <tr><td>Boundary triangles above the tolerance</td><td>@r.MarkedTriangles.ToString("N0")</td></tr>
+            }
+        </Rows>
+    </AdaptSection>
 
     <Section Title="Solution">
         @if (Solution is not null)
         {
             <table class="stats">
-                <tr><td>Elements</td><td>@ElementsText(Solution.Elements)</td></tr>
+                <tr><td>Elements</td><td>@ElementsField.Text(Solution.Elements)</td></tr>
                 <tr><td>Unknowns</td><td>@Solution.Unknowns.ToString("N0")</td></tr>
                 @if (Solution.Elements == Elements.P2Curved)
                 {
@@ -182,6 +94,7 @@ else
         }
         else
         {
+            @RefineHint
             <button class="primary" @onclick="OnSolve">Solve</button>
         }
         @if (Error is not null)
@@ -192,6 +105,8 @@ else
 }
 
 @code {
+    public const string RowId = "poisson-row-";
+
     [Parameter, EditorRequired] public PoissonInputs Inputs { get; set; } = default!;
     [Parameter] public TetMesh? Mesh { get; set; }
 
@@ -204,22 +119,20 @@ else
     [Parameter] public bool Building { get; set; }
     [Parameter] public string? Error { get; set; }
 
+    /// <summary>The advice to refine the mesh before solving (<see cref="Components.RefineHint"/>), if the example wants it.</summary>
+    [Parameter] public RenderFragment? RefineHint { get; set; }
+
     [Parameter] public EventCallback OnSolve { get; set; }
     [Parameter] public EventCallback OnShow { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
 
-    /// <summary>The last check of the adaptation to the data on the current mesh, or null.</summary>
-    [Parameter] public AdaptReport? AdaptReport { get; set; }
-    [Parameter] public string? AdaptInfo { get; set; }
-    [Parameter] public bool CanUndoAdapt { get; set; }
+    [Parameter, EditorRequired] public FemAdaptState Adapt { get; set; } = default!;
     [Parameter] public EventCallback OnAdaptCheck { get; set; }
     [Parameter] public EventCallback OnAdapt { get; set; }
     [Parameter] public EventCallback OnAdaptUndo { get; set; }
 
-    /// <summary>A setting of the check changed: the last check no longer applies.</summary>
-    [Parameter] public EventCallback OnAdaptSettingsChanged { get; set; }
-
-    private Task AdaptChanged() => OnAdaptSettingsChanged.InvokeAsync();
+    /// <summary>The data to adapt to changed: the last check no longer applies.</summary>
+    private void AdaptChanged() => Adapt.Report = null;
 
     /// <summary>A row's surface was chosen (its header clicked).</summary>
     [Parameter] public EventCallback<int> OnSelect { get; set; }
@@ -227,20 +140,6 @@ else
     /// <summary>The pointer is over a row (its surface), or left it (−1).</summary>
     [Parameter] public EventCallback<int> OnHover { get; set; }
 
-    private static string ValueTitle(BoundaryKind kind) => kind switch
-    {
-        BoundaryKind.Dirichlet => "u = g",
-        BoundaryKind.Robin => "k ∂u/∂n + α u = g",
-        _ => "k ∂u/∂n = g (outward normal; 0 = insulated)",
-    };
-
     private static string Num(double v) => double.IsFinite(v) ? v.ToString("G4", CultureInfo.InvariantCulture) : "–";
     private static string Ms(double ms) => ms < 1000 ? $"{ms:F0} ms" : $"{(ms / 1000).ToString("F2", CultureInfo.InvariantCulture)} s";
-
-    private static string ElementsText(Elements e) => e switch
-    {
-        Elements.P2Curved => "P2, curved boundary",
-        Elements.P2Straight => "P2, straight edges",
-        _ => "P1",
-    };
 }

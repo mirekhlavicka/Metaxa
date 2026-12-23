@@ -39,6 +39,31 @@ else
         {
             <label class="check" title="The colours change smoothly with the value instead of in 16 levels (the same viridis palette)">
                 <input type="checkbox" checked="@Options.Continuous" @onchange="OnContinuous" /> continuous scale</label>
+            @if (Options.ColorMode == ColorMode.Solution)
+            {
+                <label title="Which values the colours cover. By hand: also to compare solutions; values outside get the end colours">
+                    Colour range
+                    <select value="@ShownRange" @onchange="OnRange">
+                        <option value="All">@(HasTime ? "all frames" : "all values")</option>
+                        @if (HasTime)
+                        {
+                            <option value="Frame">the frame shown</option>
+                        }
+                        <option value="Manual">set by hand</option>
+                    </select>
+                </label>
+                @if (Options.Range == ColorRange.Manual)
+                {
+                    <div class="row2">
+                        <NumberInput Label="From" Value="Options.RangeLow" ValueChanged="(double v) => Change(() => Options.RangeLow = v)" />
+                        <NumberInput Label="To" Value="Options.RangeHigh" ValueChanged="(double v) => Change(() => Options.RangeHigh = v)" />
+                    </div>
+                    @if (!(Options.RangeHigh > Options.RangeLow))
+                    {
+                        <p class="hint warn">"To" must be greater than "From": until then everything has one colour.</p>
+                    }
+                }
+            }
             <label class="check"><input type="checkbox" checked="@Options.Contours" @onchange="OnContours" /> contour lines between the levels</label>
         }
         <label class="check" title="Hover over the model (tap on a touch screen) to see the coordinates, the surface and the value shown by the colours at that point">
@@ -131,7 +156,7 @@ else
         }
         else if (Options.ColorMode == ColorMode.Solution)
         {
-            <p class="hint">The solution u of the FEM Poisson tool, @(Options.Continuous ? "continuous colours" : "16 levels") between its smallest and largest value (the scale is over the view).</p>
+            <p class="hint">The solution u of the FEM tool that solved or showed it last (Poisson or heat), @(Options.Continuous ? "continuous colours" : "16 levels") over the colour range chosen under Display (the scale is over the view).</p>
         }
         else if (Options.ColorMode == ColorMode.Function)
         {
@@ -218,6 +243,24 @@ else
     /// <summary>A FEM solution exists for the current mesh (colour mode Solution).</summary>
     [Parameter] public bool HasSolution { get; set; }
     [Parameter] public bool SolutionIsP2 { get; set; }
+
+    /// <summary>The solution shown is one of the heat equation (it has frames).</summary>
+    [Parameter] public bool HasTime { get; set; }
+
+    /// <summary>For a solution without frames "the frame shown" is the same as all its values.</summary>
+    private ColorRange ShownRange => Options.Range == ColorRange.Frame && !HasTime ? ColorRange.All : Options.Range;
+
+    /// <summary>By hand starts from the range shown, rounded to 4 digits.</summary>
+    private Task OnRange(ChangeEventArgs e) => Change(() =>
+    {
+        var range = Enum.Parse<ColorRange>((string)e.Value!);
+        if (range == ColorRange.Manual)
+        {
+            static double Round(double v) => double.Parse(v.ToString("G4", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+            (Options.RangeLow, Options.RangeHigh) = (Round(LevelLow), Round(LevelHigh));
+        }
+        Options.Range = range;
+    });
 
     [Parameter] public TetMesh? Mesh { get; set; }
     [Parameter, EditorRequired] public ViewOptions Options { get; set; } = default!;

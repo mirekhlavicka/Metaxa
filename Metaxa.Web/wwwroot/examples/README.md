@@ -24,7 +24,8 @@ needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a
   "mesh": "bunny",                             // uses sdf(bunny): turns on "scale to the cube", selects the mesh
   "winding": true,                             //   and sets "inside by winding number"
   "function": "tanh(20*x)",                    // g for the Adapt tool; its levels are shown after the build
-  "adaptTolerance": 0.01,                      // the Adapt tool's (or Poisson panel's) tolerance; 0/absent = unchanged
+  "adaptTolerance": 0.01,                      // the Adapt tool's (or the Poisson / heat panel's) tolerance; 0/absent = unchanged
+  "refineFirst": true,                         // with poisson or heat: the panel advises a curvature refinement before Solve
   "poisson": {                                 // a problem for the FEM Poisson tool: -div(k grad u) = f
     "conductivity": 1,                         // k (default 1)
     "source": "40*exp(-50*(x*x + z*z))",       // f (default "0")
@@ -33,6 +34,16 @@ needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a
       { "surface": "z = -1", "kind": "neumann", "value": "1" },        // k du/dn = g (outward normal; g > 0 = heat flows in)
       { "surface": "y*y + z*z = 0.16", "kind": "robin", "value": "0", "alpha": 2 }   // k du/dn + alpha u = g
     ]
+  },
+  "heat": {                                    // or a problem for the FEM heat tool: c du/dt = div(k grad u) + f, from t = 0
+    "capacity": 1, "conductivity": 1,          // c and k (default 1)
+    "initial": "exp(-40*(x*x + y*y + z*z))",   // u at t = 0 (default "0"; may not use t)
+    "source": "if(t < 0.1, 5, 0)",             // f (default "0"); f and the values of the conditions may use t
+    "endTime": 0.4,                            // default 1
+    "frames": 160,                             // frames of the animation (default 100; 20 a second at speed 1x)
+    "stepsPerFrame": 4,                        // time steps per frame (default 1)
+    "elements": "p2",                          // p1, p2 (curved boundary) or p2straight; absent = the user's choice stays
+    "conditions": [ ]                          // as for poisson
   }
 }
 ```
@@ -41,14 +52,14 @@ Only `name` is required. Formulas are not checked here: a bad one shows up as an
 
 ## The menu
 
-The group (submenu) follows from the content: `poisson` → "FEM: Poisson equation", else `mesh` → "Triangle meshes",
+The group (submenu) follows from the content: `heat` → "FEM: heat equation", else `poisson` → "FEM: Poisson equation", else `mesh` → "Triangle meshes",
 else `reveal` → "Small features", else `function` → "Adaptation to a function", else a name ending in "(refine)" →
-"For curvature refinement", else the top level. Names in a submenu end with the group's suffix, " (Poisson)",
+"For curvature refinement", else the top level. Names in a submenu end with the group's suffix, " (heat)", " (Poisson)",
 " (mesh)", " (reveal)", " (adapt)", " (refine)", which the submenu leaves out.
 
 ## Conventions
 
-- Poisson conditions name surfaces by the labels the mesher gives them (spaces and case do not matter), e.g.
+- Poisson and heat conditions name surfaces by the labels the mesher gives them (spaces and case do not matter), e.g.
   `-(z) = 0.7` for `abs(z) < 0.7`. A label written differently (other numbers) silently matches nothing: build the
   example and check that no condition is listed apart as missing.
 - Peaks and fronts sit on the sides the default camera sees (+x, −y, +z).
@@ -57,6 +68,11 @@ else `reveal` → "Small features", else `function` → "Adaptation to a functio
   exp(−k·(f1² + f2²)) with both leaves scaled to about a distance).
 - Poisson examples: several surfaces with sharp edges and data that need adaptation (f with a peak near the boundary,
   or boundary values with a hot spot).
+- Heat examples: times about L²/k over the distance L the heat has to travel; 100 to 200 frames; more steps per frame
+  where the data jump in time. They only fill in the heat panel, the user solves.
+- `"refineFirst"`: where the boundary is coarse for its curvature (the Refine tool's check: more than about 15 % of the
+  edges above the tolerance 0.03) and the elements are P1. Curved P2 follows the exact surfaces by itself, and on a
+  refined mesh it gets slow. The refinement is a button beside Solve; it never runs by itself.
 
 ## Converting examples from the old project (Ineq3DOnline)
 

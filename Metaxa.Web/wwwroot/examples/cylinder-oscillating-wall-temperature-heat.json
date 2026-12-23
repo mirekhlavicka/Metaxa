@@ -1,0 +1,15 @@
+{
+  // The wall temperature oscillates (period 0.1): thermal waves run inwards and fade (depth sqrt(2 k / omega) = 0.18), so
+  // the middle hardly feels them. The insulated top shows the rings.
+  "name": "Cylinder: oscillating wall temperature (heat)",
+  "constraints": "x*x + y*y < 0.6 and abs(z) < 0.5",
+  "divisions": 20,
+  "heat": {
+    "initial": "0",
+    "endTime": 0.4,
+    "frames": 160,
+    "conditions": [
+      { "surface": "x*x + y*y = 0.6", "kind": "dirichlet", "value": "sin(2*pi*t/0.1)" },
+    ],
+  },
+}

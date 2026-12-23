@@ -65,5 +65,14 @@
   "half-pipe-cross-hot-end-and-hot-spot-poisson.json",
   "screw-on-a-rod-heat-sink-poisson.json",
   "screw-on-a-pipe-hot-fluid-cold-casing-poisson.json",
+  "heart-beating-heat.json",
+  "quartic-heat-spreading-through-the-lobes-heat.json",
+  "torus-with-tunnels-hot-spot-running-around-heat.json",
+  "pipe-winding-along-a-helix-hot-fluid-rising-heat.json",
+  "bracket-hot-spot-spreading-from-the-inner-corner-heat.json",
+  "pipe-tee-hot-pulse-entering-one-end-heat.json",
+  "cylinder-oscillating-wall-temperature-heat.json",
+  "bunny-cooling-down-heat.json",
+  "cube-with-three-cooling-bores-a-source-switched-on-and-off-heat.json",
   "whole-box.json"
 ]

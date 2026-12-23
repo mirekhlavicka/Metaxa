@@ -128,7 +128,7 @@ public sealed class MeshView
     /// The FEM value in tetrahedron t at barycentric coordinates l: P1 (<paramref name="quadratic"/> null) linear in the
     /// vertex values <paramref name="u"/>; P2 the 10 shape functions λi(2λi − 1) and 4λiλj with the edge values.
     /// </summary>
-    public double ValueAt(int t, ReadOnlySpan<double> l, double[] u, PoissonSolution? quadratic)
+    public double ValueAt(int t, ReadOnlySpan<double> l, double[] u, QuadraticField? quadratic)
     {
         var tets = _mesh.Tetrahedra;
         double value = 0;
@@ -141,7 +141,7 @@ public sealed class MeshView
         for (int k = 0; k < 6; k++)
         {
             var (i, j) = P2Element.TetEdges[k];
-            value += 4 * l[i] * l[j] * quadratic.EdgeU[quadratic.TetEdges[t * 6 + k]];
+            value += 4 * l[i] * l[j] * quadratic.U[quadratic.TetEdges[t * 6 + k]];
         }
         return value;
     }
@@ -185,7 +185,7 @@ public sealed class MeshView
     /// the values interpolated along the cut edges, so the levels of a P1 function on it are exact; a P2 solution is evaluated
     /// with its quadratic shape functions on 4 sub-triangles of each cut triangle (straight tetrahedra).
     /// With <paramref name="function"/> (a value per vertex) also its values normalised from [lo, hi] to 0..1 (3 floats per
-    /// triangle; NaN becomes −1), which scene.js draws as levels. With <paramref name="errors"/> (colour mode Error: the
+    /// triangle; NaN far below, see <see cref="Normalised"/>), which scene.js draws as levels. With <paramref name="errors"/> (colour mode Error: the
     /// interpolation error per tetrahedron relative to the range of g) each face takes its tetrahedron's colour on the
     /// scale of <see cref="ErrorColor"/> (error / <paramref name="tolerance"/>). With a P2 <paramref name="quadratic"/> solution
     /// (its vertex values in <paramref name="function"/>) each face is drawn as 4 triangles through its edge midpoint nodes,
@@ -198,7 +198,7 @@ public sealed class MeshView
     /// </summary>
     public Drawing Build(ClipAxis axis, double clip, bool flip, ColorMode mode,
         MeshSettings box, double[]? function = null, double low = 0, double high = 1, double[]? errors = null, double tolerance = 1,
-        PoissonSolution? quadratic = null, bool exact = false, double[]? isoLevels = null, double[]? viewNormal = null,
+        QuadraticField? quadratic = null, bool exact = false, double[]? isoLevels = null, double[]? viewNormal = null,
         bool features = false, bool smooth = false)
     {
         int nt = _mesh.TetrahedronCount;
@@ -246,10 +246,9 @@ public sealed class MeshView
         var triangleSurface = new List<int>();
         var triangleTet = new List<int>();
         var triangleBary = new List<float>();
-        double scale = high > low ? 1 / (high - low) : 0;
         var tets = _mesh.Tetrahedra;
         var (x, y, z) = (_mesh.X, _mesh.Y, _mesh.Z);
-        float Normalised(double v) => double.IsFinite(v) ? (float)(scale > 0 ? (v - low) * scale : 0.5) : -1f;
+        float Normalised(double v) => MeshView.Normalised(v, low, high);
 
         (float, float, float) FaceColor(int t, int surface) => mode == ColorMode.Quality ? QualityColor(_quality[t])
             : mode == ColorMode.Error && errors is not null ? ErrorColor(errors[t] / tolerance)
@@ -297,7 +296,7 @@ public sealed class MeshView
                         for (int i = 0; i < 4; i++) triangleBary.Add((i == i0 ? 0.5f : 0f) + (i == i1 ? 0.5f : 0f));
                         double nx, ny, nz, nu;
                         if (node >= 0) { nx = x[node]; ny = y[node]; nz = z[node]; nu = function[node]; }
-                        else { int e = -1 - node; nx = quadratic.EdgeX[e]; ny = quadratic.EdgeY[e]; nz = quadratic.EdgeZ[e]; nu = quadratic.EdgeU[e]; }
+                        else { int e = -1 - node; nx = quadratic.X[e]; ny = quadratic.Y[e]; nz = quadratic.Z[e]; nu = quadratic.U[e]; }
                         positions.Add((float)nx); positions.Add((float)ny); positions.Add((float)nz);
                         colors.Add(r); colors.Add(g); colors.Add(bl);
                         values!.Add(Normalised(nu));
@@ -339,7 +338,9 @@ public sealed class MeshView
                 }
             }
             int n = positions.Count / 9;
-            Isosurfaces(keep);
+            (_isoStart, _isoKeep) = (n, keep);
+            if (isoLevels is { Length: > 0 } && function is not null && values is not null)
+                AddIsosurfaces(keep, isoLevels, function, quadratic, low, high, positions, colors, values, triangleSurface, triangleTet, triangleBary);
             TriangleSurface = [.. triangleSurface];
             TriangleTet = [.. triangleTet];
             _triangleBary = [.. triangleBary];
@@ -449,59 +450,77 @@ public sealed class MeshView
         double Value(int t, ReadOnlySpan<double> l) => ValueAt(t, l, function!, quadratic);
 
         int isoStart = positions.Count / 9;
-        Isosurfaces(null);
+        (_isoStart, _isoKeep) = (isoStart, null);
+        if (isoLevels is { Length: > 0 } && function is not null && values is not null)
+            AddIsosurfaces(null, isoLevels, function, quadratic, low, high, positions, colors, values, triangleSurface, triangleTet, triangleBary);
 
-        // the isosurfaces in the tetrahedra kept (null: all)
-        void Isosurfaces(bool[]? keep)
+        TriangleSurface = [.. triangleSurface];
+        TriangleTet = [.. triangleTet];
+        _triangleBary = [.. triangleBary];
+        // three.js keeps n·p + c ≥ 0; kept is dist ≤ 0, i.e. −dist ≥ 0. A little slack, so the cut polygons (on the plane) are not clipped.
+        double slack = 1e-6 * (hi - lo);
+        double[] plane = flip ? [normal[0], normal[1], normal[2], -cut + slack] : [-normal[0], -normal[1], -normal[2], cut + slack];
+        return new(ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9, cutStart, ToBytes(outline), plane, isoStart,
+            FeatureLines(drawnFace, quadratic is not null && function is not null ? quadratic : null),
+            shadeFace is null ? null : Normals(positions, shadeFace, shadeNodes!, quadratic is not null && function is not null ? quadratic : null));
+    }
+
+    /// <summary>
+    /// Adds the isosurfaces function = level in the tetrahedra kept (null: all) to a drawing's lists: marching tetrahedra,
+    /// a P2 solution split into 8 tetrahedra through its edge nodes. Used by <see cref="Build"/> and <see cref="Recolour"/>.
+    /// </summary>
+    private void AddIsosurfaces(bool[]? keep, double[] isoLevels, double[] function, QuadraticField? quadratic, double low, double high,
+        List<float> positions, List<float> colors, List<float> values, List<int> triangleSurface, List<int> triangleTet, List<float> triangleBary)
+    {
+        int nt = _mesh.TetrahedronCount;
+        var tets = _mesh.Tetrahedra;
+        var (x, y, z) = (_mesh.X, _mesh.Y, _mesh.Z);
+        Span<double> d = stackalloc double[4];
+        Span<double> sub = stackalloc double[16];                    // crossing corners in the (sub-)tetrahedron
+        Span<double> l = stackalloc double[12];                      // a triangle's corners in t
+        Span<double> nodeValue = stackalloc double[10];              // P2: the 4 vertices and the 6 edge nodes
+        for (int t = 0; t < nt; t++)
         {
-            if (isoLevels is not { Length: > 0 } || function is null || values is null) return;
-            Span<double> d = stackalloc double[4];
-            Span<double> sub = stackalloc double[16];                    // crossing corners in the (sub-)tetrahedron
-            Span<double> l = stackalloc double[12];                      // a triangle's corners in t
-            Span<double> nodeValue = stackalloc double[10];              // P2: the 4 vertices and the 6 edge nodes
-            for (int t = 0; t < nt; t++)
+            if (keep is not null && !keep[t]) continue;
+            bool defined = true;
+            for (int i = 0; i < 4; i++)
             {
-                if (keep is not null && !keep[t]) continue;
-                bool defined = true;
-                for (int i = 0; i < 4; i++)
+                nodeValue[i] = function[tets[t * 4 + i]];
+                if (!double.IsFinite(nodeValue[i])) defined = false;
+            }
+            if (!defined) continue;                                  // NaN region: no isosurface
+            if (quadratic is not null)
+                for (int k = 0; k < 6; k++) nodeValue[4 + k] = quadratic.U[quadratic.TetEdges[t * 6 + k]];
+            foreach (double level in isoLevels)
+            {
+                float shown = Normalised(level, low, high);
+                if (quadratic is null)
                 {
-                    nodeValue[i] = function[tets[t * 4 + i]];
-                    if (!double.IsFinite(nodeValue[i])) defined = false;
+                    for (int i = 0; i < 4; i++) d[i] = nodeValue[i] - level;
+                    int corners = Crossing(d, sub);
+                    for (int k = 1; k + 1 < corners; k++)
+                        IsoTriangle(t, sub[..4], sub.Slice(k * 4, 4), sub.Slice((k + 1) * 4, 4), shown);
+                    continue;
                 }
-                if (!defined) continue;                                  // NaN region: no isosurface
-                if (quadratic is not null)
-                    for (int k = 0; k < 6; k++) nodeValue[4 + k] = quadratic.EdgeU[quadratic.TetEdges[t * 6 + k]];
-                foreach (double level in isoLevels)
+                for (int st = 0; st < 8; st++)
                 {
-                    float shown = Normalised(level);
-                    if (quadratic is null)
+                    for (int i = 0; i < 4; i++) d[i] = nodeValue[SubTets[st * 4 + i]] - level;
+                    int corners = Crossing(d, sub);
+                    if (corners == 0) continue;
+                    // the corners in t: through the barycentric coordinates of the sub-tetrahedron's nodes
+                    for (int k = 1; k + 1 < corners; k++)
                     {
-                        for (int i = 0; i < 4; i++) d[i] = nodeValue[i] - level;
-                        int corners = Crossing(d, sub);
-                        for (int k = 1; k + 1 < corners; k++)
-                            IsoTriangle(t, sub[..4], sub.Slice(k * 4, 4), sub.Slice((k + 1) * 4, 4), shown);
-                        continue;
-                    }
-                    for (int st = 0; st < 8; st++)
-                    {
-                        for (int i = 0; i < 4; i++) d[i] = nodeValue[SubTets[st * 4 + i]] - level;
-                        int corners = Crossing(d, sub);
-                        if (corners == 0) continue;
-                        // the corners in t: through the barycentric coordinates of the sub-tetrahedron's nodes
-                        for (int k = 1; k + 1 < corners; k++)
+                        l.Clear();
+                        for (int c3 = 0; c3 < 3; c3++)
                         {
-                            l.Clear();
-                            for (int c3 = 0; c3 < 3; c3++)
+                            var row = sub.Slice((c3 == 0 ? 0 : k + c3 - 1) * 4, 4);
+                            for (int i = 0; i < 4; i++)
                             {
-                                var row = sub.Slice((c3 == 0 ? 0 : k + c3 - 1) * 4, 4);
-                                for (int i = 0; i < 4; i++)
-                                {
-                                    int node = SubTets[st * 4 + i];
-                                    for (int j = 0; j < 4; j++) l[c3 * 4 + j] += row[i] * NodeBary[node * 4 + j];
-                                }
+                                int node = SubTets[st * 4 + i];
+                                for (int j = 0; j < 4; j++) l[c3 * 4 + j] += row[i] * NodeBary[node * 4 + j];
                             }
-                            IsoTriangle(t, l[..4], l.Slice(4, 4), l.Slice(8, 4), shown);
                         }
+                        IsoTriangle(t, l[..4], l.Slice(4, 4), l.Slice(8, 4), shown);
                     }
                 }
             }
@@ -514,7 +533,7 @@ public sealed class MeshView
                 var (px, py, pz) = Point(t, l == 0 ? l0 : l == 1 ? l1 : l2);
                 positions.Add((float)px); positions.Add((float)py); positions.Add((float)pz);
                 colors.Add(CutColor.Item1); colors.Add(CutColor.Item2); colors.Add(CutColor.Item3);
-                values!.Add(shown);
+                values.Add(shown);
             }
             triangleSurface.Add(IsoSurface);
             triangleTet.Add(t);
@@ -523,16 +542,69 @@ public sealed class MeshView
             for (int i = 0; i < 4; i++) triangleBary.Add((float)l2[i]);
         }
 
-        TriangleSurface = [.. triangleSurface];
-        TriangleTet = [.. triangleTet];
-        _triangleBary = [.. triangleBary];
-        // three.js keeps n·p + c ≥ 0; kept is dist ≤ 0, i.e. −dist ≥ 0. A little slack, so the cut polygons (on the plane) are not clipped.
-        double slack = 1e-6 * (hi - lo);
-        double[] plane = flip ? [normal[0], normal[1], normal[2], -cut + slack] : [-normal[0], -normal[1], -normal[2], cut + slack];
-        return new(ToBytes(positions), ToBytes(colors), values is null ? null : ToBytes(values), positions.Count / 9, cutStart, ToBytes(outline), plane, isoStart,
-            FeatureLines(drawnFace, quadratic is not null && function is not null ? quadratic : null),
-            shadeFace is null ? null : Normals(positions, shadeFace, shadeNodes!, quadratic is not null && function is not null ? quadratic : null));
+        (double, double, double) Point(int t, ReadOnlySpan<double> l)
+        {
+            double px = 0, py = 0, pz = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                int v = tets[t * 4 + i];
+                px += l[i] * x[v]; py += l[i] * y[v]; pz += l[i] * z[v];
+            }
+            return (px, py, pz);
+        }
     }
+
+    /// <summary>
+    /// The value sent to the shader: [low, high] → 0..1, values outside beyond that (the shader clamps them); undefined is
+    /// far below everything, so a triangle with an undefined corner is grey as a whole.
+    /// </summary>
+    private static float Normalised(double v, double low, double high)
+        => !double.IsFinite(v) ? -1e6f : high > low ? (float)Math.Clamp((v - low) / (high - low), -900, 900) : 0.5f;
+
+    /// <summary>What <see cref="Recolour"/> returns: values of all triangles, and the isosurfaces' positions (null: none drawn).</summary>
+    public sealed record Recoloured(byte[] Values, byte[]? IsoPositions, int Triangles);
+
+    /// <summary>
+    /// The last <see cref="Build"/> with other values of the function (a frame of the heat equation, another range): the
+    /// values of its triangles, and the isosurfaces made anew. The surface, the cut, their lines and normals stay as they
+    /// are in the browser. P2: the edge nodes must be those of that drawing.
+    /// </summary>
+    public Recoloured Recolour(double[] function, QuadraticField? quadratic, double low, double high, double[]? isoLevels)
+    {
+        var tets = _mesh.Tetrahedra;
+        var values = new List<float>(_isoStart * 3);
+        Span<double> l = stackalloc double[4];
+        for (int i = 0; i < _isoStart; i++)
+        {
+            if (quadratic is not null)
+            {
+                for (int o = i * 12; o < i * 12 + 12; o += 4)
+                {
+                    for (int j = 0; j < 4; j++) l[j] = _triangleBary[o + j];
+                    values.Add(Normalised(ValueAt(TriangleTet[i], l, function, quadratic), low, high));
+                }
+                continue;
+            }
+            int t = TriangleTet[i] * 4;
+            double u0 = function[tets[t]], u1 = function[tets[t + 1]], u2 = function[tets[t + 2]], u3 = function[tets[t + 3]];
+            for (int o = i * 12; o < i * 12 + 12; o += 4)
+                values.Add(Normalised(_triangleBary[o] * u0 + _triangleBary[o + 1] * u1 + _triangleBary[o + 2] * u2 + _triangleBary[o + 3] * u3, low, high));
+        }
+        if (isoLevels is null) return new(ToBytes(values), null, _isoStart);
+
+        var positions = new List<float>();
+        var surface = new List<int>();
+        var tet = new List<int>();
+        var bary = new List<float>();
+        AddIsosurfaces(_isoKeep, isoLevels, function, quadratic, low, high, positions, [], values, surface, tet, bary);
+        TriangleSurface = [.. TriangleSurface.AsSpan(0, _isoStart), .. surface];
+        TriangleTet = [.. TriangleTet.AsSpan(0, _isoStart), .. tet];
+        _triangleBary = [.. _triangleBary.AsSpan(0, _isoStart * 12), .. bary];
+        return new(ToBytes(values), ToBytes(positions), TriangleTet.Length);
+    }
+
+    private int _isoStart;          // the last Build: its isosurfaces start at this triangle
+    private bool[]? _isoKeep;       // and are drawn in these tetrahedra (null: all)
 
     // ------------------------------------------------------------------ smooth shading (2026-12-22)
 
@@ -548,7 +620,7 @@ public sealed class MeshView
     /// normal at an edge node). Other triangles (the cut, inner faces, isosurfaces) keep their flat normal.
     /// Triangles after the last recorded one (the cut, isosurfaces) are flat.
     /// </summary>
-    private byte[] Normals(List<float> positions, List<int> shadeFace, List<int> shadeNodes, PoissonSolution? quadratic)
+    private byte[] Normals(List<float> positions, List<int> shadeFace, List<int> shadeNodes, QuadraticField? quadratic)
     {
         int n = positions.Count / 9;
         var normals = new float[n * 9];
@@ -571,7 +643,7 @@ public sealed class MeshView
         return MemoryMarshal.AsBytes(normals.AsSpan()).ToArray();
     }
 
-    private (double, double, double) CornerNormal(int node, int surface, double px, double py, double pz, double fx, double fy, double fz, PoissonSolution? quadratic)
+    private (double, double, double) CornerNormal(int node, int surface, double px, double py, double pz, double fx, double fy, double fz, QuadraticField? quadratic)
     {
         if (surface >= 0)
         {
@@ -650,7 +722,7 @@ public sealed class MeshView
     /// The feature edges with a drawn boundary face beside them, as line segments; with a drawn P2 solution through the
     /// edge node (curved on the boundary), as the faces are drawn. Null when not asked for.
     /// </summary>
-    private byte[]? FeatureLines(bool[]? drawnFace, PoissonSolution? quadratic)
+    private byte[]? FeatureLines(bool[]? drawnFace, QuadraticField? quadratic)
     {
         if (drawnFace is null) return null;
         var lines = new List<float>();
@@ -667,7 +739,7 @@ public sealed class MeshView
             }
             int t = c1 >> 2;
             int e = quadratic.TetEdges[t * 6 + EdgeOf[Local(t, a) * 4 + Local(t, b)]];
-            var (mx, my, mz) = ((float)quadratic.EdgeX[e], (float)quadratic.EdgeY[e], (float)quadratic.EdgeZ[e]);
+            var (mx, my, mz) = ((float)quadratic.X[e], (float)quadratic.Y[e], (float)quadratic.Z[e]);
             lines.Add((float)x[a]); lines.Add((float)y[a]); lines.Add((float)z[a]); lines.Add(mx); lines.Add(my); lines.Add(mz);
             lines.Add(mx); lines.Add(my); lines.Add(mz); lines.Add((float)x[b]); lines.Add((float)y[b]); lines.Add((float)z[b]);
         }

@@ -52,6 +52,13 @@ public sealed class ViewOptions
     /// <summary>Contour lines between the levels of the function (colour mode Function); off by default.</summary>
     public bool Contours { get; set; }
 
+    /// <summary>The colour range of a solution u.</summary>
+    public ColorRange Range { get; set; } = ColorRange.All;
+
+    /// <summary>The range set by hand (<see cref="ColorRange.Manual"/>); values outside get the end colours.</summary>
+    public double RangeLow { get; set; }
+    public double RangeHigh { get; set; } = 1;
+
     /// <summary>With a P2 solution shown: the wireframe also draws the 4 triangles each face is drawn as (off: only the mesh edges).</summary>
     public bool SubTriangles { get; set; }
 
@@ -85,6 +92,12 @@ public sealed class ViewOptions
 /// behind the cut), so the UI does not offer it (the user, 2026-12-22).
 /// </summary>
 public enum IsoBoundary { Solid, Transparent, Hidden }
+
+/// <summary>
+/// The range the colours of a solution cover: all its values (heat: over all frames, so a colour means the same at every
+/// time), the frame shown (heat only), or set by hand (also to compare solutions).
+/// </summary>
+public enum ColorRange { All, Frame, Manual }
 
 public static class Fmt
 {

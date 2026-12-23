@@ -1,0 +1,161 @@
+@* The FEM heat panel: c ∂u/∂t = ∇·(k∇u) + f from an initial value, with a condition per surface (P1 or P2 elements, BDF2). It
+   edits Inputs; the shell solves and draws u. Surfaces without a condition are insulated (Neumann 0). *@
+<p class="hint">Click a surface on the model to find its row (or point at a row to see its surface). Solves
+    c ∂u/∂t = ∇·(k ∇u) + f from u = u₀ at t = 0. Each surface gets a condition: Dirichlet u = g, Neumann k ∂u/∂n = g
+    (0 = insulated, the default) or Robin k ∂u/∂n + α u = g. The source f and the values g may use the time t, for
+    example sin(6*t).</p>
+@if (Mesh is null)
+{
+    <p class="hint">Build a mesh first.</p>
+}
+else
+{
+    <Section Title="Equation">
+        <div class="field">
+            <span class="field-label">Initial value u₀(x, y, z)</span>
+            <FormulaEditor @bind-Value="Inputs.Initial" @bind-Value:after="() => Adapt.Report = null" AriaLabel="Initial value u0" />
+        </div>
+        <button @onclick="OnShowInitial" disabled="@Building" title="Draw the initial value on the current mesh">Show u₀</button>
+        <div class="field">
+            <span class="field-label">Source f(x, y, z, t)</span>
+            <FormulaEditor @bind-Value="Inputs.Source" AriaLabel="Source f" />
+        </div>
+        <div class="row2">
+            <NumberInput Label="Conductivity k" Title="A positive constant" @bind-Value="Inputs.Conductivity" min="0.001" step="0.1" />
+            <NumberInput Label="Heat capacity c" Title="Per volume, a positive constant: a larger c makes everything slower" @bind-Value="Inputs.Capacity" min="0.001" step="0.1" />
+        </div>
+        <ElementsField @bind-Value="Inputs.Elements" />
+    </Section>
+
+    <Section Title="Time">
+        <div class="row3">
+            <NumberInput Label="End time" Title="The time runs from 0 to here" @bind-Value="Inputs.EndTime" min="0.0001" step="0.1" />
+            <NumberInput Label="Frames" Title="The solution is kept at this many evenly spaced times (and at the start)" @bind-Value="Inputs.Frames" min="1" max="2000" />
+            <NumberInput Label="Steps per frame" Title="Time steps computed from one frame to the next: more = more accurate in time, slower, no more memory" @bind-Value="Inputs.StepsPerFrame" min="1" max="1000" />
+        </div>
+        <p class="hint">Time step @Num(Inputs.EndTime / Math.Max(1.0, (double)Inputs.Frames * Inputs.StepsPerFrame)); the frames take
+            about @Memory of memory. More steps per frame = more accurate in time, slower; it helps where u changes quickly.</p>
+    </Section>
+
+    <Section Title="Boundary conditions">
+        <ConditionList Inputs="Inputs" Mesh="Mesh" IdPrefix="@RowId" Selected="Selected" OnSelect="OnSelect" OnHover="OnHover" />
+    </Section>
+
+    <AdaptSection Title="Adapt the mesh to the initial value" Inputs="Inputs" State="Adapt" Building="Building"
+                  OnCheck="OnAdaptCheck" OnAdapt="OnAdapt" OnUndo="OnAdaptUndo">
+        <Intro>
+            <p class="hint">Refines where linear interpolation does not resolve u₀, relative to its range, and shows u₀ on the
+                new mesh. The mesh then stays the same for all times. Every time step works on it, so keep the vertices
+                in mind: a jump in u₀ is refined down to the smallest edge all along the jump. Solve afterwards.</p>
+        </Intro>
+        <Rows Context="r">
+            <tr><td>u₀: largest error / range</td><td>@(double.IsNaN(r.Min) ? "–" : r.MaxError.ToString("F4", CultureInfo.InvariantCulture))</td></tr>
+            <tr><td>Tetrahedra above the tolerance</td><td>@r.Marked.ToString("N0") of @r.Tetrahedra.ToString("N0")</td></tr>
+        </Rows>
+    </AdaptSection>
+
+    <Section Title="Solution">
+        @if (Solution is not null)
+        {
+            int last = Solution.ReadyFrames - 1;
+            <table class="stats">
+                @if (!Solution.IsComplete)
+                {
+                    <tr><td>Frames computed</td><td>@last.ToString("N0") of @((Solution.FrameCount - 1).ToString("N0"))</td></tr>
+                }
+                <tr><td>Elements</td><td>@ElementsField.Text(Solution.Settings.Elements)</td></tr>
+                @if (Solution.Settings.Elements == Elements.P2Curved)
+                {
+                    <tr><td>Curved boundary edges</td><td>@Solution.CurvedEdges.ToString("N0")@(Solution.StraightenedEdges > 0 ? $" ({Solution.StraightenedEdges:N0} left straight)" : "")</td></tr>
+                }
+                <tr><td>Unknowns</td><td>@Solution.Unknowns.ToString("N0")</td></tr>
+                <tr><td>Time steps</td><td>@Solution.Steps.ToString("N0")</td></tr>
+                <tr><td>CG iterations per step (IC(0))</td><td>@((Solution.Iterations / Math.Max(1.0, Solution.Steps)).ToString("F1", CultureInfo.InvariantCulture))</td></tr>
+                <tr><td>Range of u at t = 0</td><td>@Range(0)</td></tr>
+                <tr><td>Range of u at t = @Num(Solution.Time(last))</td><td>@Range(last)</td></tr>
+                <tr><td>Assembly / time steps</td><td>@Ms(Solution.AssemblyMilliseconds) / @Ms(Solution.SolveMilliseconds)</td></tr>
+            </table>
+            @if (!Solution.IsComplete && !Building)
+            {
+                <p class="hint">Stopped before the end time: the frames computed so far are kept.</p>
+            }
+            <p class="hint">Play it with the time bar over the view; the colour range (all frames, the frame shown, by hand) is in the View panel.</p>
+            <button @onclick="OnShow" disabled="@Building">Show u</button>
+        }
+        else
+        {
+            <p class="hint">Not solved for the current mesh.</p>
+        }
+    </Section>
+
+    <div class="panel-foot">
+        @if (Building)
+        {
+            <button class="primary" @onclick="OnCancel">Cancel</button>
+        }
+        else
+        {
+            @RefineHint
+            <button class="primary" @onclick="OnSolve">Solve</button>
+        }
+        @if (Error is not null)
+        {
+            <div class="msg error">@Error</div>
+        }
+    </div>
+}
+
+@code {
+    public const string RowId = "heat-row-";
+
+    [Parameter, EditorRequired] public HeatInputs Inputs { get; set; } = default!;
+    [Parameter] public TetMesh? Mesh { get; set; }
+
+    /// <summary>The solution on the current mesh (perhaps not all frames), or null.</summary>
+    [Parameter] public HeatSolution? Solution { get; set; }
+
+    /// <summary>The surface picked on the model or by its row (highlighted), or −1.</summary>
+    [Parameter] public int Selected { get; set; } = -1;
+
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    /// <summary>The advice to refine the mesh before solving (<see cref="Components.RefineHint"/>), if the example wants it.</summary>
+    [Parameter] public RenderFragment? RefineHint { get; set; }
+
+    [Parameter] public EventCallback OnSolve { get; set; }
+    [Parameter] public EventCallback OnShow { get; set; }
+    [Parameter] public EventCallback OnShowInitial { get; set; }
+
+    [Parameter, EditorRequired] public FemAdaptState Adapt { get; set; } = default!;
+    [Parameter] public EventCallback OnAdaptCheck { get; set; }
+    [Parameter] public EventCallback OnAdapt { get; set; }
+    [Parameter] public EventCallback OnAdaptUndo { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+    [Parameter] public EventCallback<int> OnSelect { get; set; }
+    [Parameter] public EventCallback<int> OnHover { get; set; }
+
+    /// <summary>
+    /// The frames in single precision, a value per node: the vertices, for P2 also the edges, V + T + B/2 − χ of them by
+    /// Euler's formula (T tetrahedra, B boundary faces; χ is small).
+    /// </summary>
+    private string Memory
+    {
+        get
+        {
+            double nodes = Mesh!.VertexCount;
+            if (Inputs.Elements != Elements.P1) nodes += nodes + Mesh.TetrahedronCount + Mesh.BoundaryFaceCount / 2;
+            double mb = 4.0 * nodes * (Inputs.Frames + 1.0) / (1 << 20);
+            return mb < 10 ? $"{mb.ToString("F1", CultureInfo.InvariantCulture)} MB" : $"{mb.ToString("N0", CultureInfo.InvariantCulture)} MB";
+        }
+    }
+
+    private string Range(int frame)
+    {
+        var (min, max) = Solution!.Range(frame);
+        return $"{Num(min)} … {Num(max)}";
+    }
+
+    private static string Num(double v) => double.IsFinite(v) ? v.ToString("G4", CultureInfo.InvariantCulture) : "–";
+    private static string Ms(double ms) => ms < 1000 ? $"{ms:F0} ms" : $"{(ms / 1000).ToString("F2", CultureInfo.InvariantCulture)} s";
+}

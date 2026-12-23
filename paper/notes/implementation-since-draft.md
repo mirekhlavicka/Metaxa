@@ -18,6 +18,8 @@ Contents:
 6. Invalid solids and the mesh check — `Sdf/MeshCheck.cs`, `Sdf/TriangleMeshDistance.cs`, `MeshDiagnostics.cs`
 7. Adaptation to a function — `TetMesher.Adapt.cs`
 
+Later sections have no number; the newest, **not in the paper yet**, is the last one: "Heat equation, and curved P2 in time" (2026-12-23).
+
 Sections 5–7 were incorporated into the paper on 2026-12-16 (domain.tex, adaptation.tex, results.tex).
 
 ---
@@ -1026,3 +1028,123 @@ Diagnosis (scratch program that repeats `EdgeSpace.Build`'s projection and det J
 
 Possible improvement, not done: when one edge of a tetrahedron is a chord across a feature (d/L above about 0.3), keep
 only that edge straight, before the det J check. The check now straightens all curved edges of a failing tetrahedron.
+
+## Heat equation, and curved P2 in time (2026-12-23, not in the paper; the conclusion announces it as future work)
+
+Code: `Metaxa.FEM/HeatSolver.cs`, `HeatProblem.cs`, `Discretization.cs` (assembly shared with `PoissonSolver`);
+tests `Metaxa.FEM.Tests/HeatTests.cs` (19 cases, all pass).
+
+**What is new against the current paper.** Curved P2 with projected boundary nodes is already there for the Poisson
+equation (`sec:fem`, `sec:results-fem`: rates 3 / 2, 17–180 times as accurate as straight P2 at n = 32). New is that the same
+elements work for a time-dependent problem, and that the advantage remains there. The elements themselves did not change.
+
+### Method
+
+- c ∂u/∂t = ∇·(k∇u) + f, u = u0 at the start; c, k > 0 constants. f and the values of the conditions are formulas in
+  x, y, z, t; u0 is a formula in x, y, z. Dirichlet, Neumann, Robin per surface label as for Poisson (α constant, default
+  Neumann 0). The mesh is fixed in time.
+- Space: P1, straight P2 or curved P2, with the quadrature rules, projection and det J check of the Poisson solver.
+  Consistent mass matrix M (no lumping).
+- Time: BDF2 with a fixed step τ: (cM + 2/3 τK) u₊ = cM (4u − u₋)/3 + 2/3 τ F(t₊), K with the Robin terms.
+  First step: one step of the 2-stage, L-stable SDIRK method of order 2 (γ = 1 − 1/√2), with its own matrix.
+  Backward Euler as the first step dominated the early error, so it was dropped.
+- One matrix and one IC(0) factorization for all BDF2 steps; CG starts from 2u − u₋, relative tolerance 1e-8 by default.
+- Data without t are assembled once. f with t is evaluated at the nodes each step and multiplied by M; boundary data with
+  t are integrated by quadrature each step. Dirichlet nodes have their boundary value from the start time on, also where u0 differs.
+- Adaptation to u0 before the run (the adaptation of `sec:adapt` with g = u0). No adaptation to data moving in time: a
+  fine mesh would be needed wherever they pass (the author's decision).
+
+### Result 1: curved P2 against straight P2 and P1
+
+u = (1 + t)(0.81 − r²)eˣ in the ball r < 0.9, u = 0 on the sphere, c = k = 1, t from 0 to 0.5, 10 steps, CG tolerance
+1e-11, fast mode. The error is the **root mean square over the mesh vertices** at t = 0.5 (not an L² norm). u is linear in
+t, so the time steps add no error: this measures space only.
+
+| n | vertices | P1 | straight P2 | curved P2 | straight / curved | P1 / curved |
+|---|---|---|---|---|---|---|
+| 6 | 283 | 1.27e-2 | 2.17e-2 | 6.03e-4 | 36 | 21 |
+| 12 | 1 933 | 3.79e-3 | 6.15e-3 | 5.75e-5 | 107 | 66 |
+| 24 | 12 435 | 9.02e-4 | 1.92e-3 | 4.66e-6 | 412 | 194 |
+
+- Largest error at a vertex: P1 3.18e-2, 1.02e-2, 2.95e-3; straight P2 6.52e-2, 1.72e-2, 4.43e-3; curved P2 2.05e-3, 4.11e-4, 5.04e-5.
+- Observed orders (6 → 12, 12 → 24), RMS: P1 1.74, 2.07; straight P2 1.82, 1.68; curved P2 3.39, 3.63. In the maximum:
+  curved P2 2.32, 3.03.
+- Curved P2 on 283 vertices (RMS 6.03e-4) beats P1 on 12 435 (9.02e-4). Unknowns were not recorded in this run: compare
+  by unknowns too in the paper (P2 has about 7 times as many on the same mesh).
+- Straight P2 is worse than P1 here by a factor 1.6–2.1 **in this vertex measure**. In the L² norm the Poisson results have straight P2
+  slightly better than P1 (1.5e-3 against 2.2e-3 for the same spatial function), so do not write "worse than P1"
+  without the norm; measure L² first.
+- The orders above 3 for curved P2 are in the vertex measure on three meshes; do not claim them as the rate of the method.
+  Expected in L² is 3.
+
+### Result 2: order in time and in space (tests)
+
+- Time: solutions linear in space on the box, P1, 20 / 40 / 80 / 160 steps on [0, 1], largest error over all
+  frames: order 2.00 (the error at a single time can pass through zero, hence all frames).
+- Space, P1: u = cos(2t) sin x eʸ cos z on the ball with Dirichlet, Neumann or Robin (α = 3) data, 6 / 12 / 24 divisions,
+  100 steps, L² at t = 1: orders 1.9–2.1.
+- Not measured: order in time with P2, P2 with time-dependent Neumann / Robin data against an exact solution, errors in L² or H¹ for P2 in time.
+- Other tests: linear u exact (P1, straight P2); constant data settle to the Poisson solution (< 1e-7); heat conserved; decay
+  rate of a cosine; u0 that does not match the Dirichlet data does not oscillate, on an adapted mesh.
+
+### Result 3: adaptation to the initial value
+
+u = (1 + 240t)^(−3/2) exp(−60|x − p|²/(1 + 240t)) in the ball r < 0.9, p = (0.3, −0.2, 0.1), Dirichlet data exact, P1, t up to 0.02, 100
+steps. Largest error at the vertices relative to the peak at that time, range over 5 times:
+
+| mesh | vertices | error |
+|---|---|---|
+| 16 divisions | 4 031 | 7–12 % |
+| adapted, tolerance 0.02 | 4 577 | 2.4–5 % |
+| adapted, tolerance 0.005 | 7 062 | 1.8–2.7 % |
+| 32 divisions | 28 446 | 2.2–3.6 % |
+
+Adapted to t = 0 only, the mesh stays better at the later times. The peak is inside the ball: this shows the adaptation,
+not the projection.
+
+### Cost (native, one run each, not a benchmark)
+
+- P1, 100 steps: 41 ms (4 031 vertices), 0.4–0.5 s (28 446).
+- Curved P2 against P1 on the domains of the web examples (time of the whole solve):
+
+| domain | steps | P1 unknowns, time, CG/step | curved P2 unknowns, time, CG/step | edges straightened |
+|---|---|---|---|---|
+| heart cut flat, with a spike | 200 | 1 799, 0.17 s, 3.1 | 12 423, 1.2 s, 5.7 | 3 |
+| quartic with three bores (16 div) | 150 | 3 660, 0.07 s, 2.6 | 25 057, 1.4 s, 4.9 | 0 |
+| helical pipe | 150 | 9 835, 0.50 s, 5.2 | 66 970, 8.2 s, 10.3 | 12 |
+| torus with sixteen tunnels | 200 | 8 760, 0.61 s, 7.5 | 60 364, 13.8 s, 15.1 | 128 |
+
+- Why implicit: explicit Euler on a ball adapted to a peak (8 178 vertices, k = 1, T = 0.2) needs 9 132 steps at its exact
+  stability limit; 100 BDF2 steps take 0.25 s (7.6 CG iterations each).
+
+### For the paper session (nothing here is done yet)
+
+1. **Experiment** (new mode, e.g. `heat`, in `scripts/Experiments`): P1, straight and curved P2 at n = 4, 8, 16, 32, as in
+   `femconv`, so the tables compare.
+   - L² and H¹ errors on the discrete (curved) domain. `ErrorNorms` for P2 takes a `PoissonSolution`; `HeatSolution` has the same
+     data (`Last` = vertices, then edge nodes; `EdgeX/Y/Z`, `TetEdges`), so it needs a wrapper or an overload.
+     Use `Last` (double), not `Frame(k)` (single precision).
+   - Keep zero Dirichlet data on the curved surface: exact u imposed at the nodes gives straight P2 exact data on its
+     flat faces and hides the geometry error. Add Neumann and Robin cases, and a domain with a sharp curve (sphere with a bore).
+   - A case with real time dependence (e.g. cos 2t), with τ small enough that the error in space dominates: check by halving τ.
+   - Order in time with curved P2, on a fixed mesh.
+   - Report unknowns and time next to the error (error against cost).
+2. **Optional:** adaptation to u0 near a curved surface, projected against midpoint vertices, for P1 and P2.
+   This would show the exact geometry in time; not measured so far.
+3. **Figure:** the heart or the quartic at 3–4 times (settings in `Metaxa.Web/wwwroot/examples/heart-beating-heat.json` and
+   `quartic-heat-spreading-through-the-lobes-heat.json`; no exact solutions, illustration only).
+4. **Text:** `fem.tex` (a paragraph on the heat equation: BDF2, SDIRK2 start, one factorization), `results.tex`, `implementation.tex`
+   (tests, heat tool), `conclusion.tex` ("Future work" names heat conduction as the next step), perhaps abstract
+   (limit 250 words) and introduction. References for BDF2 and SDIRK are missing and need checking.
+5. **To decide (the author):** heat in the first arXiv version, or submit the current 59 pages and add it in a second version.
+
+Program of Result 1 (its shorter form is the test `Curved_P2_pays_off_on_a_curved_boundary`):
+
+```csharp
+const string w = "(0.81 - x*x - y*y - z*z)*exp(x)", lap = "exp(x)*((0.81 - x*x - y*y - z*z) - 4*x - 6)";
+var m = await TetMesher.BuildAsync(new MeshSettings { Constraints = "x*x + y*y + z*z < 0.81", DivisionsX = n, DivisionsY = n, DivisionsZ = n });
+var s = await HeatSolver.SolveAsync(m, new HeatProblem { Initial = w, Source = $"{w} - (1 + t)*{lap}",
+        Conditions = m.SurfaceLabels.Where(l => l != null).Select(l => new BoundaryCondition { Surface = l!, Kind = BoundaryKind.Dirichlet, Value = "0" }).ToList() },
+    new HeatSettings { EndTime = 0.5, Frames = 10, Elements = elements, Tolerance = 1e-11 });
+// error at each vertex: s.Last[i] − 1.5 (0.81 − r²) eˣ
+```

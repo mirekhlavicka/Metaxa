@@ -1,0 +1,24 @@
+@* The choice of the finite elements in the Poisson and the heat panel. *@
+<label>
+    Elements
+    <select value="@Value" @onchange="e => ValueChanged.InvokeAsync(Enum.Parse<Elements>((string)e.Value!))" aria-label="Elements">
+        <option value="@Elements.P1">P1: linear</option>
+        <option value="@Elements.P2Curved">P2: quadratic, curved boundary</option>
+        <option value="@Elements.P2Straight">P2: quadratic, straight edges</option>
+    </select>
+</label>
+<p class="hint">P2 adds a node at the midpoint of every edge (about 8× the unknowns of P1) and is far more accurate for
+    smooth u. With a curved boundary the midpoints of boundary edges lie on the exact surfaces and the elements there
+    are curved; with straight edges the boundary stays the polyhedron of the mesh, which limits the accuracy.</p>
+
+@code {
+    [Parameter] public Elements Value { get; set; }
+    [Parameter] public EventCallback<Elements> ValueChanged { get; set; }
+
+    public static string Text(Elements e) => e switch
+    {
+        Elements.P2Curved => "P2, curved boundary",
+        Elements.P2Straight => "P2, straight edges",
+        _ => "P1",
+    };
+}

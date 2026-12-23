@@ -1,0 +1,16 @@
+{
+  // A hot spot on the front face at the inner corner spreads into both arms; the bolt hole is held cold, the end of the
+  // long arm loses heat to the air. The initial value is what "adapt the mesh to the initial value" is for.
+  "name": "Bracket: a hot spot spreading from the inner corner (heat)",
+  "constraints": "((x < -0.2 or z < -0.4) and (x + 0.6)**2 + (z - 0.3)**2 > 0.05) and abs(y) < 0.5 and x > -0.9 and z > -0.9 and x < 0.9 and z < 0.7",
+  "divisions": 20,
+  "heat": {
+    "initial": "exp(-20*((x + 0.3)**2 + (y + 0.5)**2 + (z + 0.5)**2))",
+    "endTime": 0.04,
+    "frames": 100,
+    "conditions": [
+      { "surface": "(x + 0.6)**2 + (z - 0.3)**2 = 0.05", "kind": "dirichlet", "value": "0" },
+      { "surface": "x = 0.9", "kind": "robin", "value": "0", "alpha": 2 },
+    ],
+  },
+}

@@ -119,7 +119,7 @@ const levelMaterial = new THREE.ShaderMaterial({
         void main() {
             #include <clipping_planes_fragment>
             vec3 color;
-            if (vT < -0.5) {
+            if (vT < -1000.0) {
                 color = vec3(0.30);                                     // undefined
             } else {
                 float x = clamp(vT, 0.0, 1.0) * ${LEVELS}.0;
@@ -437,8 +437,8 @@ export function isNarrow() {
 
 /**
  * Triangles to draw: positions (9 floats per triangle) and colours (9 floats per triangle, linear RGB),
- * both as raw bytes of float32 arrays. With valueBytes (3 floats per triangle: a function normalised to 0..1, negative =
- * undefined) the triangles show the levels of that function instead of the colours. With quadratic = true every 4 triangles
+ * both as raw bytes of float32 arrays. With valueBytes (3 floats per triangle: a function normalised to 0..1, outside that clamped,
+ * below -1000 undefined) the triangles show the levels of that function instead of the colours. With quadratic = true every 4 triangles
  * are one face split through its edge midpoints (a P2 solution: (a, mab, mda), (mab, b, mbd), (mda, mbd, d), centre):
  * the lines then show only the face's own edges, each as two segments through its midpoint (curved for curved P2).
  * The exact cut: triangles from cutStart on are the cut plane, drawn without wireframe lines (only the surfaces get them,
@@ -467,7 +467,8 @@ export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, c
 
     isoStart ??= nTri;
     isoPreferred = false;
-    if (valueBytes && isoStart < nTri) {
+    // see-through or hidden also while no isosurface exists (a level outside the values of this frame)
+    if (valueBytes && (isoStart < nTri || (boundary && boundary !== "solid"))) {
         geometry.addGroup(0, isoStart * 3, 0);
         geometry.addGroup(isoStart * 3, (nTri - isoStart) * 3, 1);
         const outer = boundary === "hidden" ? hiddenMaterial : boundary === "transparent" ? levelGlassMaterial : levelMaterial;
@@ -478,6 +479,7 @@ export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, c
         ? surfaceLines(positions.subarray(0, cutStart * 9), quadratic, outlineBytes)
         : quadratic ? faceEdges(positions) : new THREE.WireframeGeometry(geometry), wireMaterial);
     wire.visible = wireVisible && boundary !== "hidden";
+    mesh.userData.isoStart = isoStart;
     mesh.add(wire);
     scene.add(mesh);
     if (featureBytes && featureBytes.byteLength > 0) {
@@ -489,6 +491,41 @@ export function setTriangles(positionBytes, colorBytes, valueBytes, quadratic, c
         scene.add(features);
     }
     if (probeShownAt) probeAt = probeShownAt;     // the drawing changed under the tooltip: ask again
+}
+
+/**
+ * New values for the triangles drawn last (an animation frame): the surface and the cut keep their geometry and lines, the
+ * isosurfaces (triangles from isoStart on) are replaced by isoBytes (9 floats per triangle; null = none are shown).
+ */
+export function setValues(valueBytes, isoBytes) {
+    if (!mesh) return;
+    const old = mesh.geometry, head = mesh.userData.isoStart * 3;       // corners of the surface and the cut
+    const values = asFloat32(valueBytes);
+    if (!isoBytes) {
+        const attribute = old.getAttribute("value");
+        attribute.array.set(values);
+        attribute.needsUpdate = true;
+    } else {
+        const iso = asFloat32(isoBytes), corners = head + iso.length / 3;
+        const flat = new THREE.BufferGeometry();
+        flat.setAttribute("position", new THREE.BufferAttribute(iso, 3));
+        flat.computeVertexNormals();
+        const join = (name, tail) => {
+            const all = new Float32Array(corners * 3);
+            all.set(old.getAttribute(name).array.subarray(0, head * 3));
+            all.set(tail, head * 3);
+            return new THREE.BufferAttribute(all, 3);
+        };
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute("position", join("position", iso));
+        geometry.setAttribute("normal", join("normal", flat.getAttribute("normal").array));
+        geometry.setAttribute("value", new THREE.BufferAttribute(new Float32Array(values), 1));
+        geometry.addGroup(0, head, 0);
+        geometry.addGroup(head, corners - head, 1);
+        mesh.geometry = geometry;
+        old.dispose();
+    }
+    if (probeShownAt) probeAt = probeShownAt;     // the value under the tooltip changed: ask again
 }
 
 /**

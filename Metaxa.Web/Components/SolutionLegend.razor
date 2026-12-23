@@ -1,0 +1,76 @@
+@* The legend of a solution u over the view: title, scale and, for the heat equation, the time bar (play, slider, speed).
+   It reads the solution through Get, so the shell can refresh only this component for every frame of an animation. *@
+@if (Get() is { } shown)
+{
+    var (low, high) = shown.Range(Options);
+    <div class="level-legend @(shown.Heat is null ? "" : "with-time")">
+        <div class="level-title">@shown.Title</div>
+        <div class="level-bar" style="@(Options.Continuous ? $"background:{MeshView.ContinuousCss()}" : null)">
+            @if (!Options.Continuous)
+            {
+                @for (int i = 0; i < MeshView.Levels; i++)
+                {
+                    <span style="background:@MeshView.LevelCss(i)"></span>
+                }
+            }
+            @Ticks(low, high)
+        </div>
+        <div class="level-scale"><span>@Num(low, low, high)</span><span>@Num(0.5 * (low + high), low, high)</span><span>@Num(high, low, high)</span></div>
+        @if (shown.Heat is { } heat)
+        {
+            int last = heat.ReadyFrames - 1;
+            <div class="time-bar">
+                <button type="button" class="icon-btn" @onclick="OnPlay" title="@(Playing() ? "Pause" : "Play")" aria-label="@(Playing() ? "Pause" : "Play")">
+                    @if (Playing())
+                    {
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14" /></svg>
+                    }
+                    else
+                    {
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg>
+                    }
+                </button>
+                <input type="range" min="0" max="@last" step="1" value="@shown.Frame" aria-label="Time"
+                       aria-valuetext="@($"t = {heat.Time(shown.Frame).ToString("G4", CultureInfo.InvariantCulture)}")"
+                       @oninput="e => OnSeek.InvokeAsync(int.Parse((string)e.Value!, CultureInfo.InvariantCulture))" />
+                <select value="@Speed.ToString(CultureInfo.InvariantCulture)" title="Speed: 1× shows @FramesPerSecond frames a second" aria-label="Speed"
+                        @onchange="e => SpeedChanged.InvokeAsync(double.Parse((string)e.Value!, CultureInfo.InvariantCulture))">
+                    <option value="0.25">¼×</option>
+                    <option value="0.5">½×</option>
+                    <option value="1">1×</option>
+                    <option value="2">2×</option>
+                    <option value="4">4×</option>
+                </select>
+                <label class="check" title="Start again at the end"><input type="checkbox" checked="@Loop" @onchange="e => LoopChanged.InvokeAsync(e.Value is true)" /> loop</label>
+            </div>
+            <div class="level-scale"><span>frame @shown.Frame of @last@(heat.IsComplete ? "" : " (computed so far)")</span></div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>Frames shown per second at speed 1.</summary>
+    public const int FramesPerSecond = 20;
+
+    /// <summary>The solution shown now, or null.</summary>
+    [Parameter, EditorRequired] public Func<ShownSolution?> Get { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<bool> Playing { get; set; } = default!;
+    [Parameter, EditorRequired] public ViewOptions Options { get; set; } = default!;
+
+    /// <summary>Tick marks of the isosurface levels for a range.</summary>
+    [Parameter, EditorRequired] public Func<double, double, RenderFragment> Ticks { get; set; } = default!;
+
+    [Parameter] public double Speed { get; set; } = 1;
+    [Parameter] public EventCallback<double> SpeedChanged { get; set; }
+    [Parameter] public bool Loop { get; set; }
+    [Parameter] public EventCallback<bool> LoopChanged { get; set; }
+    [Parameter] public EventCallback OnPlay { get; set; }
+    [Parameter] public EventCallback<int> OnSeek { get; set; }
+
+    /// <summary>Another frame is shown: renders this component only.</summary>
+    public void Refresh() => StateHasChanged();
+
+    /// <summary>A legend value: 4 digits, 0 for rounding noise against the range.</summary>
+    private static string Num(double v, double min, double max)
+        => Math.Abs(v) < 1e-4 * (max - min) ? "0" : v.ToString("G4", CultureInfo.InvariantCulture);
+}

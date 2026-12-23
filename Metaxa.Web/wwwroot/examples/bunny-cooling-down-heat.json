@@ -1,0 +1,16 @@
+{
+  // Warm at the start, in cold air (Robin): the ears cool first, the body keeps its heat longest.
+  "name": "Bunny cooling down (heat)",
+  "constraints": "sdf(bunny) < 0",
+  "half": 1.05,
+  "divisions": 24,
+  "mesh": "bunny",
+  "heat": {
+    "initial": "1",
+    "endTime": 0.2,
+    "frames": 100,
+    "conditions": [
+      { "surface": "sdf(bunny) = 0", "kind": "robin", "value": "0", "alpha": 4 },
+    ],
+  },
+}

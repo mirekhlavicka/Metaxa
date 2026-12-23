@@ -13,7 +13,8 @@ namespace Metaxa.Web.Services;
 /// cell of reveal (h/2^Halvings), 0 = leave the choice alone; Curvature: turns on reveal's "also strongly curved surfaces";
 /// Quality: turns on "quality mesh". Function: a function g for the Adapt tool (picking the example sets it, with
 /// AdaptTolerance if not 0, and shows its levels after the build). Poisson: a problem for the FEM Poisson tool (picking the
-/// example sets it); its conditions name surfaces by the labels the mesher gives this domain.
+/// example sets it); its conditions name surfaces by the labels the mesher gives this domain. Heat: the same for the FEM
+/// heat tool. RefineFirst: the FEM panel advises the curvature refinement before solving.
 /// </summary>
 public sealed record Example
 {
@@ -31,16 +32,19 @@ public sealed record Example
     public string? Function { get; init; }
     public double AdaptTolerance { get; init; }
     public PoissonProblem? Poisson { get; init; }
+    public HeatExample? Heat { get; init; }
+    public bool RefineFirst { get; init; }
 
     /// <summary>Where the example menu shows it: general examples at the top level, the others in a submenu.</summary>
-    public ExampleGroup Group => Poisson is not null ? ExampleGroup.Poisson
+    public ExampleGroup Group => Heat is not null ? ExampleGroup.Heat
+        : Poisson is not null ? ExampleGroup.Poisson
         : Mesh is not null ? ExampleGroup.Mesh
         : Reveal ? ExampleGroup.Reveal
         : Function is not null ? ExampleGroup.Adapt
         : Name.EndsWith("(refine)", StringComparison.Ordinal) ? ExampleGroup.Refine
         : ExampleGroup.General;
 
-    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)", " (adapt)", " (Poisson)"), for the submenu, which already says it.</summary>
+    /// <summary>The name without the group's suffix (" (refine)", " (reveal)", " (mesh)", " (adapt)", " (Poisson)", " (heat)"), for the submenu, which already says it.</summary>
     public string ShortName
     {
         get
@@ -51,8 +55,11 @@ public sealed record Example
     }
 }
 
+/// <summary>A problem for the heat tool with its times (from 0); Elements null: the user's choice stays.</summary>
+public sealed record HeatExample(HeatProblem Problem, double EndTime, int Frames, int StepsPerFrame, Elements? Elements = null);
+
 /// <summary>The groups of the example menu; all but General are submenus.</summary>
-public enum ExampleGroup { General, Refine, Reveal, Mesh, Adapt, Poisson }
+public enum ExampleGroup { General, Refine, Reveal, Mesh, Adapt, Poisson, Heat }
 
 /// <summary>
 /// The examples offered in the Domain panel (and by name in the address: ?example=Torus). They are data, not code:
@@ -79,6 +86,7 @@ public static class Examples
         (ExampleGroup.Mesh, "Triangle meshes (sdf)"),
         (ExampleGroup.Adapt, "Adaptation to a function"),
         (ExampleGroup.Poisson, "FEM: Poisson equation"),
+        (ExampleGroup.Heat, "FEM: heat equation"),
     ];
 
     /// <summary>The example of this name (case-insensitive), or null.</summary>
@@ -190,6 +198,8 @@ internal sealed class ExampleFile
     public string? Function { get; set; }
     public double AdaptTolerance { get; set; }
     public PoissonFile? Poisson { get; set; }
+    public HeatFile? Heat { get; set; }
+    public bool RefineFirst { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     public Example ToExample()
@@ -235,6 +245,9 @@ internal sealed class ExampleFile
             throw new FormatException($"unknown \"mesh\" \"{Mesh}\" (known: {string.Join(", ", MeshLibrary.All.Select(m => m.Name))})");
         if (AdaptTolerance < 0) throw new FormatException("\"adaptTolerance\" must not be negative");
 
+        if (Poisson is not null && Heat is not null) throw new FormatException("give either \"poisson\" or \"heat\", not both");
+        if (RefineFirst && Poisson is null && Heat is null) throw new FormatException("\"refineFirst\" needs \"poisson\" or \"heat\"");
+
         return new Example
         {
             Name = name,
@@ -251,6 +264,8 @@ internal sealed class ExampleFile
             Function = string.IsNullOrWhiteSpace(Function) ? null : Function,
             AdaptTolerance = AdaptTolerance,
             Poisson = Poisson?.ToProblem(),
+            Heat = Heat?.ToExample(),
+            RefineFirst = RefineFirst,
         };
     }
 }
@@ -273,6 +288,48 @@ internal sealed class PoissonFile
             Source = string.IsNullOrWhiteSpace(Source) ? "0" : Source,
             Conditions = [.. (Conditions ?? []).Select(c => c.ToCondition())],
         };
+    }
+}
+
+internal sealed class HeatFile
+{
+    public double? Capacity { get; set; }
+    public double? Conductivity { get; set; }
+    public string? Initial { get; set; }
+    public string? Source { get; set; }
+    public double? EndTime { get; set; }
+    public int? Frames { get; set; }
+    public int? StepsPerFrame { get; set; }
+    public string? Elements { get; set; }
+    public ConditionFile[]? Conditions { get; set; }
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
+
+    public HeatExample ToExample()
+    {
+        Unknown.ThrowIfAny("heat.");
+        double c = Capacity ?? 1, k = Conductivity ?? 1, end = EndTime ?? 1;
+        int frames = Frames ?? 100, steps = StepsPerFrame ?? 1;
+        if (!(c > 0) || !double.IsFinite(c)) throw new FormatException("\"heat.capacity\" must be positive");
+        if (!(k > 0) || !double.IsFinite(k)) throw new FormatException("\"heat.conductivity\" must be positive");
+        if (!(end > 0) || !double.IsFinite(end)) throw new FormatException("\"heat.endTime\" must be positive");
+        if (frames < 1) throw new FormatException("\"heat.frames\" must be at least 1");
+        if (steps < 1) throw new FormatException("\"heat.stepsPerFrame\" must be at least 1");
+        Elements? elements = Elements?.Trim().ToLowerInvariant() switch
+        {
+            null or "" => null,
+            "p1" => Metaxa.FEM.Elements.P1,
+            "p2" => Metaxa.FEM.Elements.P2Curved,
+            "p2straight" => Metaxa.FEM.Elements.P2Straight,
+            _ => throw new FormatException($"\"heat.elements\" \"{Elements}\": use p1, p2 or p2straight"),
+        };
+        return new(new HeatProblem
+        {
+            Capacity = c,
+            Conductivity = k,
+            Initial = string.IsNullOrWhiteSpace(Initial) ? "0" : Initial,
+            Source = string.IsNullOrWhiteSpace(Source) ? "0" : Source,
+            Conditions = [.. (Conditions ?? []).Select(x => x.ToCondition())],
+        }, end, frames, steps, elements);
     }
 }
 

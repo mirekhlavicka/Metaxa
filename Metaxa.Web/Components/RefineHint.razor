@@ -1,0 +1,21 @@
+@* Beside Solve in the FEM panels, for an example with "refineFirst": advises the curvature refinement (with the settings of
+   the Refine tool) before solving; afterwards says what it did, with the way back. *@
+@if (Info is null)
+{
+    <p class="hint warn">Better refined before solving: this mesh is coarse for the curved surfaces of this example.
+        The finer mesh makes solving slower.</p>
+    <button @onclick="OnRefine" title="Curvature refinement with the settings of the Refine tool">Refine the mesh first</button>
+}
+else
+{
+    <p class="hint">Curvature refinement: @Info @if (CanUndo) { <button class="link" @onclick="OnUndo">Back to the unrefined mesh</button> }</p>
+}
+
+@code {
+    /// <summary>What the refinement did, or null before it.</summary>
+    [Parameter] public string? Info { get; set; }
+
+    [Parameter] public bool CanUndo { get; set; }
+    [Parameter] public EventCallback OnRefine { get; set; }
+    [Parameter] public EventCallback OnUndo { get; set; }
+}

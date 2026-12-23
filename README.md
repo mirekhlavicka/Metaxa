@@ -3,8 +3,9 @@
 Type a domain such as `x*x + y*y + z*z < 0.8 and z < 0.3` and get a conforming, good-quality
 tetrahedral mesh of it, fully in the browser (Blazor WebAssembly + ThreeJS), hostable on any static web server.
 Triangle meshes (STL, PLY) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
-On the mesh, the Poisson equation (steady heat) can be solved with P1 or P2 finite elements (P2 also curved to the
-exact boundary), with Dirichlet, Neumann or Robin conditions per surface; heat and wave equations come next.
+On the mesh, the Poisson equation (steady heat) and the heat equation (in time, with an animation of the solution) can
+be solved with P1 or P2 finite elements (P2 also curved to the exact boundary), with Dirichlet, Neumann or Robin
+conditions per surface.
 
 **Live demo: https://mirekhlavicka.github.io/Metaxa/**
 
@@ -12,8 +13,8 @@ Licence: MIT (see `LICENSE`). The sample meshes in `Metaxa.Web/wwwroot/meshes` a
 third parties, for testing only.
 
 * `Metaxa.Meshing` - class library, no UI, depends only on NuGet `NCalc`. Usable from any .NET 11 app.
-* `Metaxa.FEM` - finite elements on its meshes (Poisson, P1 / P2, conjugate gradients with incomplete Cholesky);
-  depends only on `Metaxa.Meshing`.
+* `Metaxa.FEM` - finite elements on its meshes (Poisson and heat equation, P1 / P2, implicit time steps (BDF2),
+  conjugate gradients with incomplete Cholesky); depends only on `Metaxa.Meshing`.
 * `Metaxa.Web` - Blazor WebAssembly (AOT + SIMD in Release) with ThreeJS 0.186.0 served from this site
   (`wwwroot/lib/three`, MIT licence) via `importmap`, and a CodeMirror 6 formula editor bundled into
   `wwwroot/lib/codemirror/formula-editor.js` (MIT). No npm, no CDN at run time.
@@ -47,16 +48,17 @@ meshes and timings; publish again after a code change.
 ## Using the app
 
 The tool rail on the left (a bottom bar on phones) opens the panels **Examples**, **Domain**, **Refine**, **Adapt**,
-**Poisson** and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
+**Poisson**, **Heat** and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
 and an amber warning if the mesh has nearly flat tetrahedra (a safety net; see Known limits). The logo "M" is a soft reset:
 back to the Domain panel, colours by surface, no example in the address (inputs and mesh stay).
 
 * **Examples** - ready-made domains in collapsible groups: curvature refinement, small features (reveal), triangle
-  meshes (sdf), adaptation to a function, the Poisson equation (these bring their f and boundary conditions), and the
+  meshes (sdf), adaptation to a function, the Poisson equation and the heat equation (these bring their data and boundary conditions), and the
   general ones (a hollow ball with three bores, the start example; torus, unions, pipe tee, bracket with a hole,
   gyroid, a cube with bores cut by `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface, a pipe
   winding along a helix, rings and grooves around a torus...). A click loads the example and builds it at once, so
-  one can click through them; an example of the Poisson, adaptation or refinement group then opens that tool.
+  one can click through them; an example of the Poisson, heat, adaptation or refinement group then opens that tool.
+  Some Poisson and heat examples advise a curvature refinement before solving, with a button beside "Solve".
   Picking an example puts it into the address (`?example=Torus`), so a link opens that example.
   The examples are data, not code: `Metaxa.Web/wwwroot/examples` holds one JSON file per example and `index.json`
   with the order (format in `README.md` there). Adding or changing one needs no recompiling, only a reload;
@@ -65,8 +67,8 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
   * **Inequalities** - one domain expression, see below. Empty = the whole box. The line above it names the current
     example and links to the Examples panel. The formula editor colours functions, variables, numbers and keywords,
     colours brackets by depth and marks the bracket matching the one at the cursor; unknown names stand out. The
-    button in its corner opens it large over the app (Escape or the button again closes it). The Adapt function g and
-    the Poisson source f use the same editor.
+    button in its corner opens it large over the app (Escape or the button again closes it). The Adapt function g,
+    the sources f and the initial value u₀ use the same editor.
   * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
     pear, michelinman (the last has overlapping parts: its example turns on "inside by winding number"). "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
     longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
@@ -102,6 +104,12 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
   the selection", to unselect); hovering a row highlights its surface. Elements: P1, P2 with curved boundary edges
   (on the exact surfaces) or P2 straight. "Solve" shows u by levels; "Adapt the mesh to the data" refines where f or
   the boundary values are not well resolved. Without any Dirichlet or Robin surface u is fixed up to a constant.
+* **Heat** - the heat equation c ∂u/∂t = ∇·(k∇u) + f from the initial value u₀(x, y, z) at t = 0: k and c constants, the
+  same conditions per surface and the same elements as for Poisson; f and the boundary values may use the time `t`, e.g.
+  `sin(6*t)`. The solution is kept at a number of evenly spaced times (frames); more *steps per frame* make it more
+  accurate in time without more memory. "Solve" shows u while it is computed; the bar over the view plays it (speed,
+  loop) or moves to any time, also with a clip plane or isosurfaces. A cancelled run keeps the frames computed so far.
+  "Adapt the mesh to the initial value" refines where u₀ is not well resolved; the mesh then stays the same for all times.
 * **View**, in three sections:
   * *Display* - colours by surface (with legend), by quality, by the levels of g, by the error of g or by the
     solution u; wireframe; **feature curves** (the edges where two surfaces meet, as thick lines); **smooth shading**
@@ -109,6 +117,8 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
     a **gloss** slider (a white Blinn-Phong highlight, as ParaView's Specular); for levels of g and u a **continuous
     scale** instead of 16 levels (viridis) and contour lines; **the value under the cursor** (x, y, z and u, g, the
     quality or the error at the point, with the surface's name; on touch screens by a tap). All off by default.
+    The colour range of a solution: all its values (for heat over all times, so colours compare), the shown frame only,
+    or set by hand.
   * *Clip plane* - along x, y or z, or **facing the view** (the plane is taken from the camera once and stays when
     rotating, so the cut can be seen from the side). The cut shows either the tetrahedra whose centre is on the kept
     side (the default: the mesh inside is visible) or the exact plane (the surface clipped at it and the plane cut
@@ -190,6 +200,20 @@ var adapted = await TetMesher.AdaptAsync(mesh, adapt);
 double[] g = TetMesher.EvaluateFunction(adapted, adapt.Function);   // values at the vertices
 ```
 
+Finite elements (project `Metaxa.FEM`); surfaces are named by their label, those without a condition are insulated:
+
+```csharp
+using Metaxa.FEM;
+
+var heat = await HeatSolver.SolveAsync(mesh, new HeatProblem
+{
+    Initial = "exp(-40*(x*x + y*y + z*z))", Source = "0", Conductivity = 1, Capacity = 1,
+    Conditions = [new BoundaryCondition { Surface = "z = 0.3", Kind = BoundaryKind.Dirichlet, Value = "sin(6*t)" }],
+}, new HeatSettings { EndTime = 0.5, Frames = 100, Elements = Elements.P2Curved });
+// heat.Frame(k)                  u at time heat.Time(k): the vertices, for P2 then the edge nodes
+// PoissonSolver.SolveAsync       the same for the steady problem (PoissonProblem)
+```
+
 Triangle meshes for `sdf(name)`:
 
 ```csharp
@@ -247,6 +271,12 @@ Options and extras:
   plus a constant), background vertices far from its surface get a bound from their neighbours instead of a query,
   without changing the mesh. Builds of 20k-50k triangle meshes take about 0.1 s at 16 and 0.2-0.5 s at 32 divisions
   in the browser.
+
+* **Finite elements** - P1, or P2 with the edge nodes of the boundary projected onto the exact surfaces and curves
+  (isoparametric; an element that would fold is left straight). Conjugate gradients with an incomplete Cholesky
+  preconditioner. Heat equation: BDF2 with a fixed step and the consistent mass matrix, one factorization for all steps.
+  The curved boundary matters: on a ball with u = 0 on the surface, curved P2 on 283 vertices has a smaller error at the
+  vertices than P1 on 12 435.
 
 Quality is the mean ratio (1 = regular tetrahedron). Typical results: minimum 0.55-0.6, mean about 0.92, no inverted
 tetrahedra, boundary vertices on their surfaces to about 1e-16.

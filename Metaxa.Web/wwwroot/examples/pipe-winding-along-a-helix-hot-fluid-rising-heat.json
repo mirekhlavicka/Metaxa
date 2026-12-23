@@ -1,0 +1,20 @@
+{
+  // A front of hot fluid rises through the winding bore (Robin, fluid temperature 1 below the front, 0 above it; the front
+  // moves from z = -2 to z = 6) and warms the wall, which loses a little heat outside.
+  "name": "Pipe winding along a helix: hot fluid rising in the bore (heat)",
+  "constraints": "(x - 0.25*cos(4*z))**2 + (y - 0.25*sin(4*z))**2 < 0.85\nand (x - 0.25*cos(4*z))**2 + (y - 0.25*sin(4*z))**2 > 0.3",
+  "min": [-1.5, -1.5, -1],
+  "max": [1.5, 1.5, 5],
+  "cellSize": 0.15,
+  "quality": true,
+  "refineFirst": true,
+  "heat": {
+    "initial": "0",
+    "endTime": 1.5,
+    "frames": 150,
+    "conditions": [
+      { "surface": "(x - 0.25*cos(4*z))**2 + (y - 0.25*sin(4*z))**2 = 0.3", "kind": "robin", "value": "8/(1 + exp(6*(z + 2 - 8*t/1.5)))", "alpha": 8 },
+      { "surface": "(x - 0.25*cos(4*z))**2 + (y - 0.25*sin(4*z))**2 = 0.85", "kind": "robin", "value": "0", "alpha": 0.5 },
+    ],
+  },
+}

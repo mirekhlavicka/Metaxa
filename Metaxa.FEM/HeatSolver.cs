@@ -92,6 +92,12 @@ public static class HeatSolver
             Unknowns = n,
             NonZeros = unknowns.NonZeros,
             UnmatchedSurfaces = data.Unmatched,
+            EdgeX = fem.Space?.X ?? [],
+            EdgeY = fem.Space?.Y ?? [],
+            EdgeZ = fem.Space?.Z ?? [],
+            TetEdges = fem.Space?.TetEdges ?? [],
+            CurvedEdges = fem.Space?.Curved ?? 0,
+            StraightenedEdges = fem.Space?.Straightened ?? 0,
         };
 
         var rhs = new double[nn];

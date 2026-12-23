@@ -89,6 +89,21 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         }
     }
 
+    /// <summary>New values (and isosurfaces) for the triangles drawn last, see <see cref="MeshView.Recolour"/>.</summary>
+    public async Task<string?> SetValuesAsync(MeshView.Recoloured r)
+    {
+        if (_module is null) return null;
+        try
+        {
+            await _module.InvokeVoidAsync("setValues", r.Values, r.IsoPositions);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     // ---- picking surfaces
 
     private DotNetObjectReference<PickHandler>? _pickRef;

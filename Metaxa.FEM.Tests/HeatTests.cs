@@ -77,6 +77,7 @@ public class HeatTests(ITestOutputHelper output)
         }
         Assert.True(MaxError(fem, s.Last, (x, y, z) => 1 + 8 * (x - 2 * y + z)) < 1e-6);
         Assert.Equal(s.Range(5).Max, s.Last.Max());
+        Assert.Equal((Enumerable.Range(0, s.ReadyFrames).Min(k => s.Range(k).Min), Enumerable.Range(0, s.ReadyFrames).Max(k => s.Range(k).Max)), s.TotalRange);
     }
 
     [Theory]
@@ -152,6 +153,30 @@ public class HeatTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public async Task Curved_P2_pays_off_on_a_curved_boundary()
+    {
+        // u = (1 + t) (0.81 - r²) e^x in the ball r < 0.9, zero on its surface: the data are known only on the true
+        // surface, so straight edges leave an error of the geometry. Linear in t: no error of the time steps
+        const string w = "(0.81 - x*x - y*y - z*z)*exp(x)", laplacian = "exp(x)*((0.81 - x*x - y*y - z*z) - 4*x - 6)";
+        double t = 1.5;
+        Function3 exact = (x, y, z) => t * (0.81 - x * x - y * y - z * z) * Math.Exp(x);
+        async Task<double> Error(int divisions, Elements elements)
+        {
+            var m = await Mesh(Ball, divisions);
+            var s = await HeatSolver.SolveAsync(m, new HeatProblem { Initial = w, Source = $"{w} - (1 + t)*{laplacian}", Conditions = All(m, BoundaryKind.Dirichlet, "0") },
+                new HeatSettings { EndTime = 0.5, Frames = 10, Elements = elements, Tolerance = 1e-11 });
+            Assert.Equal(elements == Elements.P2Curved, s.CurvedEdges > 0);
+            Assert.Equal(m.VertexCount + s.EdgeX.Length, s.Frame(10).Length);
+            // at the vertices, which all three have in common (root mean square)
+            return Math.Sqrt(Enumerable.Range(0, m.VertexCount).Average(i => Math.Pow(s.Last[i] - exact(m.X[i], m.Y[i], m.Z[i]), 2)));
+        }
+        double p1 = await Error(12, Elements.P1), straight = await Error(12, Elements.P2Straight), curved = await Error(12, Elements.P2Curved);
+        double coarse = await Error(6, Elements.P2Curved);
+        Assert.True(curved < 0.05 * straight && curved < 0.05 * p1, $"P1 {p1:E2}, straight {straight:E2}, curved {curved:E2}");
+        Assert.True(Math.Log2(coarse / curved) > 2.7, $"{coarse:E2} -> {curved:E2}");
+    }
+
+    [Fact]
     public async Task A_cosine_in_an_insulated_box_decays_at_its_rate()
     {
         // the slowest modes of the box [-1, 1]³: u = sin(πx/2), decay rate k π² / (4c); no source, nothing depends on t
@@ -192,6 +217,34 @@ public class HeatTests(ITestOutputHelper output)
             new HeatSettings { Frames = 20, StepsPerFrame = 2, Tolerance = 1e-11 });
         double start = await Integral(m, [.. s.Frame(0).Select(v => (double)v)]), end = await Integral(m, s.Last), volume = await Integral(m, [.. s.Last.Select(_ => 1.0)]);
         Assert.Equal(2 * start + addedPerVolume * volume, 2 * end, 1e-6);
+    }
+
+    [Fact]
+    public async Task Adapting_to_the_initial_value_pays_off_at_all_times()
+    {
+        // a narrow peak spreading out: u = q^(-3/2) exp(-60 r²/q), q = 1 + 240 t; the mesh is adapted to t = 0 only
+        const string r2 = "((x-0.3)**2 + (y+0.2)**2 + (z-0.1)**2)";
+        const string initial = $"exp(-60*{r2})", exact = $"(1+240*t)**(-1.5)*exp(-60*{r2}/(1+240*t))";
+        var plain = await Mesh(Ball, 16);
+        var adapted = await TetMesher.AdaptAsync(plain, new AdaptSettings { Function = initial, Tolerance = 0.005, MinEdgeFraction = 0.125 });
+        Assert.True(adapted.VertexCount < 2 * plain.VertexCount);
+
+        var before = await Errors(plain);
+        var after = await Errors(adapted);
+        for (int k = 1; k <= 20; k++) Assert.True(after[k] < 0.5 * before[k], $"frame {k}: {before[k]:P1} → {after[k]:P1}");
+
+        // the largest error at the vertices relative to the peak at that time, per frame
+        async Task<double[]> Errors(TetMesh m)
+        {
+            var s = await HeatSolver.SolveAsync(m, new HeatProblem { Initial = initial, Conditions = All(m, BoundaryKind.Dirichlet, exact) },
+                new HeatSettings { EndTime = 0.02, Frames = 20, StepsPerFrame = 5 });
+            return [.. Enumerable.Range(0, 21).Select(k =>
+            {
+                double q = 1 + 240 * s.Time(k);
+                return Enumerable.Range(0, m.VertexCount).Max(i => Math.Abs(s.Frame(k)[i] * Math.Pow(q, 1.5)
+                    - Math.Exp(-60 * (Math.Pow(m.X[i] - 0.3, 2) + Math.Pow(m.Y[i] + 0.2, 2) + Math.Pow(m.Z[i] - 0.1, 2)) / q)));
+            })];
+        }
     }
 
     [Fact]

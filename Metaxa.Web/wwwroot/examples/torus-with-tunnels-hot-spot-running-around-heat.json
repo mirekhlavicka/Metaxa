@@ -1,0 +1,20 @@
+{
+  // A heat source runs around the ring (two rounds, one in 0.5) and leaves a warm trail between the sixteen curved
+  // tunnels; the outer surface loses heat to the air.
+  "name": "Torus with sixteen curved tunnels: a hot spot running around (heat)",
+  "constraints": "(sqrt(x*x + y*y) - 0.7)**2 + z*z < 0.1225\nand (sqrt((x - 0.9)**2 + z*z) - 0.2)**2 + y*y > 0.01\nand (sqrt((0.92388*x + 0.382683*y - 0.9)**2 + z*z) - 0.2)**2 + (-0.382683*x + 0.92388*y)**2 > 0.01\nand (sqrt((0.707107*x + 0.707107*y - 0.9)**2 + z*z) - 0.2)**2 + (-0.707107*x + 0.707107*y)**2 > 0.01\nand (sqrt((0.382683*x + 0.92388*y - 0.9)**2 + z*z) - 0.2)**2 + (-0.92388*x + 0.382683*y)**2 > 0.01\nand (sqrt((y - 0.9)**2 + z*z) - 0.2)**2 + x*x > 0.01\nand (sqrt((-0.382683*x + 0.92388*y - 0.9)**2 + z*z) - 0.2)**2 + (-0.92388*x - 0.382683*y)**2 > 0.01\nand (sqrt((-0.707107*x + 0.707107*y - 0.9)**2 + z*z) - 0.2)**2 + (-0.707107*x - 0.707107*y)**2 > 0.01\nand (sqrt((-0.92388*x + 0.382683*y - 0.9)**2 + z*z) - 0.2)**2 + (-0.382683*x - 0.92388*y)**2 > 0.01\nand (sqrt((-x - 0.9)**2 + z*z) - 0.2)**2 + y*y > 0.01\nand (sqrt((-0.92388*x - 0.382683*y - 0.9)**2 + z*z) - 0.2)**2 + (0.382683*x - 0.92388*y)**2 > 0.01\nand (sqrt((-0.707107*x - 0.707107*y - 0.9)**2 + z*z) - 0.2)**2 + (0.707107*x - 0.707107*y)**2 > 0.01\nand (sqrt((-0.382683*x - 0.92388*y - 0.9)**2 + z*z) - 0.2)**2 + (0.92388*x - 0.382683*y)**2 > 0.01\nand (sqrt((-y - 0.9)**2 + z*z) - 0.2)**2 + x*x > 0.01\nand (sqrt((0.382683*x - 0.92388*y - 0.9)**2 + z*z) - 0.2)**2 + (0.92388*x + 0.382683*y)**2 > 0.01\nand (sqrt((0.707107*x - 0.707107*y - 0.9)**2 + z*z) - 0.2)**2 + (0.707107*x + 0.707107*y)**2 > 0.01\nand (sqrt((0.92388*x - 0.382683*y - 0.9)**2 + z*z) - 0.2)**2 + (0.382683*x + 0.92388*y)**2 > 0.01",
+  "min": [-1.1, -1.1, -0.5],
+  "max": [1.1, 1.1, 0.5],
+  "cellSize": 0.075,
+  "quality": true,
+  "refineFirst": true,
+  "heat": {
+    "initial": "0",
+    "source": "60*exp(-25*((x - 0.7*cos(4*pi*t))**2 + (y - 0.7*sin(4*pi*t))**2 + z*z))",
+    "endTime": 1,
+    "frames": 200,
+    "conditions": [
+      { "surface": "(sqrt(x*x + y*y) - 0.7)**2 + z*z = 0.1225", "kind": "robin", "value": "0", "alpha": 2 },
+    ],
+  },
+}

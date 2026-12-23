@@ -85,8 +85,22 @@ public sealed class HeatSolution
     /// <summary>The smallest and the largest nodal value of a computed frame.</summary>
     public (double Min, double Max) Range(int k) => k < ReadyFrames ? (_min[k], _max[k]) : throw new ArgumentOutOfRangeException(nameof(k));
 
+    /// <summary>The smallest and the largest nodal value over the frames computed so far.</summary>
+    public (double Min, double Max) TotalRange { get; private set; } = (double.PositiveInfinity, double.NegativeInfinity);
+
     /// <summary>u at the nodes in the last computed frame, in double precision.</summary>
     public double[] Last { get; private set; } = [];
+
+    /// <summary>
+    /// P2: the positions of the edge nodes (their values follow the vertices in each frame) and the 6 edges of each
+    /// tetrahedron, as in <see cref="PoissonSolution"/>; empty for P1.
+    /// </summary>
+    public double[] EdgeX { get; internal init; } = [];
+    public double[] EdgeY { get; internal init; } = [];
+    public double[] EdgeZ { get; internal init; } = [];
+    public int[] TetEdges { get; internal init; } = [];
+    public int CurvedEdges { get; internal init; }
+    public int StraightenedEdges { get; internal init; }
 
     public int Unknowns { get; internal set; }
     public long NonZeros { get; internal set; }
@@ -113,6 +127,7 @@ public sealed class HeatSolution
         }
         _frames[ReadyFrames] = frame;
         (_min[ReadyFrames], _max[ReadyFrames]) = (min, max);
+        TotalRange = (Math.Min(TotalRange.Min, min), Math.Max(TotalRange.Max, max));
         Last = [.. u];
         ReadyFrames++;
     }

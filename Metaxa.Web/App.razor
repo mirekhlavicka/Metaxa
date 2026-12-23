@@ -29,6 +29,10 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20 12 4l9 16z M7.5 12h9 M12 4v16 M7.5 12 12 20l4.5-8" /></svg>
             <span>Poisson</span>
         </button>
+        <button class="rail-btn @RailActive(Tool.Heat)" @onclick="() => SelectTool(Tool.Heat)" aria-pressed="@(_panelOpen && _tool == Tool.Heat)" title="FEM: the heat equation c ∂u/∂t = ∇·(k∇u) + f">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14.5V5a2 2 0 1 1 4 0v9.5a4 4 0 1 1-4 0z" /><path d="M12 9v8" /><circle cx="12" cy="18" r="1.4" /></svg>
+            <span>Heat</span>
+        </button>
         <button class="rail-btn @RailActive(Tool.View)" @onclick="() => SelectTool(Tool.View)" aria-pressed="@(_panelOpen && _tool == Tool.View)" title="View and mesh statistics">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></svg>
             <span>View</span>
@@ -69,7 +73,7 @@
         <div class="panel-body" hidden="@(_tool != Tool.Refine)">
             <RefinePanel Inputs="_refine" Mesh="_mesh" Deviation="_deviation" Info="@_refineInfo" CanUndo="_unrefined is not null"
                          Building="_building" Error="@_error"
-                         OnSettingsChanged="() => _deviation = null" OnCheck="CheckDeviationAsync" OnRefine="RefineMeshAsync"
+                         OnSettingsChanged="() => _deviation = null" OnCheck="CheckDeviationAsync" OnRefine="() => RefineMeshAsync(Tool.Refine)"
                          OnUndo="UndoRefineAsync" OnCancel="Cancel" />
         </div>
 
@@ -84,14 +88,21 @@
             <PoissonPanel Inputs="_poisson" Mesh="_mesh" Solution="CurrentSolution" Selected="_selectedSurface" Building="_building" Error="@_error"
                           OnSolve="SolvePoissonAsync" OnShow="ShowSolutionAsync" OnCancel="Cancel"
                           OnSelect="SelectSurfaceAsync" OnHover="HoverSurfaceAsync"
-                          AdaptReport="_poissonAdaptReport" AdaptInfo="@_poissonAdaptInfo" CanUndoAdapt="_poissonUnadapted is not null"
-                          OnAdaptCheck="CheckPoissonAdaptAsync" OnAdapt="AdaptPoissonAsync" OnAdaptUndo="UndoPoissonAdaptAsync"
-                          OnAdaptSettingsChanged="() => _poissonAdaptReport = null" />
+                          Adapt="_poissonAdapt" OnAdaptCheck="() => CheckFemAdaptAsync(_poisson, _poissonAdapt)"
+                          OnAdapt="() => AdaptFemAsync(_poisson, _poissonAdapt, Tool.Poisson)" OnAdaptUndo="() => UndoFemAdaptAsync(_poissonAdapt)" RefineHint="RefineAdvice(_poissonFromExample, Tool.Poisson)" />
+        </div>
+
+        <div class="panel-body" hidden="@(_tool != Tool.Heat)">
+            <HeatPanel Inputs="_heat" Mesh="_mesh" Solution="CurrentHeat" Selected="_selectedSurface" Building="_building" Error="@_error"
+                       OnSolve="SolveHeatAsync" OnShow="ShowHeatAsync" OnShowInitial="ShowInitialAsync" OnCancel="Cancel"
+                       Adapt="_heatAdapt" OnAdaptCheck="() => CheckFemAdaptAsync(_heat, _heatAdapt)"
+                       OnAdapt="() => AdaptFemAsync(_heat, _heatAdapt, Tool.Heat)" OnAdaptUndo="() => UndoFemAdaptAsync(_heatAdapt)"
+                       OnSelect="SelectSurfaceAsync" OnHover="HoverSurfaceAsync" RefineHint="RefineAdvice(_heatFromExample, Tool.Heat)" />
         </div>
 
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             <ViewPanel Mesh="_mesh" Options="_viewOptions" FaceCounts="_faceCounts" DrawnTriangles="_drawnTriangles"
-                       Function="@_shownFunction" LevelLow="LevelRange.Low" LevelHigh="LevelRange.High" HasSolution="CurrentSolution is not null" SolutionIsP2="@(CurrentSolution is { Elements: not Elements.P1 })"
+                       Function="@_shownFunction" LevelLow="LevelRange.Low" LevelHigh="LevelRange.High" HasSolution="Shown is not null" SolutionIsP2="@(Shown is { Quadratic: not null })" HasTime="@(Shown is { Heat: not null })"
                        OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnContinuousChanged="() => Scene.SetContinuousAsync(_viewOptions.Continuous)" OnProbeChanged="SetProbeAsync" OnTakeView="TakeViewAsync" OnGlossChanged="() => Scene.SetGlossAsync(_viewOptions.Gloss)" OnResetView="ResetViewAsync" />
         </div>
     </aside>
@@ -108,7 +119,7 @@
                     <div class="progress"><div style="width:@((_fraction * 100).ToString("F0", CultureInfo.InvariantCulture))%"></div></div>
                 </div>
             }
-            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine or Tool.Adapt or Tool.Poisson))
+            else if (_error is not null && !(_panelOpen && _tool is Tool.Domain or Tool.Refine or Tool.Adapt or Tool.Poisson or Tool.Heat))
             {
                 <div class="status-card error">@_error</div>
             }
@@ -152,23 +163,8 @@
                 <div class="level-scale"><span>@Num(_functionMin)</span><span>@Num(0.5 * (_functionMin + _functionMax))</span><span>@Num(_functionMax)</span></div>
             </div>
         }
-        @if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is not null)
-        {
-            <div class="level-legend">
-                <div class="level-title">solution u (FEM Poisson, f = @_solvedSource)</div>
-                <div class="level-bar" style="@(_viewOptions.Continuous ? $"background:{MeshView.ContinuousCss()}" : null)">
-                    @if (!_viewOptions.Continuous)
-                    {
-                        @for (int i = 0; i < MeshView.Levels; i++)
-                        {
-                            <span style="background:@MeshView.LevelCss(i)"></span>
-                        }
-                    }
-                    @IsoTicks(_solutionMin, _solutionMax)
-                </div>
-                <div class="level-scale"><span>@Num(_solutionMin, _solutionMin, _solutionMax)</span><span>@Num(0.5 * (_solutionMin + _solutionMax), _solutionMin, _solutionMax)</span><span>@Num(_solutionMax, _solutionMin, _solutionMax)</span></div>
-            </div>
-        }
+        <SolutionLegend @ref="_legend" Get="() => _viewOptions.ColorMode == ColorMode.Solution ? Shown : null" Playing="() => _playing" Options="_viewOptions" Ticks="IsoTicks"
+                        @bind-Speed="_speed" @bind-Loop="_loop" OnPlay="TogglePlayAsync" OnSeek="SeekAsync" />
         <button class="icon-btn view-reset" @onclick="ResetViewAsync" title="Reset the camera" aria-label="Reset the camera">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v5h5" /></svg>
         </button>
@@ -182,6 +178,7 @@
     private readonly AdaptInputs _adapt = new();
     private readonly ViewOptions _viewOptions = new();
     private readonly PoissonInputs _poisson = new();
+    private readonly HeatInputs _heat = new();
 
     // running work
     private ElementReference _host;
@@ -201,6 +198,7 @@
     // curvature refinement
     private TetMesh? _unrefined;              // the mesh before the first refinement ("back")
     private DeviationReport? _deviation;      // the last check of the current mesh
+    private bool _refineFirst;                // the mesh was built from an example that wants a refinement before solving
     private string? _refineInfo;              // what the last refinement did
 
     // adaptation to a function, and its levels in the view
@@ -220,18 +218,36 @@
     private PoissonSolution? _solution;
     private TetMesh? _solutionMesh;
     private string _solvedSource = "";
-    private double _solutionMin, _solutionMax;
 
-    /// <summary>The solution, if it was computed on the mesh shown now.</summary>
-    private TetMesh? _poissonUnadapted;      // the mesh before the first adaptation to the data ("back")
-    private AdaptReport? _poissonAdaptReport; // the last check, for the current mesh
-    private string? _poissonAdaptInfo;        // what the last adaptation did
+    // FEM heat: the last solution (all its frames) and the mesh it belongs to
+    private HeatSolution? _heatSolution;
+    private TetMesh? _heatMesh;
+    private int _frame;                    // the frame shown
+    private double[] _frameU = [];         // its values at the vertices
+    private double[] _frameEdgeU = [];     // and for P2 at the edge nodes
+    private bool _heatRunning;             // _heatSolution is still being computed
+    private bool _following;               // meanwhile the view shows the newest frame (until the time bar is used)
+    private bool _playing;
+    private double _speed = 1;
+    private bool _loop;
+    private SolutionLegend? _legend;
+
+    /// <summary>What the colour mode Solution draws, set by the tool that solved or showed last.</summary>
+    private ShownSolution? _shown;
+
+    /// <summary>The solution to draw, if it belongs to the mesh shown now.</summary>
+    private ShownSolution? Shown => _shown is not null && _shown.Mesh == _mesh ? _shown : null;
+
+    private readonly FemAdaptState _poissonAdapt = new(), _heatAdapt = new();     // adapting the mesh to their data
     private int _selectedSurface = -1;     // highlighted on the model (picked or chosen by its row)
     private int _hoveredSurface = -1;      // the row under the pointer (highlighted while there)
     private bool _picking;
     private bool _poissonFromExample;      // the Poisson inputs were set by picking an example
-    private Tool? _openAfterBuild;         // the tool of the example's group, shown once its mesh is built (Poisson, Adapt, Refine)
+    private bool _heatFromExample;         // the heat inputs too
+    private Tool? _openAfterBuild;         // the tool of the example's group, shown once its mesh is built (Poisson, Heat, Adapt, Refine)
 
+    /// <summary>The solutions, if they were computed on the mesh shown now.</summary>
+    private HeatSolution? CurrentHeat => _heatSolution is not null && _heatMesh == _mesh ? _heatSolution : null;
     private PoissonSolution? CurrentSolution => _solution is not null && _solutionMesh == _mesh ? _solution : null;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -261,6 +277,7 @@
         _domain.Apply(ex);
         ApplyExampleFunction(ex);
         ApplyExamplePoisson(ex);
+        ApplyExampleHeat(ex);
         SetToolAfterBuild(ex);
 
         await BuildAsync();
@@ -269,8 +286,8 @@
 
     // ------------------------------------------------------------------ panel and tools
 
-    /// <summary>The tools on the rail; each has a panel. FEM will be added here.</summary>
-    private enum Tool { Examples, Domain, Refine, Adapt, Poisson, View }
+    /// <summary>The tools on the rail; each has a panel.</summary>
+    private enum Tool { Examples, Domain, Refine, Adapt, Poisson, Heat, View }
 
     private Tool _tool = Tool.Domain;
     private bool _panelOpen = true;
@@ -283,6 +300,7 @@
         Tool.Refine => "Curvature refinement",
         Tool.Adapt => "Adaptation to a function",
         Tool.Poisson => "FEM: Poisson equation",
+        Tool.Heat => "FEM: heat equation",
         _ => "View",
     };
 
@@ -302,10 +320,13 @@
         }
     }
 
-    /// <summary>Picking surfaces on the model is on while the Poisson tool is the current one (also with its panel closed on a phone).</summary>
+    /// <summary>The tools with a boundary condition per surface: Poisson and heat.</summary>
+    private bool InFemTool => _tool is Tool.Poisson or Tool.Heat;
+
+    /// <summary>Picking surfaces on the model is on while a FEM tool is the current one (also with its panel closed on a phone).</summary>
     private async Task UpdatePickingAsync()
     {
-        bool on = _tool == Tool.Poisson && _mesh is not null;
+        bool on = InFemTool && _mesh is not null;
         if (on != _picking)
         {
             _picking = on;
@@ -365,6 +386,7 @@
         _error = null;
         ApplyExampleFunction(ex);
         ApplyExamplePoisson(ex);
+        ApplyExampleHeat(ex);
         SetToolAfterBuild(ex);
         await SetExampleInUrlAsync(ex.Name);     // the address can be shared: ?example=Torus
     }
@@ -415,6 +437,24 @@
         }
     }
 
+    /// <summary>The same for the heat tool: an example with a heat problem sets its inputs, the user solves.</summary>
+    private void ApplyExampleHeat(Example ex)
+    {
+        if (ex.Heat is not null)
+        {
+            _heat.Apply(ex.Heat);
+            if (ex.AdaptTolerance > 0) _heat.AdaptTolerance = ex.AdaptTolerance;
+            _heatFromExample = true;
+            _selectedSurface = -1;
+        }
+        else if (_heatFromExample)
+        {
+            _heatFromExample = false;
+            _heat.Reset();
+            _selectedSurface = -1;
+        }
+    }
+
     /// <summary>Puts the example's name in the address bar (no reload, no history entry); empty removes it.</summary>
     private Task SetExampleInUrlAsync(string name) => Scene.SetQueryParamAsync("example", name);
 
@@ -439,6 +479,7 @@
     private void SetToolAfterBuild(Example ex) => _openAfterBuild = ex.Group switch
     {
         ExampleGroup.Poisson => Tool.Poisson,
+        ExampleGroup.Heat => Tool.Heat,
         ExampleGroup.Adapt => Tool.Adapt,
         ExampleGroup.Refine => Tool.Refine,
         _ => null,
@@ -460,6 +501,7 @@
         if (_building || !Scene.Ready) return;
         _error = null;
         if (_domain.ToSettings() is not MeshSettings settings) return;     // the panel shows the field error
+        bool refineFirst = Examples.ByName(_domain.ExampleName)?.RefineFirst == true;
 
         await RunAsync(async (progress, ct) =>
         {
@@ -467,15 +509,15 @@
             await progress("Loading meshes", 0);
             settings = settings with { Meshes = await Meshes.ForConstraintsAsync(settings.Constraints, _domain.ScaleMeshes, _domain.WindingMeshes, ct) };
             var mesh = await TetMesher.BuildAsync(settings, progress, ct);
+            _refineFirst = refineFirst;
             _unrefined = null;
             _deviation = null;
             _refineInfo = null;
             _unadapted = null;
             _adaptReport = null;
             _adaptInfo = null;
-            _poissonUnadapted = null;
-            _poissonAdaptReport = null;
-            _poissonAdaptInfo = null;
+            _poissonAdapt.Clear();
+            _heatAdapt.Clear();
             await ShowMeshAsync(mesh);
         });
         await OpenToolOfExampleAsync();
@@ -563,9 +605,10 @@
         _flatTetrahedra = CountFlat(mesh);
         _view = new MeshView(mesh);
         _poisson.SyncSurfaces(mesh);
-        _poissonAdaptReport = null;      // a check belongs to its mesh
+        _heat.SyncSurfaces(mesh);
+        _poissonAdapt.Report = _heatAdapt.Report = null;      // a check belongs to its mesh
         if (_selectedSurface >= 0 && mesh.SurfaceLabels[_selectedSurface] is null) _selectedSurface = -1;
-        if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is null) _viewOptions.ColorMode = ColorMode.Surface;
+        if (_viewOptions.ColorMode == ColorMode.Solution && Shown is null) _viewOptions.ColorMode = ColorMode.Surface;
         _built = settings;
         _faceCounts = new int[64];
         foreach (int s in mesh.FaceSurface) if (s >= 0) _faceCounts[s]++;
@@ -588,7 +631,16 @@
         await RunAsync(async (progress, ct) => { _deviation = await TetMesher.MeasureDeviationAsync(mesh, _refine.ToSettings(), progress, ct); });
     }
 
-    private async Task RefineMeshAsync()
+    /// <summary>
+    /// The advice beside Solve to refine first, while the mesh is one of an example with "refineFirst" whose problem is in
+    /// that tool; null = none. After an adaptation it is gone, the mesh is refined already.
+    /// </summary>
+    private RenderFragment? RefineAdvice(bool fromExample, Tool tool)
+        => !fromExample || !_refineFirst || _mesh is not { } mesh || (_refineInfo is null && mesh.Statistics.RefineSplits + mesh.Statistics.AdaptSplits > 0) ? null
+         : @<RefineHint Info="@_refineInfo" CanUndo="_unrefined is not null" OnRefine="() => RefineMeshAsync(tool)" OnUndo="UndoRefineAsync" />;
+
+    /// <param name="tool">Where it was started: on a phone its panel opens again on an error.</param>
+    private async Task RefineMeshAsync(Tool tool)
     {
         if (_mesh is null || _building || !Scene.Ready) return;
         var before = _mesh;
@@ -598,8 +650,8 @@
             var refined = await TetMesher.RefineAsync(before, _refine.ToSettings(), progress, ct);
             _unrefined ??= before;
             _deviation = null;
-            _poissonUnadapted = null;
-            _poissonAdaptReport = null;
+            _poissonAdapt.ForgetMesh();
+            _heatAdapt.ForgetMesh();
             _unadapted = null;          // "back" in one tool only: going back past the other tool's work would undo it
             _adaptReport = null;
             _adaptInfo = null;
@@ -610,7 +662,7 @@
                   + $"{((refined.Statistics.RefineMilliseconds - before.Statistics.RefineMilliseconds) / 1000).ToString("F2", CultureInfo.InvariantCulture)} s.";
             await ShowMeshAsync(refined);
         });
-        ShowPanelOnError(Tool.Refine);
+        ShowPanelOnError(tool);
     }
 
     private async Task UndoRefineAsync()
@@ -659,8 +711,8 @@
             var adapted = await TetMesher.AdaptAsync(before, settings, progress, ct);
             _unadapted ??= before;
             _unrefined = null;
-            _poissonUnadapted = null;
-            _poissonAdaptReport = null;
+            _poissonAdapt.ForgetMesh();
+            _heatAdapt.ForgetMesh();
             _deviation = null;
             _refineInfo = null;
             _adaptReport = null;
@@ -783,84 +835,238 @@
             _solution = solution;
             _solutionMesh = mesh;
             _solvedSource = problem.Source;
-            _solutionMin = double.PositiveInfinity;
-            _solutionMax = double.NegativeInfinity;
-            foreach (double v in solution.U.Concat(solution.EdgeU))
-            {
-                _solutionMin = Math.Min(_solutionMin, v);
-                _solutionMax = Math.Max(_solutionMax, v);
-            }
-            _viewOptions.ColorMode = ColorMode.Solution;
-            await DrawAsync();
+            await ShowPoissonCoreAsync(mesh, solution);
         });
         ShowPanelOnError(Tool.Poisson);
     }
 
-    // ---- adapting the mesh to f and the boundary values
+    private async Task ShowPoissonCoreAsync(TetMesh mesh, PoissonSolution solution)
+    {
+        var (min, max) = (double.PositiveInfinity, double.NegativeInfinity);
+        foreach (double v in solution.U.Concat(solution.EdgeU)) (min, max) = (Math.Min(min, v), Math.Max(max, v));
+        _shown = new(mesh, solution.U, solution.Elements == Elements.P1 ? null : new(solution.EdgeX, solution.EdgeY, solution.EdgeZ, solution.TetEdges, solution.EdgeU), min, max, $"solution u (FEM Poisson, f = {_solvedSource})");
+        _viewOptions.ColorMode = ColorMode.Solution;
+        await DrawAsync();
+    }
 
-    private async Task CheckPoissonAdaptAsync()
+    // ---- adapting the mesh to the data (Poisson: f and the boundary values; heat: the initial value)
+
+    private async Task CheckFemAdaptAsync(BoundaryInputs inputs, FemAdaptState state)
     {
         if (_mesh is null || _building) return;
         var mesh = _mesh;
         await RunAsync(async (progress, ct) =>
         {
-            _poissonAdaptReport = await TetMesher.MeasureAdaptationAsync(mesh, _poisson.ToAdaptSettings(mesh), progress, ct);
+            state.Report = await NameInitialAsync(inputs, () => TetMesher.MeasureAdaptationAsync(mesh, inputs.ToAdaptSettings(mesh), progress, ct));
         });
     }
 
-    private async Task AdaptPoissonAsync()
+    private async Task AdaptFemAsync(BoundaryInputs inputs, FemAdaptState state, Tool tool)
     {
         if (_mesh is null || _building || !Scene.Ready) return;
         var before = _mesh;
         if (_narrow) _panelOpen = false;
         await RunAsync(async (progress, ct) =>
         {
-            var settings = _poisson.ToAdaptSettings(before);
-            var adapted = await TetMesher.AdaptAsync(before, settings, progress, ct);
-            _poissonUnadapted ??= before;
-            _unadapted = null;          // "back" in one tool only
+            var settings = inputs.ToAdaptSettings(before);
+            var adapted = await NameInitialAsync(inputs, () => TetMesher.AdaptAsync(before, settings, progress, ct));
+            foreach (var other in (FemAdaptState[])[_poissonAdapt, _heatAdapt])
+                if (other != state) other.ForgetMesh();      // "back" in one tool only
+            state.Before ??= before;
+            _unadapted = null;
             _unrefined = null;
             _deviation = null;
             _refineInfo = null;
             _adaptReport = null;
             _adaptInfo = null;
-            _poissonAdaptReport = null;
             int splits = adapted.Statistics.AdaptSplits - before.Statistics.AdaptSplits;
-            _poissonAdaptInfo = splits == 0
-                ? "Nothing to refine: f and the boundary values are within the tolerance (or the edges are at the smallest length)."
+            state.Info = splits == 0
+                ? $"Nothing to refine: {(tool == Tool.Heat ? "u₀ is" : "f and the boundary values are")} within the tolerance (or the edges are at the smallest length)."
                 : $"{splits:N0} edges split in {adapted.Statistics.AdaptRounds - before.Statistics.AdaptRounds} rounds: "
                   + $"{before.VertexCount:N0} → {adapted.VertexCount:N0} vertices, "
                   + $"{((adapted.Statistics.AdaptMilliseconds - before.Statistics.AdaptMilliseconds) / 1000).ToString("F2", CultureInfo.InvariantCulture)} s"
-                  + (adapted.VertexCount >= settings.MaxVertices ? " (vertex limit reached)." : ". Solve again.");
+                  + (adapted.VertexCount >= settings.MaxVertices ? " (vertex limit reached)." : tool == Tool.Heat ? ". Now solve." : ". Solve again.");
+            if (tool == Tool.Heat) SetInitialShown(adapted);
             await ShowMeshAsync(adapted);
         });
-        ShowPanelOnError(Tool.Poisson);
+        ShowPanelOnError(tool);
     }
 
-    private async Task UndoPoissonAdaptAsync()
+    private async Task UndoFemAdaptAsync(FemAdaptState state)
     {
-        if (_poissonUnadapted is null || _building || !Scene.Ready) return;
-        var mesh = _poissonUnadapted;
+        if (state.Before is not { } mesh || _building || !Scene.Ready) return;
         await RunAsync(async (_, _) =>
         {
-            _poissonUnadapted = null;
-            _poissonAdaptReport = null;
-            _poissonAdaptInfo = null;
+            state.Clear();
+            if (state == _heatAdapt) SetInitialShown(mesh);
             await ShowMeshAsync(mesh);
         });
     }
 
-    private async Task ShowSolutionAsync()
+    /// <summary>The mesher calls the function it adapts to g; in the heat panel it is u₀.</summary>
+    private static async Task<T> NameInitialAsync<T>(BoundaryInputs inputs, Func<Task<T>> work)
     {
-        if (CurrentSolution is null || _building) return;
-        _viewOptions.ColorMode = ColorMode.Solution;
-        await DrawAsync();
+        try
+        {
+            return await work();
+        }
+        catch (ArgumentException ex) when (inputs is HeatInputs && ex.Message.Contains("The function g"))
+        {
+            throw new ArgumentException(ex.Message.Replace("The function g", "The initial value u₀"));
+        }
     }
 
-    /// <summary>A triangle of the model was clicked (picking is on only in the Poisson tool): select its surface's row; -1 = beside the model.</summary>
+    private async Task ShowSolutionAsync()
+    {
+        if (_mesh is null || CurrentSolution is not { } solution || _building) return;
+        await ShowPoissonCoreAsync(_mesh, solution);
+    }
+
+    // ------------------------------------------------------------------ FEM: heat
+
+    /// <summary>
+    /// Solves the heat equation; the solver hands the solution out from frame 0 on, so a cancelled run keeps its frames.
+    /// While it runs the view follows the newest frame, until the time bar is used (it can play what is computed so far).
+    /// </summary>
+    private async Task SolveHeatAsync()
+    {
+        if (_mesh is null || _building || !Scene.Ready) return;
+        var mesh = _mesh;
+        if (_narrow) _panelOpen = false;
+        _playing = false;
+        bool started = false;
+        var sinceDraw = new System.Diagnostics.Stopwatch();
+        double drawMs = 0;
+        await RunAsync(async (progress, ct) =>
+        {
+            await progress("Assembling", 0);
+            await HeatSolver.SolveAsync(mesh, _heat.ToProblem(mesh), _heat.ToSettings(), async solution =>
+            {
+                if (!started)
+                {
+                    started = _heatRunning = _following = true;
+                    (_heatSolution, _heatMesh) = (solution, mesh);
+                    _viewOptions.ColorMode = ColorMode.Solution;
+                }
+                // drawing takes at most about a fifth of the time
+                else if (!_following || sinceDraw.Elapsed.TotalMilliseconds < Math.Max(100, 4 * drawMs)) return;
+                sinceDraw.Restart();
+                await ShowFrameAsync(solution.ReadyFrames - 1);
+                drawMs = sinceDraw.Elapsed.TotalMilliseconds;
+                sinceDraw.Restart();
+            }, progress, ct);
+        });
+        _heatRunning = false;
+        // the last frame, or the one chosen meanwhile (the range over all frames is complete only now)
+        if (started && CurrentHeat is { } heat) await ShowFrameAsync(_following ? heat.ReadyFrames - 1 : _frame);
+        _following = false;
+        ShowPanelOnError(Tool.Heat);
+    }
+
+    /// <summary>"Show u" of the heat panel: the frame shown last.</summary>
+    private async Task ShowHeatAsync()
+    {
+        if (CurrentHeat is null) return;
+        _viewOptions.ColorMode = ColorMode.Solution;
+        await ShowFrameAsync(_frame);
+    }
+
+    /// <summary>"Show u₀": the initial value in the panel, on the current mesh.</summary>
+    private async Task ShowInitialAsync()
+    {
+        if (_mesh is null || _building) return;
+        _error = null;
+        try
+        {
+            SetInitialShown(_mesh);
+        }
+        catch (ArgumentException ex)
+        {
+            _error = ex.Message.Replace("The function g", "The initial value u₀");
+            return;
+        }
+        await Redraw();
+    }
+
+    /// <summary>Makes u₀ on a mesh what the colour mode Solution draws; <see cref="ArgumentException"/> for a bad formula.</summary>
+    private void SetInitialShown(TetMesh mesh)
+    {
+        var u = TetMesher.EvaluateFunction(mesh, _heat.Initial);
+        var (min, max) = (double.PositiveInfinity, double.NegativeInfinity);
+        foreach (double v in u) if (double.IsFinite(v)) (min, max) = (Math.Min(min, v), Math.Max(max, v));
+        if (min > max) (min, max) = (0, 0);      // undefined everywhere
+        _shown = new(mesh, u, null, min, max, $"initial value u₀ = {_heat.Initial}");
+        _viewOptions.ColorMode = ColorMode.Solution;
+    }
+
+    /// <summary>Shows a frame (drawn only while the colours show the solution); refreshes the legend, not the whole page.</summary>
+    private async Task ShowFrameAsync(int k)
+    {
+        if (_mesh is null || CurrentHeat is not { } heat) return;
+        _frame = Math.Clamp(k, 0, heat.ReadyFrames - 1);
+        var u = heat.Frame(_frame);
+        int nv = _mesh.VertexCount;
+        if (_frameU.Length != nv) _frameU = new double[nv];
+        if (_frameEdgeU.Length != u.Length - nv) _frameEdgeU = new double[u.Length - nv];
+        for (int i = 0; i < nv; i++) _frameU[i] = u[i];
+        for (int i = nv; i < u.Length; i++) _frameEdgeU[i - nv] = u[i];
+        var quadratic = heat.TetEdges.Length == 0 ? null : new QuadraticField(heat.EdgeX, heat.EdgeY, heat.EdgeZ, heat.TetEdges, _frameEdgeU);
+        var (min, max) = heat.Range(_frame);
+        _shown = new(_mesh, _frameU, quadratic, min, max, $"temperature u at t = {heat.Time(_frame).ToString("G4", CultureInfo.InvariantCulture)} (FEM heat)", heat, _frame);
+        if (_viewOptions.ColorMode == ColorMode.Solution) await Redraw();
+        _legend?.Refresh();
+    }
+
+    /// <summary>The time slider: shows that frame and pauses.</summary>
+    private Task SeekAsync(int frame)
+    {
+        _playing = _following = false;
+        return ShowFrameAsync(frame);
+    }
+
+    /// <summary>
+    /// Play / pause; from the last frame it starts again. The pace is kept by skipping frames when drawing is slower. At the
+    /// newest frame of a running solver it waits for more; at the end it stops, or with "loop" starts again after a moment.
+    /// </summary>
+    private async Task TogglePlayAsync()
+    {
+        if (_playing) { _playing = false; return; }
+        if (Shown?.Heat is not { } heat) return;
+        _playing = true;
+        double position = _following || _frame >= heat.ReadyFrames - 1 ? 0 : _frame;
+        _following = false;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            while (_playing && _viewOptions.ColorMode == ColorMode.Solution && Shown?.Heat == heat)
+            {
+                double rate = SolutionLegend.FramesPerSecond * _speed;
+                int end = heat.ReadyFrames - 1;
+                bool more = _heatRunning && _heatSolution == heat;
+                if (position > end && more) position = end;
+                if (Math.Min((int)position, end) is int k && k != _frame) await ShowFrameAsync(k);
+                if (!more && position >= end)
+                {
+                    if (!_loop) break;
+                    if (position > end + 0.5 * rate) position = 0;      // half a second at the last frame
+                }
+                await Task.Delay((int)Math.Clamp(1000 * (Math.Floor(position) + 1 - position) / rate, 1, 100));
+                position += Math.Min(clock.Elapsed.TotalSeconds, 0.25) * rate;       // a hidden tab does not jump ahead
+                clock.Restart();
+            }
+        }
+        finally
+        {
+            _playing = false;
+        }
+    }
+
+    // ---- picking surfaces (Poisson and heat)
+
+    /// <summary>A triangle of the model was clicked (picking is on only in the FEM tools): select its surface's row; -1 = beside the model.</summary>
     private async Task OnTrianglePickedAsync(int index)
     {
-        if (_view is null || _tool != Tool.Poisson || index >= _view.TriangleSurface.Length) return;
+        if (_view is null || !InFemTool || index >= _view.TriangleSurface.Length) return;
         if (index < 0)                                // a click beside the model: end the selection
         {
             if (_selectedSurface < 0) return;
@@ -876,7 +1082,7 @@
         StateHasChanged();
         await UpdateHighlightAsync();
         await Task.Yield();                           // the row exists after the render
-        await Scene.ScrollToElementAsync($"bc-row-{surface}");
+        await Scene.ScrollToElementAsync($"{(_tool == Tool.Heat ? HeatPanel.RowId : PoissonPanel.RowId)}{surface}");
     }
 
     private async Task SelectSurfaceAsync(int surface)
@@ -891,7 +1097,7 @@
         await UpdateHighlightAsync();
     }
 
-    /// <summary>The overlay on the model: the hovered row's surface, else the selected one; only in the Poisson tool.</summary>
+    /// <summary>The overlay on the model: the hovered row's surface, else the selected one; only in the FEM tools.</summary>
     private async Task UpdateHighlightAsync()
     {
         if (_view is null) return;
@@ -899,13 +1105,10 @@
         await Scene.SetHighlightAsync(s >= 0 ? _view.TrianglesOf(s) : []);
     }
 
-    /// <summary>A legend value: 4 digits, 0 for rounding noise against the range.</summary>
-    private static string Num(double v, double min, double max)
-        => Math.Abs(v) < 1e-4 * (max - min) ? "0" : v.ToString("G4", CultureInfo.InvariantCulture);
-
     // ------------------------------------------------------------------ drawing
 
     private bool _drawing, _drawAgain;
+    private object? _drawn;      // everything but the values that made the drawing of a heat solution shown now; null: something else is drawn
 
     /// <summary>
     /// Redraws with the current view options. Slider events that arrive while drawing are merged: they only ask the
@@ -946,12 +1149,12 @@
             }
         }
         double low = _functionMin, high = _functionMax;
-        PoissonSolution? quadratic = null;
-        if (_viewOptions.ColorMode == ColorMode.Solution && CurrentSolution is { } solution)
+        QuadraticField? quadratic = null;
+        if (_viewOptions.ColorMode == ColorMode.Solution && Shown is { } shown)
         {
-            function = solution.U;
-            if (solution.Elements != Elements.P1) quadratic = solution;
-            (low, high) = (_solutionMin, _solutionMax);
+            function = shown.U;
+            quadratic = shown.Quadratic;
+            (low, high) = shown.Range(_viewOptions);
         }
         double[]? errors = null;
         if (_viewOptions.ColorMode == ColorMode.Error && _shownFunction is not null && _mesh is not null)
@@ -973,12 +1176,26 @@
             }
         }
         double[]? isoLevels = IsoShown && function is not null ? _viewOptions.IsoLevels(low, high) : null;
+        // another frame or range of a heat solution on the same drawing: only the values (and isosurfaces) are sent
+        var o = _viewOptions;
+        object? drawn = _viewOptions.ColorMode == ColorMode.Solution && Shown is { Heat: not null }
+            ? (_view, o.ClipAxis, o.Clip, o.ClipFlip, o.ExactCut, o.ViewNormal, o.FeatureCurves, o.Smooth, isoLevels is null ? IsoBoundary.Solid : o.IsoBoundary,
+               quadratic?.TetEdges, o.SubTriangles)
+            : null;
+        if (drawn is not null && drawn.Equals(_drawn))
+        {
+            var values = _view.Recolour(function!, quadratic, low, high, isoLevels);
+            _drawnTriangles = values.Triangles;
+            if (await Scene.SetValuesAsync(values) is string failed) (_error, _drawn) = ($"Drawing failed: {failed}", null);
+            return;
+        }
+        _drawn = drawn;
         var drawing = _view.Build(_viewOptions.ClipAxis, _viewOptions.Clip, _viewOptions.ClipFlip, _viewOptions.ColorMode,
             _built, function, low, high, errors, _adapt.Tolerance, quadratic, _viewOptions.ExactCut, isoLevels, _viewOptions.ViewNormal,
             _viewOptions.FeatureCurves, _viewOptions.Smooth);
         _drawnTriangles = drawing.Triangles;
         if (await Scene.SetTrianglesAsync(drawing, quadratic is not null && !_viewOptions.SubTriangles,
-                isoLevels is null ? IsoBoundary.Solid : _viewOptions.IsoBoundary) is string error) _error = $"Drawing failed: {error}";
+                isoLevels is null ? IsoBoundary.Solid : _viewOptions.IsoBoundary) is string error) (_error, _drawn) = ($"Drawing failed: {error}", null);
         await UpdatePickingAsync();
         await UpdateHighlightAsync();
         await Scene.SetProbeAsync(_viewOptions.Probe);
@@ -998,7 +1215,7 @@
 
     /// <summary>The range of the function the levels show (for the isosurfaces and the View panel).</summary>
     private (double Low, double High) LevelRange => _viewOptions.ColorMode == ColorMode.Solution
-        ? (_solutionMin, _solutionMax) : (_functionMin, _functionMax);
+        ? _shown?.Range(_viewOptions) ?? (0, 0) : (_functionMin, _functionMax);
 
     /// <summary>Tick marks of the isosurface levels on the legend's bar.</summary>
     private RenderFragment IsoTicks(double low, double high) => builder =>
@@ -1038,8 +1255,8 @@
         var lines = new List<string> { $"x {C(hit.X)}, y {C(hit.Y)}, z {C(hit.Z)}" };
         switch (_viewOptions.ColorMode)
         {
-            case ColorMode.Solution when CurrentSolution is { } solution:
-                lines.Add($"u = {G(_view.ValueAt(t, l, solution.U, solution.Elements == Elements.P1 ? null : solution))}");
+            case ColorMode.Solution when Shown is { } solution:
+                lines.Add($"u = {G(_view.ValueAt(t, l, solution.U, solution.Quadratic))}");
                 break;
             case ColorMode.Function when _shownFunction is not null:
                 try

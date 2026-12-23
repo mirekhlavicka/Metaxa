@@ -177,3 +177,7 @@ LaTeX source of a scientific article describing it.
   floatpagefraction 0.7, topnumber 3, totalnumber 4; with `placeins` [section]); 59 pages, floats 0-2 pages after their
   first mention except the float-dense start of Results (3-4, accepted). Screw paragraph trimmed one line so it no longer
   spills alone under its figure. `arxiv.sh` re-run (59 pages, 21 figures, 13 tables; notes/arxiv-submission.md updated).
+- **Open for the next paper session (2026-12-23): the heat equation**, with P1, straight and curved P2 elements, is implemented in the main
+  project and not in the paper. Facts, first numbers, their limits and the list of experiments and text changes:
+  last section of `notes/implementation-since-draft.md`. The Poisson part with curved P2 is in the paper already. The numbers there
+  are errors at the vertices from single runs; the paper needs its own experiment with L2 / H1 errors.

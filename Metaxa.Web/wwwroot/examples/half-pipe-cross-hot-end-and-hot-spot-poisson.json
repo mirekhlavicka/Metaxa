@@ -8,6 +8,7 @@
   "constraints": "(y*y + z*z < 0.15 or x*x + z*z < 0.15 or x*x + y*y < 0.15)\nand y*y + z*z > 0.05 and x*x + z*z > 0.05 and x*x + y*y > 0.05\nand x < 0",
   "divisions": 16,
   "quality": true,
+  "refineFirst": true,
   "adaptTolerance": 0.01,
   "poisson": {
     "source": "40*exp(-80*((x + 0.12)**2 + (y + 0.6)**2 + (z - 0.25)**2))",

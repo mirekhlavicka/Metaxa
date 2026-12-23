@@ -165,6 +165,12 @@ table.stats td:last-child { text-align:right; color:var(--text); font-variant-nu
 .status-chip { padding:5px 10px; border-radius:999px; background:#18202acc; border:1px solid var(--line); font-size:12px; color:var(--muted); font-variant-numeric:tabular-nums; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .view-reset { position:absolute; right:12px; top:12px; background:#18202acc; border:1px solid var(--line); }
 .level-legend { position:absolute; left:12px; bottom:12px; width:min(300px, calc(100% - 24px)); padding:8px 10px; border-radius:10px; background:#18202ae6; border:1px solid var(--line); backdrop-filter:blur(6px); font-size:12px; color:var(--muted); display:flex; flex-direction:column; gap:5px; }
+.level-legend.with-time { width:min(420px, calc(100% - 24px)); }
+.time-bar { display:flex; align-items:center; gap:8px; }
+.time-bar .icon-btn { flex:0 0 auto; }
+.time-bar input[type=range] { flex:1 1 0; min-width:0; width:auto; margin:0; }
+.time-bar select { flex:0 0 auto; width:auto; min-height:28px; padding:2px 4px; font-size:12px; }
+.time-bar .check { flex:0 0 auto; white-space:nowrap; }
 .level-title { font-family:Consolas, monospace; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--text, #d6dde6); }
 .level-bar { display:flex; height:12px; border-radius:3px; overflow:hidden; border:1px solid #0006; }
 .level-bar span { flex:1 1 0; }

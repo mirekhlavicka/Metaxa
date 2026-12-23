@@ -1,0 +1,19 @@
+{
+  // A heat source at a corner is on for 0.05, off for 0.05, and so on; the three bores are held cold. 4 steps per frame:
+  // the switching is a jump in time.
+  "name": "Cube with three cooling bores: a source switched on and off (heat)",
+  "constraints": "max(abs(x), abs(y), abs(z)) < 0.7 and not (x*x + y*y < 0.12 or y*y + z*z < 0.07 or x*x + z*z < 0.04)",
+  "divisions": 20,
+  "heat": {
+    "initial": "0",
+    "source": "if(sin(2*pi*t/0.1) > 0, 60*exp(-40*((x - 0.55)**2 + (y + 0.55)**2 + (z - 0.55)**2)), 0)",
+    "endTime": 0.4,
+    "frames": 160,
+    "stepsPerFrame": 4,
+    "conditions": [
+      { "surface": "x*x + y*y = 0.12", "kind": "dirichlet", "value": "0" },
+      { "surface": "y*y + z*z = 0.07", "kind": "dirichlet", "value": "0" },
+      { "surface": "x*x + z*z = 0.04", "kind": "dirichlet", "value": "0" },
+    ],
+  },
+}

@@ -1,0 +1,23 @@
+{
+  // The heart cut flat with its spike: a heat source inside beats (two strokes, a pause; period 0.1), the surface loses heat
+  // to the air. The flat cut faces the camera and shows the levels inside; the spike leads heat out to its tip.
+  // P2 with curved elements: few cells, but the elements follow the nonlinear surface.
+  "name": "Beating heart, curved P2 elements (heat)",
+  "constraints": "(2*x*x + y*y + z*z - 1)**3 < (0.1*x*x + y*y)*z**3 and x < 0.25\nor y*y + (z - 0.2)**2 < 0.05*(1 - x) and x > 0",
+  "min": [-1, -1.2, -1.3],
+  "max": [1.1, 1.2, 1.3],
+  "cellSize": 0.1625,
+  "quality": true,
+  "refineFirst": true,
+  "heat": {
+    "initial": "0",
+    "source": "60*exp(-12*(x*x + y*y + (z - 0.2)**2))*(max(0, sin(2*pi*t/0.1))**4 + 0.6*max(0, sin(2*pi*(t - 0.03)/0.1))**4)",
+    "endTime": 0.4,
+    "frames": 200,
+    "elements": "p2",
+    "conditions": [
+      { "surface": "(2*x*x + y*y + z*z - 1)**3 = (0.1*x*x + y*y)*z**3", "kind": "robin", "value": "0", "alpha": 3 },
+      { "surface": "y*y + (z - 0.2)**2 = 0.05*(1 - x)", "kind": "robin", "value": "0", "alpha": 1 },
+    ],
+  },
+}

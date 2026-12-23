@@ -1,0 +1,55 @@
+@* "Adapt the mesh to ..." of a FEM panel: the settings, Check, Adapt and Back. Used by the Poisson and the heat panel; what
+   the mesh is adapted to is in Intro, the numbers of the last check in Rows. *@
+<Section Title="@Title" Open="false">
+    @Intro
+    <div class="row2">
+        <NumberInput Label="Tolerance" Title="Largest allowed interpolation error, relative to the range of each function"
+                     @bind-Value="Inputs.AdaptTolerance" @bind-Value:after="AdaptChanged" min="0.0005" max="0.5" step="0.005" />
+        <NumberInput Label="Rounds" Title="Most mark-and-split rounds" @bind-Value="Inputs.AdaptRounds" min="1" max="20" />
+    </div>
+    <div class="row2">
+        <NumberInput Label="Smallest edge (cells)" Title="Edges up to this length (in cells) are not split"
+                     @bind-Value="Inputs.AdaptMinEdgeFraction" @bind-Value:after="AdaptChanged" min="0.01" max="1" step="0.0625" />
+        <NumberInput Label="Most vertices" Title="No more splits once the mesh has this many vertices"
+                     @bind-Value="Inputs.AdaptMaxVertices" min="1000" step="10000" />
+    </div>
+    <label class="check" title="Also at the edge midpoints (finds saddles; about 2.5× the evaluations)">
+        <input type="checkbox" @bind="Inputs.AdaptMidpoints" @bind:after="AdaptChanged" /> also measure at the edge midpoints
+    </label>
+    <label class="check" title="Off: new boundary vertices stay at the edge midpoints, on the old flat facets (for a comparison)">
+        <input type="checkbox" @bind="Inputs.AdaptProjectBoundary" /> new boundary vertices on the exact surfaces
+    </label>
+    @if (State.Report is { } r)
+    {
+        <table class="stats">
+            @Rows(r)
+        </table>
+    }
+    <div class="row2">
+        <button @onclick="OnCheck" disabled="@Building" title="Measure the interpolation errors (does not change the mesh)">Check</button>
+        <button @onclick="OnAdapt" disabled="@Building" title="Refine the mesh to the data">Adapt the mesh</button>
+    </div>
+    @if (State.Before is not null)
+    {
+        <button @onclick="OnUndo" disabled="@Building">Back to the mesh before adaptation</button>
+    }
+    @if (State.Info is not null)
+    {
+        <p class="hint">@State.Info</p>
+    }
+</Section>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter, EditorRequired] public BoundaryInputs Inputs { get; set; } = default!;
+    [Parameter, EditorRequired] public FemAdaptState State { get; set; } = default!;
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public RenderFragment? Intro { get; set; }
+    [Parameter, EditorRequired] public RenderFragment<AdaptReport> Rows { get; set; } = default!;
+    [Parameter] public EventCallback OnCheck { get; set; }
+    [Parameter] public EventCallback OnAdapt { get; set; }
+    [Parameter] public EventCallback OnUndo { get; set; }
+
+    /// <summary>A setting changed: the last check no longer applies.</summary>
+    private void AdaptChanged() => State.Report = null;
+}
