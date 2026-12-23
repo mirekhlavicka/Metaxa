@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
 using Metaxa.Meshing;
-using Metaxa.Meshing.Expressions;
 
 namespace Metaxa.FEM;
 
@@ -31,301 +30,32 @@ public static class PoissonSolver
         var watch = Stopwatch.StartNew();
 
         int nv = mesh.VertexCount;
-        var meshes = mesh.Settings.Meshes;
-        var f = Compile(problem.Source, "The right side f", meshes);
-
-        // ---- conditions per surface id
-        var kind = new BoundaryKind[64];
-        var value = new Function3?[64];
-        var alpha = new double[64];
-        var unmatched = new List<string>();
-        foreach (var bc in problem.Conditions)
-        {
-            if (bc.Kind == BoundaryKind.Robin && !(bc.Alpha >= 0 && double.IsFinite(bc.Alpha)))
-                throw new ArgumentException($"Surface {bc.Surface}: α must be a number ≥ 0.");
-            var g = Compile(bc.Value, $"Surface {bc.Surface}", meshes);
-            string key = Normalize(bc.Surface);
-            bool found = false;
-            for (int s = 0; s < 64; s++)
-            {
-                if (mesh.SurfaceLabels[s] is not { } label || Normalize(label) != key) continue;
-                kind[s] = bc.Kind; value[s] = g; alpha[s] = bc.Alpha;
-                found = true;
-            }
-            if (!found) unmatched.Add(bc.Surface);
-        }
-
-        ulong dirichletMask = 0;
-        for (int s = 0; s < 64; s++) if (kind[s] == BoundaryKind.Dirichlet && value[s] != null) dirichletMask |= 1UL << s;
-        bool hasRobin = false;
-        for (int f2 = 0; f2 < mesh.BoundaryFaceCount; f2++)
-        {
-            int s = mesh.FaceSurface[f2];
-            if (s >= 0 && kind[s] == BoundaryKind.Robin && value[s] != null) { hasRobin = true; break; }
-        }
-
-        // ---- nodes: the vertices, and for P2 the edge midpoints
-        bool p2 = settings.Elements != Elements.P1;
-        var space = p2 ? EdgeSpace.Build(mesh, settings.Elements == Elements.P2Curved) : null;
-        int ne = space?.Count ?? 0;
-        int nn = nv + ne;
-        double NodeX(int i) => i < nv ? mesh.X[i] : space!.X[i - nv];
-        double NodeY(int i) => i < nv ? mesh.Y[i] : space!.Y[i - nv];
-        double NodeZ(int i) => i < nv ? mesh.Z[i] : space!.Z[i - nv];
+        var f = BoundaryData.Compile(problem.Source, "The right side f", mesh.Settings.Meshes).F;
+        var data = new BoundaryData(mesh, problem.Conditions);
+        var fem = new Discretization(mesh, settings.Elements);
+        var space = fem.Space;
+        int nn = fem.NodeCount;
 
         // ---- Dirichlet values
         var u = new double[nn];
         var isDirichlet = new bool[nn];
+        var dirichletSurface = fem.DirichletSurfaces(data);
         bool anyDirichlet = false;
-        for (int v = 0; v < nv; v++)
+        for (int i = 0; i < nn; i++)
         {
-            ulong d = mesh.VertexFlags[v] & dirichletMask;
-            if (d == 0) continue;
-            int s = BitOperations.TrailingZeroCount(d);
-            u[v] = DirichletValue(value[s]!, s, mesh.X[v], mesh.Y[v], mesh.Z[v]);
-            isDirichlet[v] = true;
+            if (dirichletSurface[i] < 0) continue;
+            u[i] = data.ValueAt(dirichletSurface[i], fem.NodeX(i), fem.NodeY(i), fem.NodeZ(i));
+            isDirichlet[i] = true;
             anyDirichlet = true;
         }
-        if (space is not null && dirichletMask != 0)
-        {
-            var surfaceOfNode = new int[ne];
-            Array.Fill(surfaceOfNode, int.MaxValue);
-            for (int fi = 0; fi < mesh.BoundaryFaceCount; fi++)
-            {
-                int s = mesh.FaceSurface[fi];
-                if (s < 0 || (dirichletMask & (1UL << s)) == 0) continue;
-                for (int c = 0; c < 3; c++)
-                {
-                    int e = space.FaceEdges[fi * 3 + c];
-                    if (s >= surfaceOfNode[e]) continue;
-                    surfaceOfNode[e] = s;
-                    u[nv + e] = DirichletValue(value[s]!, s, space.X[e], space.Y[e], space.Z[e]);
-                    isDirichlet[nv + e] = true;
-                }
-            }
-        }
-        double DirichletValue(Function3 g, int s, double x, double y, double z)
-        {
-            double r = g(x, y, z);
-            if (!double.IsFinite(r)) throw new ArgumentException($"Surface {mesh.SurfaceLabels[s]}: the value is not a number at ({x:G4}, {y:G4}, {z:G4}).");
-            return r;
-        }
+        bool pureNeumann = !anyDirichlet && !data.HasRobin;
 
-        bool pureNeumann = !anyDirichlet && !hasRobin;
-
-        // ---- pattern over all nodes (so the pure Neumann right side can be formed before the pin)
-        var tets = mesh.Tetrahedra;
-        int nt = mesh.TetrahedronCount;
-        int perTet = p2 ? 10 : 4;
-        var tetNodes = new int[perTet];
-        void Nodes(int t, int[] into)
-        {
-            for (int i = 0; i < 4; i++) into[i] = tets[t * 4 + i];
-            if (p2) for (int c = 0; c < 6; c++) into[4 + c] = nv + space!.TetEdges[t * 6 + c];
-        }
-        var pairs = new List<long>(nt * perTet * (perTet - 1) / 2);
-        for (int t = 0; t < nt; t++)
-        {
-            Nodes(t, tetNodes);
-            for (int i = 0; i < perTet; i++)
-                for (int j = i + 1; j < perTet; j++)
-                {
-                    int a = tetNodes[i], b = tetNodes[j];
-                    if (a > b) (a, b) = (b, a);
-                    pairs.Add(((long)a << 32) | (uint)b);
-                }
-        }
-        var full = SparseMatrix.FromEdges(nn, pairs);     // duplicates are removed
-        pairs = null;
-
+        // ---- matrix and right side over all nodes (so the pure Neumann right side can be formed before the pin)
+        var full = fem.NewMatrix();
         var rhs = new double[nn];
         var mass = new double[nn];        // ∫ φ_i, for the mean of u
-        double k = problem.Conductivity;
-        double absSum = 0;
-        int inverted = 0;
-
-        // ---- tetrahedra: stiffness and load
-        if (!p2)
-        {
-            var gx = new double[4]; var gy = new double[4]; var gz = new double[4];
-            const double qa = 0.5854101966249685, qb = 0.1381966011250105;
-            for (int t4 = 0; t4 < tets.Length; t4 += 4)
-            {
-                int p0 = tets[t4], p1 = tets[t4 + 1], p2v = tets[t4 + 2], p3 = tets[t4 + 3];
-                double x0 = mesh.X[p0], y0 = mesh.Y[p0], z0 = mesh.Z[p0];
-                double e1x = mesh.X[p1] - x0, e1y = mesh.Y[p1] - y0, e1z = mesh.Z[p1] - z0;
-                double e2x = mesh.X[p2v] - x0, e2y = mesh.Y[p2v] - y0, e2z = mesh.Z[p2v] - z0;
-                double e3x = mesh.X[p3] - x0, e3y = mesh.Y[p3] - y0, e3z = mesh.Z[p3] - z0;
-                // gradients of the barycentric coordinates: ∇λ1 = (e2 × e3) / det, ...
-                double c1x = e2y * e3z - e2z * e3y, c1y = e2z * e3x - e2x * e3z, c1z = e2x * e3y - e2y * e3x;
-                double c2x = e3y * e1z - e3z * e1y, c2y = e3z * e1x - e3x * e1z, c2z = e3x * e1y - e3y * e1x;
-                double c3x = e1y * e2z - e1z * e2y, c3y = e1z * e2x - e1x * e2z, c3z = e1x * e2y - e1y * e2x;
-                double det = e1x * c1x + e1y * c1y + e1z * c1z;
-                if (!(det > 0)) throw new InvalidOperationException($"Tetrahedron {t4 / 4} is degenerate or inverted.");
-                double vol = det / 6;
-                gx[1] = c1x / det; gy[1] = c1y / det; gz[1] = c1z / det;
-                gx[2] = c2x / det; gy[2] = c2y / det; gz[2] = c2z / det;
-                gx[3] = c3x / det; gy[3] = c3y / det; gz[3] = c3z / det;
-                gx[0] = -gx[1] - gx[2] - gx[3]; gy[0] = -gy[1] - gy[2] - gy[3]; gz[0] = -gz[1] - gz[2] - gz[3];
-
-                for (int i = 0; i < 4; i++)
-                {
-                    mass[tets[t4 + i]] += vol / 4;
-                    for (int j = 0; j < 4; j++)
-                        full.Add(tets[t4 + i], tets[t4 + j], k * vol * (gx[i] * gx[j] + gy[i] * gy[j] + gz[i] * gz[j]));
-                }
-
-                // load: 4 points, point q has barycentric qa at vertex q and qb at the others
-                for (int q = 0; q < 4; q++)
-                {
-                    double px = x0 + qb * (e1x + e2x + e3x), py = y0 + qb * (e1y + e2y + e3y), pz = z0 + qb * (e1z + e2z + e3z);
-                    double w = qa - qb;
-                    if (q == 1) { px += w * e1x; py += w * e1y; pz += w * e1z; }
-                    else if (q == 2) { px += w * e2x; py += w * e2y; pz += w * e2z; }
-                    else if (q == 3) { px += w * e3x; py += w * e3y; pz += w * e3z; }
-                    double fv = SourceAt(px, py, pz);
-                    double wf = vol / 4 * fv;
-                    absSum += Math.Abs(wf);
-                    for (int i = 0; i < 4; i++) rhs[tets[t4 + i]] += wf * (i == q ? qa : qb);
-                }
-
-                if ((t4 / 4) % 20000 == 19999)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (progress != null) await progress("Assembling", (double)t4 / tets.Length);
-                }
-            }
-        }
-        else
-        {
-            var px = new double[10]; var py = new double[10]; var pz = new double[10];
-            var sn = new double[10]; var dxi = new double[10]; var deta = new double[10]; var dzeta = new double[10];
-            var gx = new double[10]; var gy = new double[10]; var gz = new double[10];
-            var ke = new double[100]; var fe = new double[10];
-            var rule = P2Element.Tet11;
-            for (int t = 0; t < nt; t++)
-            {
-                Nodes(t, tetNodes);
-                for (int i = 0; i < 10; i++) { px[i] = NodeX(tetNodes[i]); py[i] = NodeY(tetNodes[i]); pz[i] = NodeZ(tetNodes[i]); }
-                Array.Clear(ke); Array.Clear(fe);
-                bool bad = false;
-                foreach (var q in rule)
-                {
-                    P2Element.TetShape(q.L0, q.L1, q.L2, q.L3, sn, dxi, deta, dzeta);
-                    double det = P2Element.TetMap(px, py, pz, dxi, deta, dzeta, gx, gy, gz);
-                    if (!(det > 0)) bad = true;
-                    double w = q.W * det / 6;
-                    double x = 0, y = 0, z = 0;
-                    for (int i = 0; i < 10; i++) { x += sn[i] * px[i]; y += sn[i] * py[i]; z += sn[i] * pz[i]; }
-                    double wf = w * SourceAt(x, y, z);
-                    absSum += Math.Abs(wf);
-                    for (int i = 0; i < 10; i++)
-                    {
-                        fe[i] += wf * sn[i];
-                        mass[tetNodes[i]] += w * sn[i];
-                        double wk = w * k;
-                        for (int j = i; j < 10; j++) ke[i * 10 + j] += wk * (gx[i] * gx[j] + gy[i] * gy[j] + gz[i] * gz[j]);
-                    }
-                }
-                if (bad) inverted++;
-                for (int i = 0; i < 10; i++)
-                {
-                    rhs[tetNodes[i]] += fe[i];
-                    for (int j = i; j < 10; j++)
-                    {
-                        full.Add(tetNodes[i], tetNodes[j], ke[i * 10 + j]);
-                        if (j != i) full.Add(tetNodes[j], tetNodes[i], ke[i * 10 + j]);
-                    }
-                }
-                if (t % 10000 == 9999)
-                {
-                    ct.ThrowIfCancellationRequested();
-                    if (progress != null) await progress("Assembling", (double)t / nt);
-                }
-            }
-            if (inverted > 0)
-                throw new InvalidOperationException($"{inverted} curved tetrahedra are inverted (the boundary bends too much for their size): refine the mesh, or use straight P2.");
-        }
-        double SourceAt(double x, double y, double z)
-        {
-            double r = f(x, y, z);
-            if (!double.IsFinite(r)) throw new ArgumentException($"The right side f is not a number at ({x:G4}, {y:G4}, {z:G4}).");
-            return r;
-        }
-
-        // ---- boundary faces: Neumann and Robin
-        var faces = mesh.BoundaryFaces;
-        var fn = new int[p2 ? 6 : 3];
-        var tpx = new double[6]; var tpy = new double[6]; var tpz = new double[6];
-        var tn = new double[6]; var tds = new double[6]; var tdt = new double[6];
-        for (int fi = 0; fi < mesh.BoundaryFaceCount; fi++)
-        {
-            int s = mesh.FaceSurface[fi];
-            if (s < 0 || value[s] is not { } g || kind[s] == BoundaryKind.Dirichlet) continue;
-            int a = faces[fi * 3], b = faces[fi * 3 + 1], c = faces[fi * 3 + 2];
-            double robin = kind[s] == BoundaryKind.Robin ? alpha[s] : 0;
-            if (!p2)
-            {
-                double abx = mesh.X[b] - mesh.X[a], aby = mesh.Y[b] - mesh.Y[a], abz = mesh.Z[b] - mesh.Z[a];
-                double acx = mesh.X[c] - mesh.X[a], acy = mesh.Y[c] - mesh.Y[a], acz = mesh.Z[c] - mesh.Z[a];
-                double nx = aby * acz - abz * acy, ny = abz * acx - abx * acz, nz = abx * acy - aby * acx;
-                double area = 0.5 * Math.Sqrt(nx * nx + ny * ny + nz * nz);
-                fn[0] = a; fn[1] = b; fn[2] = c;
-                for (int q = 0; q < 3; q++)
-                {
-                    // point with barycentric 2/3 at vertex q, 1/6 at the others
-                    double qx = 0, qy = 0, qz = 0;
-                    for (int i = 0; i < 3; i++)
-                    {
-                        double l = i == q ? 2.0 / 3 : 1.0 / 6;
-                        qx += l * mesh.X[fn[i]]; qy += l * mesh.Y[fn[i]]; qz += l * mesh.Z[fn[i]];
-                    }
-                    double wg = area / 3 * BoundaryValue(g, s, qx, qy, qz);
-                    absSum += Math.Abs(wg);
-                    for (int i = 0; i < 3; i++) rhs[fn[i]] += wg * (i == q ? 2.0 / 3 : 1.0 / 6);
-                }
-                if (robin > 0)
-                {
-                    double m = robin * area / 12;
-                    for (int i = 0; i < 3; i++)
-                        for (int j = 0; j < 3; j++)
-                            full.Add(fn[i], fn[j], i == j ? 2 * m : m);
-                }
-            }
-            else
-            {
-                fn[0] = a; fn[1] = b; fn[2] = c;
-                for (int kk = 0; kk < 3; kk++) fn[3 + kk] = nv + space!.FaceEdges[fi * 3 + kk];
-                for (int i = 0; i < 6; i++) { tpx[i] = NodeX(fn[i]); tpy[i] = NodeY(fn[i]); tpz[i] = NodeZ(fn[i]); }
-                foreach (var q in P2Element.Tri6)
-                {
-                    P2Element.TriShape(q.L0, q.L1, q.L2, tn, tds, tdt);
-                    double x = 0, y = 0, z = 0, sx = 0, sy = 0, sz = 0, ux = 0, uy = 0, uz = 0;
-                    for (int i = 0; i < 6; i++)
-                    {
-                        x += tn[i] * tpx[i]; y += tn[i] * tpy[i]; z += tn[i] * tpz[i];
-                        sx += tds[i] * tpx[i]; sy += tds[i] * tpy[i]; sz += tds[i] * tpz[i];
-                        ux += tdt[i] * tpx[i]; uy += tdt[i] * tpy[i]; uz += tdt[i] * tpz[i];
-                    }
-                    double cx = sy * uz - sz * uy, cy = sz * ux - sx * uz, cz = sx * uy - sy * ux;
-                    double w = q.W * 0.5 * Math.Sqrt(cx * cx + cy * cy + cz * cz);
-                    double wg = w * BoundaryValue(g, s, x, y, z);
-                    absSum += Math.Abs(wg);
-                    for (int i = 0; i < 6; i++)
-                    {
-                        rhs[fn[i]] += wg * tn[i];
-                        if (robin > 0)
-                            for (int j = 0; j < 6; j++) full.Add(fn[i], fn[j], robin * w * tn[i] * tn[j]);
-                    }
-                }
-            }
-        }
-        double BoundaryValue(Function3 g, int s, double x, double y, double z)
-        {
-            double r = g(x, y, z);
-            if (!double.IsFinite(r)) throw new ArgumentException($"Surface {mesh.SurfaceLabels[s]}: the value is not a number at ({x:G4}, {y:G4}, {z:G4}).");
-            return r;
-        }
+        await fem.AssembleVolumeAsync(problem.Conductivity, full, null, rhs, f, mass, progress, ct);
+        fem.AddBoundary(data, full, rhs);
 
         // ---- pure Neumann: compatibility, and the pinned node
         double mismatch = 0;
@@ -334,61 +64,18 @@ public static class PoissonSolver
         {
             double sum = 0;
             for (int i = 0; i < nn; i++) sum += rhs[i];
-            mismatch = absSum > 0 ? sum / absSum : 0;
+            mismatch = fem.LoadMagnitude > 0 ? sum / fem.LoadMagnitude : 0;
             double mean = sum / nn;
             for (int i = 0; i < nn; i++) rhs[i] -= mean;
             if (nn > 0) { pinned = nn - 1; isDirichlet[pinned] = true; u[pinned] = 0; }
         }
 
         // ---- the reduced system over the unknowns
-        var dof = new int[nn];
-        int n = 0;
-        for (int i = 0; i < nn; i++) dof[i] = isDirichlet[i] ? -1 : n++;
-        var unknownOf = new int[n];
-        for (int i = 0; i < nn; i++) if (dof[i] >= 0) unknownOf[dof[i]] = i;
-
-        var reducedEdges = new List<long>();
-        for (int i = 0; i < nn; i++)
-        {
-            if (dof[i] < 0) continue;
-            for (int p = full.RowStart[i]; p < full.RowStart[i + 1]; p++)
-            {
-                int w = full.Columns[p];
-                if (w > i && dof[w] >= 0) reducedEdges.Add(((long)dof[i] << 32) | (uint)dof[w]);
-            }
-        }
-        var pattern = SparseMatrix.FromEdges(n, reducedEdges);
-        if (settings.Reorder && n > 0)
-        {
-            var perm = Ordering.ReverseCuthillMcKee(n, pattern.RowStart, pattern.Columns);
-            for (int i = 0; i < nn; i++) if (dof[i] >= 0) dof[i] = perm[dof[i]];
-            for (int i = 0; i < reducedEdges.Count; i++)
-            {
-                long e = reducedEdges[i];
-                int a = perm[(int)(e >> 32)], b = perm[(int)(e & 0xffffffff)];
-                if (a > b) (a, b) = (b, a);
-                reducedEdges[i] = ((long)a << 32) | (uint)b;
-            }
-            pattern = SparseMatrix.FromEdges(n, reducedEdges);
-            for (int i = 0; i < nn; i++) if (dof[i] >= 0) unknownOf[dof[i]] = i;
-        }
-
-        var a2 = pattern;
+        var unknowns = new Unknowns(full, isDirichlet, settings.Reorder);
+        int n = unknowns.Count;
+        var a2 = unknowns.Reduce(full);
         var b2 = new double[n];
-        for (int i = 0; i < nn; i++)
-        {
-            int r = dof[i];
-            if (r < 0) continue;
-            double bi = rhs[i];
-            for (int p = full.RowStart[i]; p < full.RowStart[i + 1]; p++)
-            {
-                int w = full.Columns[p];
-                int c = dof[w];
-                if (c >= 0) a2.Add(r, c, full.Values[p]);
-                else bi -= full.Values[p] * u[w];
-            }
-            b2[r] = bi;
-        }
+        unknowns.RightSide(full, rhs, u, b2);
         double assemblyMs = watch.Elapsed.TotalMilliseconds;
 
         // ---- solve
@@ -411,7 +98,7 @@ public static class PoissonSolver
             x2 = new double[n];
             result = await ConjugateGradient.SolveAsync(a2, b2, x2, m2, settings.Tolerance, settings.MaxIterations, progress, ct);
         }
-        for (int i = 0; i < n; i++) u[unknownOf[i]] = x2[i];
+        for (int i = 0; i < n; i++) u[unknowns.Node[i]] = x2[i];
 
         if (pureNeumann)
         {
@@ -430,7 +117,7 @@ public static class PoissonSolver
             EdgeX = space?.X ?? [],
             EdgeY = space?.Y ?? [],
             EdgeZ = space?.Z ?? [],
-            EdgeU = p2 ? u[nv..] : [],
+            EdgeU = fem.P2 ? u[nv..] : [],
             TetEdges = space?.TetEdges ?? [],
             CurvedEdges = space?.Curved ?? 0,
             StraightenedEdges = space?.Straightened ?? 0,
@@ -441,7 +128,7 @@ public static class PoissonSolver
             Converged = result.Converged,
             PureNeumann = pureNeumann,
             CompatibilityMismatch = mismatch,
-            UnmatchedSurfaces = unmatched,
+            UnmatchedSurfaces = data.Unmatched,
             AssemblyMilliseconds = assemblyMs,
             SolveMilliseconds = watch.Elapsed.TotalMilliseconds - assemblyMs,
         };
@@ -454,19 +141,6 @@ public static class PoissonSolver
     /// <summary>Spaces removed, lower case: "x*x + y*y = 1" matches "x*x+y*y=1".</summary>
     public static string Normalize(string label) =>
         string.Concat(label.Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
-
-    private static Function3 Compile(string formula, string what, IReadOnlyDictionary<string, Metaxa.Meshing.Sdf.TriangleMeshDistance>? meshes)
-    {
-        if (string.IsNullOrWhiteSpace(formula)) throw new ArgumentException($"{what}: enter a formula.");
-        try
-        {
-            return ExpressionCompiler.Compile(formula, meshes);
-        }
-        catch (FormatException ex)
-        {
-            throw new ArgumentException($"{what}: {ex.Message}");
-        }
-    }
 }
 
 /// <summary>

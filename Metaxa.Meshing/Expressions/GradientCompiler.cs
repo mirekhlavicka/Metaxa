@@ -40,6 +40,7 @@ public static partial class ExpressionCompiler
                     case "y": return (_, y, _) => new Dual(y, 0, 1, 0);
                     case "z": return (_, _, z) => new Dual(z, 0, 0, 1);
                     case "pi": return (_, _, _) => Dual.Constant(Math.PI);
+                    case "t" when _clock is { } clock: return (_, _, _) => Dual.Constant(clock.Time);
                     default: return (_, _, _) => Dual.Constant(Math.E);
                 }
             case UnaryExpression u:

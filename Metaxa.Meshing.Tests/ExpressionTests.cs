@@ -1,4 +1,5 @@
 using Metaxa.Meshing.Expressions;
+using Metaxa.Meshing.Sdf;
 
 namespace Metaxa.Meshing.Tests;
 
@@ -188,5 +189,35 @@ public class ExpressionTests
     public void Bad_negations_are_rejected(string text)
     {
         Assert.Throws<FormatException>(() => DomainExpression.Parse(text));
+    }
+
+    [Fact]
+    public void Formulas_in_time_read_the_clock()
+    {
+        var clock = new FormulaClock();
+        var (f, usesTime) = ExpressionCompiler.CompileInTime("x + 2*T + if(t > 1, 10, 0)", clock);
+        Assert.True(usesTime);
+        Assert.Equal(0.5, f(0.5, 0, 0));
+        clock.Time = 2;
+        Assert.Equal(14.5, f(0.5, 0, 0));                   // the same function, later
+
+        var (g, usesTimeToo) = ExpressionCompiler.CompileInTime("x*y - pi", clock);
+        Assert.False(usesTimeToo);
+        Assert.Equal(ExpressionCompiler.Compile("x*y - pi")(0.3, 0.7, 0), g(0.3, 0.7, 0));
+
+        // a moving mesh
+        var ball = TriangleMeshes.Sphere(0.5, 2);
+        var meshes = new Dictionary<string, TriangleMeshDistance> { ["ball"] = new(ball.Vertices, ball.Triangles) };
+        var (moving, _) = ExpressionCompiler.CompileInTime("sdf(ball, x - t, y, z)", clock, meshes);
+        Assert.Equal(meshes["ball"].Signed(0.1, 0.2, 0.3), moving(2.1, 0.2, 0.3), 1e-14);
+    }
+
+    [Fact]
+    public void Time_is_rejected_without_a_clock()
+    {
+        Assert.Throws<FormatException>(() => ExpressionCompiler.CompileInTime("x + q", new FormulaClock()));
+        // also after a formula with a clock, and after one that failed
+        Assert.Contains("'t' is not allowed", Assert.Throws<FormatException>(() => ExpressionCompiler.Compile("x + t")).Message);
+        Assert.Throws<FormatException>(() => DomainExpression.Parse("x < t"));
     }
 }

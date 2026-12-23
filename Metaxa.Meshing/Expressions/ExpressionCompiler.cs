@@ -9,6 +9,15 @@ namespace Metaxa.Meshing.Expressions;
 /// <summary>A compiled function of three variables. NaN where it is undefined.</summary>
 public delegate double Function3(double x, double y, double z);
 
+/// <summary>The time t of formulas compiled with <see cref="ExpressionCompiler.CompileInTime"/>: set it, then evaluate them.</summary>
+public sealed class FormulaClock
+{
+    public double Time { get; set; }
+}
+
+/// <summary>A compiled function of x, y, z at the time of its clock, and whether the formula uses t at all.</summary>
+public readonly record struct TimeFunction(Function3 F, bool UsesTime);
+
 /// <summary>A compiled condition of three variables (used inside <c>if(...)</c> and <c>? :</c>).</summary>
 internal delegate bool Condition3(double x, double y, double z);
 
@@ -19,7 +28,8 @@ internal delegate bool Condition3(double x, double y, double z);
 /// are evaluated once at compile time.
 ///
 /// Supported:
-///  - numbers, the variables x, y, z and the constants pi, e (case-insensitive);
+///  - numbers, the variables x, y, z (and the time t with <see cref="CompileInTime"/>) and the constants pi, e
+///    (case-insensitive);
 ///  - + - * / % and ** (power); unary - and +;
 ///  - comparisons &lt; &lt;= &gt; &gt;= == != , and / &amp;&amp;, or / ||, not / !, used only as conditions of
 ///    <c>if(cond, a, b)</c> or <c>cond ? a : b</c>;
@@ -39,10 +49,34 @@ public static partial class ExpressionCompiler
     [ThreadStatic] private static IReadOnlyDictionary<string, TriangleMeshDistance>? _meshes;
     [ThreadStatic] private static bool _usesSdf;
 
+    // the clock t reads, during one CompileInTime call (null: t is not allowed); whether t was used
+    [ThreadStatic] private static FormulaClock? _clock;
+    [ThreadStatic] private static bool _usesTime;
+
     /// <summary>Parses and compiles <paramref name="formula"/>. Throws <see cref="FormatException"/> on errors.</summary>
     /// <param name="meshes">Meshes for <c>sdf(name, ...)</c>, by name (case-insensitive).</param>
     public static Function3 Compile(string formula, IReadOnlyDictionary<string, TriangleMeshDistance>? meshes = null)
         => CompileLeaf(formula, meshes).F;
+
+    /// <summary>
+    /// As <see cref="Compile"/>, but the formula may also use the time t: the function reads it from <paramref name="clock"/>
+    /// at each evaluation. Formulas without t cost the same as with <see cref="Compile"/>.
+    /// </summary>
+    public static TimeFunction CompileInTime(string formula, FormulaClock clock, IReadOnlyDictionary<string, TriangleMeshDistance>? meshes = null)
+    {
+        var (savedClock, savedUses) = (_clock, _usesTime);
+        _clock = clock;
+        _usesTime = false;
+        try
+        {
+            var f = Compile(formula, meshes);
+            return new TimeFunction(f, _usesTime);
+        }
+        finally
+        {
+            (_clock, _usesTime) = (savedClock, savedUses);
+        }
+    }
 
     /// <summary>
     /// Compiles <paramref name="formula"/> and, when it uses sdf(...), also its exact gradient (forward differentiation of
@@ -148,8 +182,11 @@ public static partial class ExpressionCompiler
             case "z": return new Compiled((_, _, z) => z, false, 0);
             case "pi": return Constant(Math.PI);
             case "e": return Constant(Math.E);
+            case "t" when _clock is { } clock:
+                _usesTime = true;
+                return new Compiled((_, _, _) => clock.Time, false, 0);
             case "t": throw new FormatException("Variable 't' is not allowed here: use x, y and z.");
-            default: throw new FormatException($"Unknown variable '{name}': use x, y, z, pi or e.");
+            default: throw new FormatException($"Unknown variable '{name}': use x, y, z, {(_clock is null ? "" : "t, ")}pi or e.");
         }
     }
 

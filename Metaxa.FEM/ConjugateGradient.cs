@@ -123,16 +123,18 @@ public static class ConjugateGradient
 {
     /// <summary>
     /// Solves A x = b from the start x given. Progress (phase "Solving", fraction from the residual's decrease on a log scale)
-    /// every 25 iterations, which is where the UI yields and cancellation is checked.
+    /// every 25 iterations, which is where the UI yields and cancellation is checked. work: 4 arrays of length N to reuse
+    /// when many systems are solved.
     /// </summary>
     public static async Task<CgResult> SolveAsync(SparseMatrix a, double[] b, double[] x, IPreconditioner m,
-        double tolerance, int maxIterations, MeshProgress? progress = null, CancellationToken ct = default)
+        double tolerance, int maxIterations, MeshProgress? progress = null, CancellationToken ct = default,
+        double[][]? work = null)
     {
         int n = a.N;
-        var r = new double[n];
-        var z = new double[n];
-        var p = new double[n];
-        var q = new double[n];
+        var r = work?[0] ?? new double[n];
+        var z = work?[1] ?? new double[n];
+        var p = work?[2] ?? new double[n];
+        var q = work?[3] ?? new double[n];
 
         double bNorm = Math.Sqrt(Dot(b, b));
         if (bNorm == 0)

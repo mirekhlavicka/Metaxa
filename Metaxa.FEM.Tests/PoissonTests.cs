@@ -463,4 +463,30 @@ public class PoissonTests(ITestOutputHelper output)
         Assert.True(projectedL2 <= midpointL2 * 1.01, $"projected {projectedL2} midpoints {midpointL2}");
         if (name is "sphere Neumann" or "sphere Robin") Assert.True(projectedL2 < 0.95 * midpointL2, $"projected {projectedL2} midpoints {midpointL2}");
     }
+
+    [Theory]
+    [InlineData(Elements.P1)]
+    [InlineData(Elements.P2Straight)]
+    [InlineData(Elements.P2Curved)]
+    public async Task The_mass_matrix_integrates_products(Elements elements)
+    {
+        // on the box the elements fill the domain exactly: ∫1 = 8, ∫(1 + x)(2 - y + x) = 8 (2 + 1/3), for P2 also ∫x² z² = 8/9
+        var m = await Mesh("x < 5", 6);
+        var fem = new Discretization(m, elements);
+        var mass = fem.NewMatrix();
+        var stiffness = fem.NewMatrix();
+        await fem.AssembleVolumeAsync(1, stiffness, mass, null, null, null);
+        double[] Nodes(Function3 f) => [.. Enumerable.Range(0, fem.NodeCount).Select(i => f(fem.NodeX(i), fem.NodeY(i), fem.NodeZ(i)))];
+        double Product(SparseMatrix a, double[] u, double[] v)
+        {
+            var au = new double[u.Length];
+            a.Multiply(u, au);
+            return au.Zip(v, (p, q) => p * q).Sum();
+        }
+        var one = Nodes((_, _, _) => 1);
+        Assert.Equal(8, Product(mass, one, one), 1e-11);
+        Assert.Equal(8 * (2 + 1 / 3.0), Product(mass, Nodes((x, _, _) => 1 + x), Nodes((x, y, _) => 2 - y + x)), 1e-11);
+        if (elements != Elements.P1) Assert.Equal(8 / 9.0, Product(mass, Nodes((x, _, _) => x * x), Nodes((_, _, z) => z * z)), 1e-11);
+        Assert.Equal(16, Product(stiffness, Nodes((x, y, _) => x + y), Nodes((x, y, z) => x + y - z)), 1e-10);   // ∇·∇ = 2, volume 8
+    }
 }
