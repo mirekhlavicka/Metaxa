@@ -19,6 +19,12 @@ public sealed class DomainInputs
     public int[] Divisions { get; } = [16, 16, 16];
     public string Constraints { get; set; } = Examples.All[0].Constraints;
     public string ExampleName { get; set; } = Examples.All[0].Name;
+
+    /// <summary>The name of the user's file these inputs were opened from, or null.</summary>
+    public string? FileName { get; set; }
+
+    /// <summary>The FEM panel advises the curvature refinement before solving (<see cref="Example.RefineFirst"/>).</summary>
+    public bool RefineFirst { get; set; }
     public bool QualityMesh { get; set; }
 
     /// <summary>Reveal features smaller than a cell (refines the background mesh before cutting), with its sub-options.</summary>
@@ -44,12 +50,14 @@ public sealed class DomainInputs
     public void Apply(Example ex)
     {
         ExampleName = ex.Name;
+        FileName = null;
+        RefineFirst = ex.RefineFirst;
         Constraints = ex.Constraints;
         if (ex.Reveal) RevealSmallFeatures = true;      // the example needs it; other examples leave the choice alone
         if (ex.Halvings > 0) RevealHalvings = ex.Halvings;
         if (ex.Curvature) RevealCurvature = true;
         if (ex.Quality) QualityMesh = true;
-        if (ex.Mesh is { } mesh) { ScaleMeshes = true; MeshName = mesh; WindingMeshes = ex.Winding; }   // written for the fitted mesh
+        if (ex.Mesh is { } mesh) { ScaleMeshes = ex.ScaleMeshes; MeshName = mesh; WindingMeshes = ex.Winding; }   // examples are written for the fitted mesh
         for (int a = 0; a < 3; a++)
         {
             Min[a] = ex.Min[a];

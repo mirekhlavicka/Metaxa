@@ -1029,7 +1029,7 @@ Diagnosis (scratch program that repeats `EdgeSpace.Build`'s projection and det J
 Possible improvement, not done: when one edge of a tetrahedron is a chord across a feature (d/L above about 0.3), keep
 only that edge straight, before the det J check. The check now straightens all curved edges of a failing tetrahedron.
 
-## Heat equation, and curved P2 in time (2026-12-23, not in the paper; the conclusion announces it as future work)
+## Heat equation, and curved P2 in time (2026-12-23; in the paper since 2026-12-28)
 
 Code: `Metaxa.FEM/HeatSolver.cs`, `HeatProblem.cs`, `Discretization.cs` (assembly shared with `PoissonSolver`);
 tests `Metaxa.FEM.Tests/HeatTests.cs` (19 cases, all pass).
@@ -1117,7 +1117,7 @@ not the projection.
 - Why implicit: explicit Euler on a ball adapted to a peak (8 178 vertices, k = 1, T = 0.2) needs 9 132 steps at its exact
   stability limit; 100 BDF2 steps take 0.25 s (7.6 CG iterations each).
 
-### For the paper session (nothing here is done yet)
+### For the paper session (done 2026-12-28, see `paper/CLAUDE.md`; items 1–5 below are the original list)
 
 1. **Experiment** (new mode, e.g. `heat`, in `scripts/Experiments`): P1, straight and curved P2 at n = 4, 8, 16, 32, as in
    `femconv`, so the tables compare.

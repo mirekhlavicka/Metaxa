@@ -37,7 +37,15 @@
     <GetFileHash Files="wwwroot/lib/codemirror/formula-editor.js" Algorithm="SHA256">
       <Output TaskParameter="Hash" PropertyName="FormulaEditorHash" />
     </GetFileHash>
+    <!-- and for the Google Drive sign-in -->
+    <GetFileHash Files="wwwroot/js/drive.js" Algorithm="SHA256">
+      <Output TaskParameter="Hash" PropertyName="DriveJsHash" />
+    </GetFileHash>
     <ItemGroup>
+      <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+        <_Parameter1>DriveJsHash</_Parameter1>
+        <_Parameter2>$(DriveJsHash)</_Parameter2>
+      </AssemblyAttribute>
       <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
         <_Parameter1>SceneJsHash</_Parameter1>
         <_Parameter2>$(SceneJsHash)</_Parameter2>

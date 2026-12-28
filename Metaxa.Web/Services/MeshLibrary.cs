@@ -7,9 +7,10 @@ namespace Metaxa.Web.Services;
 
 /// <summary>
 /// A triangle mesh the inequalities can use as sdf(name): a file in wwwroot/meshes, or (with <paramref name="Data"/>)
-/// a file of the user's, read in the browser and kept until the page is reloaded.
+/// a file of the user's, read in the browser and kept until the page is reloaded; <paramref name="Bytes"/> is that file as
+/// it was, for saving it to Google Drive.
 /// </summary>
-public sealed record MeshEntry(string Name, string File, string Description, TriangleMesh? Data = null)
+public sealed record MeshEntry(string Name, string File, string Description, TriangleMesh? Data = null, byte[]? Bytes = null)
 {
     public bool IsUser => Data is not null;
 }
@@ -35,7 +36,7 @@ public sealed record LoadedMesh(MeshEntry Entry, TriangleMesh Mesh, TriangleMesh
 /// <summary>
 /// The meshes for sdf(name, x, y, z): STL and PLY files in wwwroot/meshes (listed in index.json there), fetched when a build first names them and kept
 /// (one copy as in the file, one fitted to the cube [-1, 1]³), and the user's own files (<see cref="AddUser"/>),
-/// read in the browser only: nothing is uploaded, and they are gone after a reload. Scoped: one per app.
+/// read in the browser and gone after a reload (only saving inputs to Google Drive uploads those they use). Scoped: one per app.
 /// </summary>
 public sealed class MeshLibrary(HttpClient http)
 {
@@ -99,6 +100,10 @@ public sealed class MeshLibrary(HttpClient http)
     // sdf ( name  or  sdf ( 'name'  (the compiler checks the rest)
     private static readonly Regex SdfCall = new(@"\bsdf\s*\(\s*['""]?([A-Za-z_]\w*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>The meshes the constraints name in sdf(...).</summary>
+    public static HashSet<string> NamesIn(string constraints)
+        => new(SdfCall.Matches(constraints).Select(m => m.Groups[1].Value), StringComparer.OrdinalIgnoreCase);
+
     public MeshEntry? Find(string name) => Entries.FirstOrDefault(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
@@ -109,9 +114,23 @@ public sealed class MeshLibrary(HttpClient http)
     {
         var mesh = TriangleMeshFile.Read(data);
         string name = Unique(ToIdentifier(Path.GetFileNameWithoutExtension(fileName)));
-        var entry = new MeshEntry(name, fileName, $"your file {fileName} ({Size(data.Length)})", mesh);
+        var entry = new MeshEntry(name, fileName, $"your file {fileName} ({Size(data.Length)})", mesh, data);
         _user.Add(entry);
         return entry;
+    }
+
+    /// <summary>
+    /// Adds a mesh file saved with inputs under its own name (the file name). Another mesh of the user's that has the name
+    /// now is kept under a new one, which is returned (else null). Throws <see cref="FormatException"/> for a bad file.
+    /// </summary>
+    public string? AddSaved(string fileName, byte[] data)
+    {
+        TriangleMeshFile.Read(data);                      // a bad file must not rename anything
+        string name = ToIdentifier(Path.GetFileNameWithoutExtension(fileName));
+        string? renamed = null;
+        if (Find(name) is { IsUser: true } own) RenameUser(own.Name, renamed = Unique(name));
+        AddUser(fileName, data);
+        return renamed;
     }
 
     /// <summary>Renames one of the user's meshes; returns the error text, or null when done.</summary>
@@ -168,7 +187,7 @@ public sealed class MeshLibrary(HttpClient http)
             if (Find($"{name}_{k}") is null) return $"{name}_{k}";
     }
 
-    private static string Size(long bytes) => bytes >= 1 << 20
+    public static string Size(long bytes) => bytes >= 1 << 20
         ? (bytes / 1048576.0).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " MB"
         : (bytes / 1024.0).ToString("0", System.Globalization.CultureInfo.InvariantCulture) + " kB";
 
@@ -177,7 +196,7 @@ public sealed class MeshLibrary(HttpClient http)
     public async Task<LoadedMesh> GetAsync(string name, bool fit, bool winding = false, CancellationToken ct = default)
     {
         var entry = Find(name) ?? throw new FormatException(
-            $"There is no mesh '{name}': available are {string.Join(", ", Entries.Select(m => m.Name))}.");
+            $"There is no mesh '{name}': available are {string.Join(", ", Entries.Select(m => m.Name))}. A mesh of your own must be added again after a reload (Domain, Meshes), under this name.");
         if (_loaded.TryGetValue((entry.Name, fit, winding), out var known)) return known;
         var mesh = entry.Data;
         if (mesh is null)

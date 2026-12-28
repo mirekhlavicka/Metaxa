@@ -1,0 +1,18 @@
+% Written by hand; sources: notes/related-work.md (Netgen source code, CGAL Mesh_3 manual, Bagley2016 read in full).
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}p{2.35cm}>{\raggedright\arraybackslash}p{2.5cm}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}p{4.35cm}@{}}
+\toprule
+method & functions & combination & sharp curves & position of boundary vertices\\
+\midrule
+Netgen, CSG module~\cite{Schoberl1997} & library of primitives & Boolean tree, kept & found by explicit search & Newton projection onto surfaces and curves, also in refinement\\
+\addlinespace[2pt]
+CGAL~\cite{Jamin2015,CGALMesh3} & arbitrary & sign vectors & supplied as polylines & surfaces by bisection to a tolerance; curves on the supplied polylines\\
+\addlinespace[2pt]
+Isosurface stuffing~\cite{Labelle2007} & arbitrary, one & none & rounded off & cut points on the surface\\
+\addlinespace[2pt]
+DistMesh~\cite{Persson2004} & signed distances & merged by $\min$, $\max$ & creases of the merged function; corners fixed by hand & projected onto the merged function\\
+\addlinespace[2pt]
+Bagley et al.~\cite{Bagley2016} (surface mesh) & arbitrary & positional relation of surfaces & emerge from the cuts & curves: intersections of two surface meshes, not exact\\
+\midrule
+this paper & arbitrary, also distances to triangle meshes & Boolean tree, kept & emerge from the cuts, labelled & Newton projection onto surfaces, curves and corners, also in improvement, refinement and adaptation\\
+\bottomrule
+\end{tabular}

@@ -104,6 +104,21 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
         }
     }
 
+    /// <summary>Hands a text to the browser as a file download; returns the error, or null.</summary>
+    public async Task<string?> DownloadTextAsync(string fileName, string text)
+    {
+        if (_module is null) return "the page is not ready";
+        try
+        {
+            await _module.InvokeVoidAsync("downloadText", fileName, text);
+            return null;
+        }
+        catch (JSException ex)
+        {
+            return ex.Message;
+        }
+    }
+
     // ---- picking surfaces
 
     private DotNetObjectReference<PickHandler>? _pickRef;

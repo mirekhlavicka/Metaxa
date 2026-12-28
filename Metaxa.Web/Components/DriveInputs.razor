@@ -1,0 +1,232 @@
+@inject GoogleDrive Drive
+@inject MeshLibrary Meshes
+@* The Google Drive part of "Your inputs": the same JSON as "Save to a file" in the folder "Metaxa" of the user's Drive,
+   together with the user's own STL / PLY files the inequalities use (as <name in sdf>.stl). *@
+@if (Drive.Available)
+{
+    <div class="drive">
+        <div class="drive-head">
+            <span class="field-label">@(Drive.Connected ? "Google Drive: " : "Google Drive")</span>
+            @if (Drive.Connected)
+            {
+                <span class="drive-account" title="@Drive.Account">@Drive.Account</span>
+                <button type="button" class="link" disabled="@Busy" @onclick="Disconnect" title="Forget the sign-in (the files stay)">Disconnect</button>
+            }
+        </div>
+        <div class="row2">
+            <button type="button" disabled="@(Busy || string.IsNullOrWhiteSpace(Name))" @onclick="() => SaveAsync(false)"
+                    title="Save the inputs of all tools, and your own meshes they use, to the folder Metaxa in your Google Drive">Save to Drive</button>
+            <button type="button" disabled="@Busy" @onclick="RefreshAsync"
+                    title="Show the inputs saved in your Google Drive">@(_files is null ? "Show saved" : "Refresh the list")</button>
+        </div>
+        @if (Busy)
+        {
+            <div class="drive-head" role="status"><span class="hint">@_status</span><button type="button" class="link" @onclick="() => _cts?.Cancel()">Cancel</button></div>
+        }
+        else if (_message is not null)
+        {
+            <p class="hint @(_warn ? "warn" : "")" role="status">@_message
+                @if (_replace)
+                {
+                    <button type="button" class="link" @onclick="() => SaveAsync(true)">Replace it</button>
+                }
+            </p>
+        }
+        @if (_files is not null)
+        {
+            var saved = _files.Where(f => f.IsInputs).ToList();
+            if (saved.Count == 0)
+            {
+                <p class="hint">Nothing saved there yet.</p>
+            }
+            else
+            {
+                <ul class="ex-list drive-list">
+                    @foreach (var f in saved)
+                    {
+                        <li @key="f.Id">
+                            <button type="button" class="@(f.Id == CurrentId ? "sel" : "")" disabled="@Busy" @onclick="() => OpenAsync(f)"
+                                    title="@($"Open (saved {f.ModifiedTime?.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)})")">@f.Title</button>
+                            <button type="button" class="drive-trash" disabled="@Busy" @onclick="() => TrashAsync(f)"
+                                    title="Move to the trash of Google Drive" aria-label="@($"Move {f.Title} to the trash")">✕</button>
+                        </li>
+                    }
+                </ul>
+            }
+        }
+        @if (!Drive.Connected)
+        {
+            <p class="hint">Google asks you to sign in. The app sees only the files it saved itself, in the folder Metaxa, nothing else in your Drive.
+                <a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a></p>
+        }
+        else if (Drive.FolderId is { } folder)
+        {
+            <p class="hint"><a href="https://drive.google.com/drive/folders/@folder" target="_blank" rel="noopener">Open the folder in Google Drive</a></p>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string? Name { get; set; }
+
+    /// <summary>The inputs as text; throws <see cref="FormatException"/> when one is wrong.</summary>
+    [Parameter, EditorRequired] public Func<string> Write { get; set; } = default!;
+
+    /// <summary>The inequalities now (for the meshes they use).</summary>
+    [Parameter, EditorRequired] public Func<string> Constraints { get; set; } = default!;
+
+    [Parameter] public EventCallback<Example> OnOpen { get; set; }
+
+    /// <summary>The Drive file these inputs were opened from or saved to: saving again replaces it without asking.</summary>
+    [Parameter] public string? CurrentId { get; set; }
+    [Parameter] public EventCallback<string?> CurrentIdChanged { get; set; }
+
+    private List<DriveFile>? _files;
+    private string? _status, _message;
+    private bool _warn, _replace;
+    private CancellationTokenSource? _cts;
+
+    private bool Busy => _cts is not null;
+
+    private void Disconnect()
+    {
+        Drive.Disconnect();
+        (_files, _message, _replace) = (null, null, false);
+    }
+
+    /// <summary>Signs in if needed (first, while the click still allows a popup), then does the work; errors are shown.</summary>
+    private async Task RunAsync(Func<CancellationToken, Task> work)
+    {
+        if (Busy) return;
+        using var cts = _cts = new CancellationTokenSource();
+        (_message, _warn, _replace) = (null, false, false);
+        _status = "Connecting to Google Drive…";
+        try
+        {
+            await Drive.ConnectAsync(cts.Token);
+            await work(cts.Token);
+        }
+        catch (Exception ex) when (ex is DriveException or FormatException)
+        {
+            (_message, _warn) = (ex.Message, true);
+        }
+        catch (OperationCanceledException)
+        {
+            (_message, _warn) = ("Cancelled.", true);
+        }
+        finally
+        {
+            _cts = null;
+        }
+    }
+
+    private void Status(string text)
+    {
+        _status = text;
+        StateHasChanged();
+    }
+
+    private Task RefreshAsync() => RunAsync(async ct => _files = await Drive.ListAsync(ct));
+
+    private static DriveFile? MeshIn(List<DriveFile> files, string name)
+        => files.FirstOrDefault(f => f.IsMesh && string.Equals(f.Title, name, StringComparison.OrdinalIgnoreCase));
+
+    private Task SaveAsync(bool replace)
+    {
+        // taken now, so what is saved is what the user saw when clicking
+        string name = Name!.Trim(), constraints = Constraints();
+        string? current = CurrentId;
+        return RunAsync(async ct =>
+        {
+            string text;
+            try
+            {
+                text = Write();
+            }
+            catch (FormatException ex)
+            {
+                throw new FormatException($"Not saved, an input is wrong: {ex.Message}.", ex);
+            }
+            Status("Saving…");
+            _files = await Drive.ListAsync(ct);
+            string fileName = name + ".json";
+            var same = _files.Where(f => string.Equals(f.Name, fileName, StringComparison.OrdinalIgnoreCase)).ToList();
+            var old = same.FirstOrDefault(f => f.Id == current) ?? same.FirstOrDefault();
+            if (old is not null && old.Id != current && !replace)
+            {
+                (_message, _warn, _replace) = ($"\"{old.Title}\" is already saved in your Drive. Change the name, or:", true, true);
+                return;
+            }
+
+            // the user's own meshes first, so a saved file never lacks them
+            var missing = new List<string>();
+            foreach (string mesh in MeshLibrary.NamesIn(constraints))
+            {
+                var there = MeshIn(_files, mesh);
+                if (Meshes.Find(mesh) is not { } entry) { if (there is null) missing.Add(mesh); continue; }
+                if (entry.Bytes is not { } data) continue;                                 // built in
+                if (there is null)
+                {
+                    Status($"Saving the mesh {entry.Name} ({MeshLibrary.Size(data.Length)})…");
+                    await Drive.CreateAsync(entry.Name + (Path.GetExtension(entry.File).Equals(".ply", StringComparison.OrdinalIgnoreCase) ? ".ply" : ".stl"),
+                        "application/octet-stream", data, ct);
+                }
+                else if (!there.HasContent(data))
+                    throw new DriveException($"Not saved: your Drive already has another mesh \"{there.Name}\", which other saved inputs may use. "
+                        + "Rename yours (Domain, Meshes) and use the new name in the inequalities.");
+            }
+
+            Status("Saving…");
+            byte[] utf8 = System.Text.Encoding.UTF8.GetBytes(text);
+            var file = old is not null ? await Drive.UpdateAsync(old.Id, "application/json", utf8, ct)
+                                       : await Drive.CreateAsync(fileName, "application/json", utf8, ct);
+            await CurrentIdChanged.InvokeAsync(file.Id);
+            (_message, _warn) = missing.Count == 0 ? ($"Saved \"{file.Title}\" to your Google Drive.", false)
+                : ($"Saved \"{file.Title}\", but the mesh {string.Join(", ", missing)} it uses is not loaded, so it was not saved.", true);
+            _files = await Drive.ListAsync(ct);
+        });
+    }
+
+    private async Task OpenAsync(DriveFile file)
+    {
+        Example? inputs = null;
+        await RunAsync(async ct =>
+        {
+            Status($"Opening {file.Title}…");
+            Example read;
+            try
+            {
+                read = SavedInputs.Read(file.Name, await Drive.DownloadAsync(file.Id, ct));
+            }
+            catch (FormatException ex)
+            {
+                throw new FormatException($"\"{file.Title}\" could not be opened: {ex.Message}.", ex);
+            }
+            string? note = null;
+            _files = await Drive.ListAsync(ct);
+            foreach (string mesh in MeshLibrary.NamesIn(read.Constraints))
+            {
+                if (Meshes.Find(mesh) is { IsUser: false } || MeshIn(_files, mesh) is not { } saved) continue;    // a missing one: the build says so
+                var own = Meshes.Find(mesh);
+                if (own?.Bytes is { } data && saved.HasContent(data)) continue;            // loaded already
+                Status($"Loading the mesh {saved.Title}…");
+                byte[] bytes = await Drive.DownloadAsync(saved.Id, ct);
+                Status($"Reading the triangles of {saved.Title}…");
+                await Task.Delay(35, ct);                                                   // let it be painted: parsing blocks
+                note += Meshes.AddSaved(saved.Name, bytes) is { } renamed ? $" Your other mesh {mesh} is now called {renamed}." : "";
+            }
+            (_message, inputs) = ($"Opened \"{file.Title}\".{note}", read);
+        });
+        if (inputs is null) return;
+        await OnOpen.InvokeAsync(inputs);
+        await CurrentIdChanged.InvokeAsync(file.Id);       // after OnOpen, which forgets the file open before
+    }
+
+    private Task TrashAsync(DriveFile file) => RunAsync(async ct =>
+    {
+        await Drive.TrashAsync(file.Id, ct);
+        if (file.Id == CurrentId) await CurrentIdChanged.InvokeAsync(null);
+        _message = $"\"{file.Title}\" is in the trash of your Google Drive (it can be restored there for 30 days).";
+        _files = await Drive.ListAsync(ct);
+    });
+}

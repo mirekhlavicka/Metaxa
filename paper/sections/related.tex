@@ -108,3 +108,20 @@ Exact gradients by automatic differentiation~\cite{Griewank2008} are standard; w
 these leaves, where finite differences would cost three tree searches and would be wrong across the
 edges of the model.
 
+\paragraph{Summary.}
+Table~\ref{tab:capabilities} compares what the closest methods accept as input and what they know about the
+boundary. None of the properties in the last row is new by itself: Netgen keeps the tree and projects exactly, CGAL
+accepts arbitrary functions, and in the method of Bagley et al.\ the curves emerge from the cuts. What we have not
+found elsewhere is their combination: arbitrary functions in a Boolean tree, sharp curves that need neither input nor
+search, and exact projection of every boundary vertex at every later stage. It is this combination, not
+the quality of the elements, that we regard as the advantage of the method; the experiments therefore compare
+meshes with and without the exact projection (Sections~\ref{sec:results-adapt} and~\ref{sec:results-fem}) and
+not the element quality of different meshers.
+
+\begin{table}[tbp]
+\centering
+\caption{Input and treatment of the boundary in the methods closest to ours.}\label{tab:capabilities}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\input{tables/capabilities}
+\end{table}

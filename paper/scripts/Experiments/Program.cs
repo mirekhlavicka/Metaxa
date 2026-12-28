@@ -4,7 +4,8 @@
 //                                                                       alpha, scaling, expressions, meshes, refine,
 //                                                                       refineconv, reveal, sdf, figmeshes, adapt, fem,
 //                                                                       gallery, galleryrefine, rescue, femscrew (in fem),
-//                                                                       angles, anglesweep, wedges: not in "all")
+//                                                                       angles, anglesweep, wedges, heatconv, heatpeak,
+//                                                                       heatfigure, femrefine: not in "all")
 // Times are wall-clock times of the .NET JIT build on the machine it runs on (not WebAssembly).
 using System.Diagnostics;
 using System.Globalization;
@@ -34,7 +35,11 @@ if (only.Contains("anglesweep"))
         [0.5, 0.75, 1, 1.5, 2]);
 if (only.Contains("wedges"))
     await AnglesExperiment.WedgesAsync(dataDir, [5, 7.5, 10, 12.5, 15, 20, 25, 30, 40, 50, 60, 75, 90, 120, 150, 210, 270, 330], [16, 32]);
-if (only.Count > 0 && only.All(n => n is "angles" or "anglesweep" or "wedges")) { Console.WriteLine("done"); return; }
+if (only.Contains("heatconv")) await HeatExperiments.ConvergenceAsync(dataDir);
+if (only.Contains("heatpeak")) await HeatExperiments.PeakAsync(dataDir);
+if (only.Contains("heatfigure")) await HeatExperiments.FigureAsync(dataDir, WriteMesh);
+if (only.Contains("femrefine")) await HeatExperiments.RefineAsync(dataDir);
+if (only.Count > 0 && only.All(n => n is "angles" or "anglesweep" or "wedges" or "heatconv" or "heatpeak" or "heatfigure" or "femrefine")) { Console.WriteLine("done"); return; }
 
 // Warm up the JIT (tiered compilation) on every domain in both modes, so no timed case is penalised
 for (int w = 0; w < 2; w++)

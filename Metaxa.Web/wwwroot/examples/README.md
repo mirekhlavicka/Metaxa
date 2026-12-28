@@ -15,7 +15,7 @@ needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a
   "constraints": "x*x + y*y + z*z < 1 and ...", // the inequalities; "" = the whole box; "\n" for line breaks
   "half": 1.05,                                // the box [-half, half]³ (default 1) ...
   "min": [-1, -1, -0.5], "max": [1, 1, 0.5],   // ... or any box (not both)
-  "divisions": 20,                             // cells per side (default 16) ...
+  "divisions": 20,                             // cells per side (default 16), or per axis: [20, 20, 10] ...
   "cellSize": 0.1,                             // ... or the cell size: divisions per axis = round(side / cellSize) (not both)
   "quality": true,                             // turns on "quality mesh"
   "reveal": true,                              // turns on "reveal small features"
@@ -25,10 +25,15 @@ needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a
   "winding": true,                             //   and sets "inside by winding number"
   "function": "tanh(20*x)",                    // g for the Adapt tool; its levels are shown after the build
   "adaptTolerance": 0.01,                      // the Adapt tool's (or the Poisson / heat panel's) tolerance; 0/absent = unchanged
+  "scaleMeshes": false,                        //   with "mesh": leaves the meshes in the units of their files (default true)
+  "refine": { "tolerance": 0.03, "rounds": 2, "minEdge": 0.25 },    // the Refine tool's settings; absent = unchanged
+  "adapt": { "tolerance": 0.02, "rounds": 6, "minEdge": 0.0625, "maxVertices": 300000,     // the Adapt tool's; also
+             "midpoints": false, "projectBoundary": true },         // in "poisson" (with "toSource", "toBoundary") and "heat"
   "refineFirst": true,                         // with poisson or heat: the panel advises a curvature refinement before Solve
   "poisson": {                                 // a problem for the FEM Poisson tool: -div(k grad u) = f
     "conductivity": 1,                         // k (default 1)
     "source": "40*exp(-50*(x*x + z*z))",       // f (default "0")
+    "elements": "p2",                          // as for heat
     "conditions": [                            // surfaces not named are Neumann 0 (insulated)
       { "surface": "x = 0.9", "kind": "dirichlet", "value": "0" },     // u = g
       { "surface": "z = -1", "kind": "neumann", "value": "1" },        // k du/dn = g (outward normal; g > 0 = heat flows in)
@@ -48,7 +53,9 @@ needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a
 }
 ```
 
-Only `name` is required. Formulas are not checked here: a bad one shows up as an error when the example is built.
+Only `name` is required. A file may have both `poisson` and `heat` (it then belongs to the heat group). Files saved by the app ("Your inputs" in the Examples panel, `Services/SavedInputs.cs`)
+have this format, so one can be added here as it is; opened there, a file stands for all inputs (what it does not mention
+goes back to the default), while an example leaves such options alone. Formulas are not checked here: a bad one shows up as an error when the example is built.
 
 ## The menu
 

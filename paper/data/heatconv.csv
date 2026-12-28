@@ -1,0 +1,57 @@
+case,elements,n,steps,vertices,unknowns,l2,h1,cg_per_step,curved,straightened
+"sphere, zero Dirichlet",P1,4,200,113,27,0.0450415,0.301751,4.02,0,0
+"sphere, zero Dirichlet",P2Straight,4,200,113,307,0.0358959,0.127095,5.18,0,0
+"sphere, zero Dirichlet",P2Curved,4,200,113,307,0.00213274,0.0459773,5.07,252,0
+"sphere cut by a plane, Neumann",P1,4,200,96,71,0.00701718,0.0978764,4.105,0,0
+"sphere cut by a plane, Neumann",P2Straight,4,200,96,442,0.00171734,0.0158285,6.06,0,0
+"sphere cut by a plane, Neumann",P2Curved,4,200,96,442,0.000558483,0.012706,6.055,180,0
+"sphere, Robin",P1,4,200,113,113,0.00666909,0.113578,4.1,0,0
+"sphere, Robin",P2Straight,4,200,113,645,0.00126537,0.0150819,5.14,0,0
+"sphere, Robin",P2Curved,4,200,113,645,0.000557781,0.0136406,5.095,252,0
+"sphere with a bore, zero Dirichlet",P1,4,200,75,10,0.0162491,0.129086,3.11,0,0
+"sphere with a bore, zero Dirichlet",P2Straight,4,200,75,172,0.0085725,0.0489523,5.185,0,0
+"sphere with a bore, zero Dirichlet",P2Curved,4,200,75,172,0.0037516,0.0489493,5.13,163,26
+"sphere, zero Dirichlet",P1,8,200,609,307,0.0115234,0.148955,3.045,0,0
+"sphere, zero Dirichlet",P2Straight,8,200,609,2907,0.00933364,0.0444722,5.27,0,0
+"sphere, zero Dirichlet",P2Curved,8,200,609,2907,0.000218371,0.00988772,5.06,900,0
+"sphere cut by a plane, Neumann",P1,8,200,491,395,0.00215343,0.0520702,3.075,0,0
+"sphere cut by a plane, Neumann",P2Straight,8,200,491,2821,0.00058659,0.00467904,6.065,0,0
+"sphere cut by a plane, Neumann",P2Curved,8,200,491,2821,5.73654E-05,0.00268238,6.045,642,0
+"sphere, Robin",P1,8,200,609,609,0.00165706,0.0591644,3.07,0,0
+"sphere, Robin",P2Straight,8,200,609,4109,0.000376865,0.00424581,6.05,0,0
+"sphere, Robin",P2Curved,8,200,609,4109,6.22476E-05,0.00294162,6.045,900,0
+"sphere with a bore, zero Dirichlet",P1,8,200,406,132,0.0051577,0.0835,3.055,0,0
+"sphere with a bore, zero Dirichlet",P2Straight,8,200,406,1476,0.00210692,0.0172029,5.225,0,0
+"sphere with a bore, zero Dirichlet",P2Curved,8,200,406,1476,0.000314198,0.0123446,5.085,810,0
+"sphere, zero Dirichlet",P1,16,200,4031,2733,0.00292808,0.0756377,4.035,0,0
+"sphere, zero Dirichlet",P2Straight,16,200,4031,23923,0.00232745,0.0168257,8.1,0,0
+"sphere, zero Dirichlet",P2Curved,16,200,4031,23923,2.60612E-05,0.00237105,8.045,3888,0
+"sphere, zero Dirichlet",P2Curved,16,100,4031,23923,2.60835E-05,0.00237105,11.12,3888,0
+"sphere cut by a plane, Neumann",P1,16,200,3191,2870,0.000548205,0.0261241,5.035,0,0
+"sphere cut by a plane, Neumann",P2Straight,16,200,3191,21372,0.000163417,0.00159405,10.075,0,0
+"sphere cut by a plane, Neumann",P2Curved,16,200,3191,21372,6.57855E-06,0.000610999,10.06,2676,0
+"sphere cut by a plane, Neumann",P2Curved,16,100,3191,21372,6.67041E-06,0.000611006,14.12,2676,0
+"sphere, Robin",P1,16,200,4031,4031,0.000416005,0.0299543,5.035,0,0
+"sphere, Robin",P2Straight,16,200,4031,29109,9.3435E-05,0.00159366,10.055,0,0
+"sphere, Robin",P2Curved,16,200,4031,29109,7.60433E-06,0.000700061,10.05,3888,0
+"sphere, Robin",P2Curved,16,100,4031,29109,7.63666E-06,0.000700063,13.13,3888,0
+"sphere with a bore, zero Dirichlet",P1,16,200,2884,1664,0.00121871,0.040117,4.065,0,0
+"sphere with a bore, zero Dirichlet",P2Straight,16,200,2884,15316,0.000468879,0.00564002,8.125,0,0
+"sphere with a bore, zero Dirichlet",P2Curved,16,200,2884,15316,2.79687E-05,0.002477,8.06,3592,0
+"sphere with a bore, zero Dirichlet",P2Curved,16,100,2884,15316,2.79675E-05,0.002477,11.1,3592,0
+"sphere, zero Dirichlet",P1,32,200,28446,23413,0.000727134,0.0375095,7.06,0,0
+"sphere, zero Dirichlet",P2Straight,32,200,28446,195819,0.000577276,0.00600187,15.125,0,0
+"sphere, zero Dirichlet",P2Curved,32,200,28446,195819,3.04643E-06,0.000556164,15.065,15093,0
+"sphere, zero Dirichlet",P2Curved,32,100,28446,195819,3.14597E-06,0.00055617,22.16,15093,0
+"sphere cut by a plane, Neumann",P1,32,200,21723,20469,0.000139893,0.0131311,8.065,0,0
+"sphere cut by a plane, Neumann",P2Straight,32,200,21723,158451,3.5539E-05,0.000485111,18.08,0,0
+"sphere cut by a plane, Neumann",P2Curved,32,200,21723,158451,8.41258E-07,0.000147459,18.075,10187,0
+"sphere cut by a plane, Neumann",P2Curved,32,100,21723,158451,1.17925E-06,0.000147481,26.19,10187,0
+"sphere, Robin",P1,32,200,28446,28446,0.000101408,0.0149674,8.05,0,0
+"sphere, Robin",P2Straight,32,200,28446,215945,2.08997E-05,0.000531217,17.085,0,0
+"sphere, Robin",P2Curved,32,200,28446,215945,9.3026E-07,0.000166844,17.07,15093,0
+"sphere, Robin",P2Curved,32,100,28446,215945,1.11358E-06,0.000166853,26.17,15093,0
+"sphere with a bore, zero Dirichlet",P1,32,200,19629,14588,0.000318314,0.0205997,7.09,0,0
+"sphere with a bore, zero Dirichlet",P2Straight,32,200,19629,125437,0.000116853,0.00196015,15.23,0,0
+"sphere with a bore, zero Dirichlet",P2Curved,32,200,19629,125437,3.36743E-06,0.000606163,15.085,15056,0
+"sphere with a bore, zero Dirichlet",P2Curved,32,100,19629,125437,3.36691E-06,0.000606163,22.18,15056,0

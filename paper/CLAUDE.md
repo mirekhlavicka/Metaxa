@@ -177,7 +177,20 @@ LaTeX source of a scientific article describing it.
   floatpagefraction 0.7, topnumber 3, totalnumber 4; with `placeins` [section]); 59 pages, floats 0-2 pages after their
   first mention except the float-dense start of Results (3-4, accepted). Screw paragraph trimmed one line so it no longer
   spills alone under its figure. `arxiv.sh` re-run (59 pages, 21 figures, 13 tables; notes/arxiv-submission.md updated).
-- **Open for the next paper session (2026-12-23): the heat equation**, with P1, straight and curved P2 elements, is implemented in the main
-  project and not in the paper. Facts, first numbers, their limits and the list of experiments and text changes:
-  last section of `notes/implementation-since-draft.md`. The Poisson part with curved P2 is in the paper already. The numbers there
-  are errors at the vertices from single runs; the paper needs its own experiment with L2 / H1 errors.
+- **Heat equation in the paper (2026-12-28)**, for the first arXiv version (the user's decision): `fem.tex` paragraph "Heat equation"
+  (BDF2, SDIRK2 start; refs Thomee2006, Alexander1977), `results.tex` paragraph "Heat equation" with table `heatconv` and figure
+  `heat` (quartic with three bores, log levels), small changes in abstract (249 words), introduction, implementation (line counts,
+  PLY, heat tool, tests), conclusion. `notes/arxiv-submission.md` abstract brought up to date. 63 pages with the capability table; `arxiv.sh` re-run.
+  - Experiments `Heat.cs`: modes `heatconv` (several minutes, about 6 GB; also heattime.csv), `heatpeak`, `heatfigure`, `femrefine` (not in "all";
+    runs in parallel, so no times recorded); figures.py `heat` (or `heatfig`, `heattable`).
+  - Curvature refinement seen by a Poisson solution (`femrefine`, data/femrefine.csv) was measured and left out: mixed. Straight P2 with flux
+    through the bore gains 5x (4.0e-4 -> 8.3e-5, as good as a 32 lattice with 9x the unknowns); P1 and curved P2 gain little or nothing
+    where u is smooth (their error is in the interior, which the refinement does not touch).
+- **Journal plan (discussed 2026-12-28; the user: later, do not start unasked).** Full version to arXiv first; then ONE shortened version
+  (not two papers), about 25-30 pages, first choice IJNME, alternative Engineering with Computers; as a separate `main` file, the arXiv
+  paper stays untouched. Message: arbitrary functions in the expression tree -> every vertex knows its surfaces -> exact projection at
+  every stage -> refinement, adaptation and curved P2 on the true geometry. Keep: tree, cutting, projection, refinement / adaptation, curved P2, Poisson,
+  short heat example. Shorten: improvement, validity (proof to an appendix), implementation. Leave to arXiv: SDF details, winding
+  number, reveal, parameter studies, timing tables, most of the angle study. No benchmark against Netgen / CGAL (the user: we do not claim
+  better quality); instead the capability table in related.tex (`tables/capabilities.tex`, tab:capabilities, by hand). First step when asked: a
+  section-by-section outline for approval. To check then: IJNME's own length and preprint rules, open access fees / university agreement.

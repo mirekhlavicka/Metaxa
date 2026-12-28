@@ -71,8 +71,29 @@ static class Examples
     public static PoissonProblem Poisson(string name)
     {
         var p = Json(name).GetProperty("poisson");
-        string Str(JsonElement e, string k, string d) => e.TryGetProperty(k, out var v) ? v.ValueKind == JsonValueKind.Number ? v.GetDouble().ToString("R") : v.GetString()! : d;
-        var conditions = p.GetProperty("conditions").EnumerateArray().Select(c => new BoundaryCondition
+        return new PoissonProblem { Source = Str(p, "source", "0"), Conductivity = Num(p, "conductivity", 1), Conditions = Conditions(p) };
+    }
+
+    /// <summary>The example's heat problem and its times and elements.</summary>
+    public static (HeatProblem Problem, HeatSettings Settings) Heat(string name)
+    {
+        var p = Json(name).GetProperty("heat");
+        return (new HeatProblem
+        {
+            Capacity = Num(p, "capacity", 1), Conductivity = Num(p, "conductivity", 1), Source = Str(p, "source", "0"),
+            Initial = Str(p, "initial", "0"), Conditions = Conditions(p),
+        }, new HeatSettings
+        {
+            EndTime = Num(p, "endTime", 1), Frames = (int)Num(p, "frames", 100), StepsPerFrame = (int)Num(p, "stepsPerFrame", 1),
+            Elements = Str(p, "elements", "p1") == "p2" ? Elements.P2Curved : Elements.P1,
+        });
+    }
+
+    static string Str(JsonElement e, string k, string d) => e.TryGetProperty(k, out var v) ? v.ValueKind == JsonValueKind.Number ? v.GetDouble().ToString("R") : v.GetString()! : d;
+    static double Num(JsonElement e, string k, double d) => e.TryGetProperty(k, out var v) ? v.GetDouble() : d;
+
+    static List<BoundaryCondition> Conditions(JsonElement p) =>
+        [.. p.GetProperty("conditions").EnumerateArray().Select(c => new BoundaryCondition
         {
             Surface = c.GetProperty("surface").GetString()!,
             Kind = Str(c, "kind", "neumann").ToLowerInvariant() switch
@@ -81,12 +102,5 @@ static class Examples
             },
             Value = Str(c, "value", "0"),
             Alpha = c.TryGetProperty("alpha", out var a) ? a.GetDouble() : 1,
-        }).ToList();
-        return new PoissonProblem
-        {
-            Source = Str(p, "source", "0"),
-            Conductivity = p.TryGetProperty("conductivity", out var k) ? k.GetDouble() : 1,
-            Conditions = conditions,
-        };
-    }
+        })];
 }

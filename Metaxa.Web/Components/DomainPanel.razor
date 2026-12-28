@@ -6,8 +6,9 @@
 
 <Section Title="Inequalities">
     <div class="example-line">
-        <span class="field-label">Example</span>
-        <span class="example-name" title="@Inputs.ExampleName">@(Inputs.ExampleName is { Length: > 0 } name ? name : "(own formula)")</span>
+        <span class="field-label">@(FromFile ? "File" : "Example")</span>
+        <span class="example-name" title="@(FromFile ? Inputs.FileName : Inputs.ExampleName)">@(FromFile ? Inputs.FileName : Inputs.ExampleName is { Length: > 0 } name ? name : "(own formula)")</span>
+        <button type="button" class="link" @onclick="() => OnShowInputs.InvokeAsync()" title="Save the inputs of all tools to a file, or open one">Save / open</button>
         <button type="button" class="link" @onclick="() => OnShowExamples.InvokeAsync()">All examples</button>
     </div>
     <FormulaEditor Class="@Invalid(SettingsField.Constraints)" @bind-Value="Inputs.Constraints" @bind-Value:after="OnConstraintsEdited"
@@ -94,7 +95,7 @@
             </div>
         }
     </div>
-    <p class="hint">Your file is read in the browser only, nothing is uploaded; it stays in the list until the page is reloaded.
+    <p class="hint">Your file is read in the browser and stays in the list until the page is reloaded. It is uploaded only if you save inputs that use it to your Google Drive.
         STL or PLY (binary or ASCII), closed and consistently oriented, up to @(MeshLibrary.MaxUserFileBytes >> 20) MB.</p>
 </Section>
 
@@ -151,6 +152,8 @@
     <p class="hint">Reveal: features smaller than a cell would vanish without it. Off by default: it costs time.</p>
 </Section>
 
+<p class="hint"><a href="privacy.html" target="_blank" rel="noopener">Privacy policy</a> · <a href="https://github.com/mirekhlavicka/Metaxa" target="_blank" rel="noopener">Source code</a></p>
+
 <div class="panel-foot">
     @if (Building)
     {
@@ -175,6 +178,11 @@
 
     /// <summary>"All examples": the shell opens the Examples tool.</summary>
     [Parameter] public EventCallback OnShowExamples { get; set; }
+
+    /// <summary>"Save / open": the shell shows "Your inputs" in the Examples tool.</summary>
+    [Parameter] public EventCallback OnShowInputs { get; set; }
+
+    private bool FromFile => Inputs.FileName is not null && Inputs.ExampleName.Length == 0;
 
     /// <summary>Typing made the constraints match another example, or none (""): for the address.</summary>
     [Parameter] public EventCallback<string> OnExampleNameChanged { get; set; }
@@ -386,6 +394,7 @@
         string name = Examples.NameOf(Inputs.Constraints);
         if (name == Inputs.ExampleName) return;          // runs on every keystroke
         Inputs.ExampleName = name;
+        Inputs.RefineFirst = Examples.ByName(name)?.RefineFirst == true;
         await OnExampleNameChanged.InvokeAsync(name);
     }
 }

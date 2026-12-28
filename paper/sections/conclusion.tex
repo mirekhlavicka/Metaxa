@@ -35,7 +35,8 @@ curved edges had to be straightened, where a feature is one or two cells wide. B
 onto the exact surfaces and onto the exact intersection curves, which makes P2 elements 17--180 times as
 accurate as straight ones; and because adaptation projects its new vertices, the adapted meshes keep this
 advantage, whereas with vertices left at the edge midpoints quadratic elements stay at the error of the coarse
-polyhedron, 50--90 times larger. The same projection works for leaves given by signed distances to
+polyhedron, 50--90 times larger. For the heat equation the orders are the same, and curved P2 is 22--189 times as accurate
+as straight P2. The same projection works for leaves given by signed distances to
 triangle meshes, with exact gradients, so scanned models and formulas combine in one tree with exact
 curves between them; models made of overlapping parts are detected by a Lipschitz certificate and meshed
 correctly with the sign of the generalized winding number; and an a priori pass over the lattice finds features smaller than a cell before
@@ -71,7 +72,7 @@ limited to 58 by the 64-bit surface sets, and all improvement is local, so the w
 (here a mean ratio of about $0.5$) is set by the hardest configuration in the domain.
 
 \paragraph{Future work.}
-The next steps are time-dependent problems (heat conduction) and adaptation to the solution: an a posteriori
+The next step is adaptation to the solution, for time-dependent problems with a mesh that changes in time: an a posteriori
 error indicator takes the place of the interpolation error of given data, and nothing else changes---whatever
 criterion marks an element, the vertices it adds on the boundary are projected onto the exact surfaces, curves
 and corners of the original leaves, so an adapted mesh keeps the sharp features and the exact geometry of the

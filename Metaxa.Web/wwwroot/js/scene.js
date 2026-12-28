@@ -765,6 +765,18 @@ export function dispose() {
     renderer = null;
 }
 
+/** Offers a text as a file download (the saved inputs). */
+export function downloadText(fileName, text) {
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 // ---- query string (deep links like ?example=Torus, for sharing) ----
 
 /** Value of the query string parameter, or null when it is not present. */

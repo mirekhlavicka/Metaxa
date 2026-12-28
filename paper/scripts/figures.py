@@ -908,6 +908,58 @@ def fig_fem_screw():
     plt.close(fig)
 
 
+def fig_heat():
+    """Quartic with three bores (heat example of the web application, curved P2): levels of u on the boundary at four
+    times, one logarithmic scale (the far lobes stay below 0.1) (heatfigure.csv: every frame's time and range)."""
+    m = read_mesh("quartic-heat")
+    times = pd.read_csv(DATA / "heatfigure.csv").set_index("frame")["t"]
+    frames = [0, 3, 30, 150]
+    low, high = -3, 0                                         # log10 u
+    fig = plt.figure(figsize=(TEXTWIDTH, 0.29 * TEXTWIDTH))
+    gs = fig.add_gridspec(1, 5, width_ratios=[1, 1, 1, 1, 0.05], wspace=0.04)
+    for col, k in enumerate(frames):
+        u = np.loadtxt(DATA / "meshes" / f"quartic-heat.u{k}.txt")
+        ax = fig.add_subplot(gs[0, col])
+        draw_vector(ax, m, np.zeros(3), 3.4, 22, -80, lw=0.03, curve_lw=0.45,
+                    face_colours=level_colours(np.log10(np.maximum(u, 1e-9)), m["faces"], low, high))
+        ax.set_title(f"({chr(97 + col)}) $t={times[k]:g}$")
+    cax = fig.add_subplot(gs[0, 4])
+    lv = matplotlib.colors.ListedColormap(plt.get_cmap("viridis")((np.arange(16) + 0.5) / 16)[:, :3])
+    cb = fig.colorbar(matplotlib.cm.ScalarMappable(norm=matplotlib.colors.LogNorm(10.0 ** low, 10.0 ** high), cmap=lv), cax=cax, extend="min")
+    cb.set_label("temperature $u$")
+    fig.savefig(FIG / "heat.pdf", bbox_inches="tight", pad_inches=0.02)
+    plt.close(fig)
+
+
+def table_heat_conv():
+    """Heat equation, errors at t = 1 at 8/16/32 cells and the last rates (heatconv.csv, 200 steps)."""
+    c = pd.read_csv(DATA / "heatconv.csv")
+    c = c[c["steps"] == 200]
+    e = lambda x: f"{x:.2e}".replace("e-0", "e-").replace("e-", r"\cdot10^{-") + "}"
+    rows = []
+    for case in [k for k in FEM_CASES if k in set(c["case"])]:
+        for i, (el, lab, *_) in enumerate(FEM_ELEMENTS):
+            g = c[(c["case"] == case) & (c["elements"] == el)].sort_values("n")
+            l2, h1 = g["l2"].values, g["h1"].values
+            rows.append(f"{FEM_CASES[case] if i == 0 else ''} & {lab} & " + " & ".join(f"${e(x)}$" for x in l2[1:]) +
+                        f" & {np.log2(l2[-2] / l2[-1]):.2f} & ${e(h1[-1])}$ & {np.log2(h1[-2] / h1[-1]):.2f}"
+                        f" & {g['cg_per_step'].values[-1]:.1f} \\\\")
+        rows.append(r"\addlinespace[2pt]")
+    tex = r"""\begin{tabular}{@{}ll rrr r r r r@{}}
+\toprule
+ & & \multicolumn{3}{c}{$\|u-u_h\|_{L^2}$} & & $|u-u_h|_{H^1}$ & & \\
+\cmidrule(lr){3-5}
+problem & elements & $n=8$ & $n=16$ & $n=32$ & rate & $n=32$ & rate & CG/step\\
+\midrule
+""" + "\n".join(rows[:-1]) + "\n\\bottomrule\n\\end{tabular}\n"
+    (TAB / "heatconv.tex").write_text(tex, encoding="utf-8")
+
+
+def heat_material():
+    table_heat_conv()
+    fig_heat()
+
+
 def fem_material():
     fig_fem_conv()
     table_fem_conv()
@@ -969,7 +1021,8 @@ if __name__ == "__main__":
             "bunny": fig_bunny, "newtables": new_tables,
             "adapt": fig_adapt, "adaptconv": fig_adapt_conv, "adapttable": table_adapt, "new": new_material,
             "femconv": fig_fem_conv, "femtable": table_fem_conv, "femadapt": fig_fem_adapt, "fem": fem_material,
-            "angles": fig_angles, "gallery": fig_gallery, "gallerytable": table_gallery, "screw": fig_fem_screw}
+            "angles": fig_angles, "gallery": fig_gallery, "gallerytable": table_gallery, "screw": fig_fem_screw,
+            "heatfig": fig_heat, "heattable": table_heat_conv, "heat": heat_material}
     for name in (sys.argv[1:] or jobs):
         print(name)
         jobs[name]()

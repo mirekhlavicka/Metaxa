@@ -624,3 +624,54 @@ $\tau_g=0.008,\dots,0.0005$ (first point: the coarse mesh): $L^2$ error against 
 the new boundary vertices projected onto the exact surfaces (filled marks) or left at the edge midpoints (open
 marks), for P1 and P2 elements.}\label{fig:fem-adapt}
 \end{figure}
+
+\paragraph{Heat equation.}
+% Data: data/heatconv.csv, heattime.csv, heatpeak.csv, heatfigure.csv (Experiments heatconv heatpeak heatfigure).
+Table~\ref{tab:heatconv} repeats four of the problems of Table~\ref{tab:femconv} for the heat
+equation~\eqref{eq:heat}, on the same meshes: the solution is $e^{-t}$ times that of the Poisson problem, $c=k=1$,
+and the error is taken at $t=1$ after 200 steps. In space the behaviour is that of the Poisson problem: P1 elements
+converge with orders $1.94$--$2.04$ in $L^2$ and $0.96$--$1.01$ in $H^1$, curved P2 elements with $2.97$--$3.10$ and
+$2.03$--$2.09$, and straight P2 elements only with $2.0$--$2.2$ and $1.5$--$1.7$; at $n=32$ curved P2 is 22 to 189
+times as accurate as straight P2. The error of the time steps is small here: with 100 steps the error of curved P2
+changes by at most 1.4\,\% up to $n=16$, and by about 3\,\% at $n=32$ for the two zero Dirichlet problems, but grows by
+40\,\% for the Neumann and by 20\,\% for the Robin problem, so these two need the 200 steps. The order in time was
+measured on the cut sphere with $n=8$, curved P2 elements and the factor $\cos 5t$, against a run with 2\,560 steps on
+the same mesh: from 20 to 320 steps the largest difference at a node over ten times falls from $8.0\cdot10^{-3}$ to
+$3.2\cdot10^{-5}$, with order $1.97$--$2.02$. The start from the extrapolated value keeps the solver cheap:
+7--18 conjugate gradient iterations per step at $n=32$, against 30--118 for the Poisson problems.
+
+\begin{table}[tbp]
+\centering
+\caption{Heat equation with known solutions $e^{-t}w(x)$, meshes of $n$ cells (fast mode), 200 time steps: $L^2$ error at
+$t=1$ for $n=8,16,32$ and $H^1$-seminorm error at $n=32$, with the rates between $n=16$ and $n=32$, and conjugate
+gradient iterations per time step at $n=32$. Meshes and unknowns are those of Table~\ref{tab:femconv}.}\label{tab:heatconv}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\input{tables/heatconv}
+\end{table}
+
+Projection matters here too when the mesh is adapted to the initial value, though less than for the Poisson
+problems. A hot spot centred on the sphere $r=0.9$,
+$u=q^{-3/2}\exp(-40|x-p|^2/q)$ with $q=1+160t$ and $|p|=0.9$, solves the heat equation with its own flux as the Neumann
+condition; the mesh with $n=8$ is adapted to $u_0$ alone. At $t=0.005$, when the spot has spread to $q=1.8$, curved P2 elements on the
+projected meshes have a relative $L^2$ error of $4.2\cdot10^{-3}$, $2.1\cdot10^{-3}$ and $7.8\cdot10^{-4}$ for
+$\tau_g=0.01$, $0.0025$ and $0.0006$. With the new vertices at the edge midpoints the better of the two kinds of P2
+elements stops improving at $4.2\cdot10^{-3}$--$4.9\cdot10^{-3}$, six times the error with projection on the finest mesh, and curved elements get
+worse as the mesh is refined ($1.0\cdot10^{-2}$). For P1 elements the projection makes little difference: their
+error in the interior dominates. A mesh adapted to $u_0$ serves the early times only: at $t=0.05$ ($q=9$) the heat has left the refined part,
+and curved P2 on the uniform mesh with $n=16$ ($4.5\cdot10^{-4}$) is more accurate than on any of the adapted
+ones ($1.6\cdot10^{-3}$ at best).
+
+Figure~\ref{fig:heat} shows a domain that is not a quadric: a quartic with four lobes,
+$(x^2+y^2+z^2)^2+8xyz-10(x^2+y^2+z^2)+20<0$, drilled by three bores of radius $\sqrt{0.3}$ along the axes. One lobe starts hot, the bores are cooled (Robin,
+$\alpha=0.2$), and the quartic surface is insulated. The mesh ($16$ cells per axis, quality mode) was refined by curvature with the
+default settings to 8\,731 vertices; curved P2 elements have 57\,432 unknowns, none of the 15\,168 curved
+edges had to be straightened, and 750 steps take $6.5$ iterations each on average.
+
+\begin{figure}[tbp]
+\centering
+\includegraphics[width=\textwidth]{figures/heat.pdf}
+\caption{Heat spreading from one lobe of a quartic with three bores into the other three (curved P2 elements,
+$u_0=\exp(-0.6|x-(1.5,-1.5,1.5)|^2)$, $c=k=1$): sixteen levels of $u$ on a logarithmic scale at four times. Curves
+between the quartic and the bores are bold.}\label{fig:heat}
+\end{figure}

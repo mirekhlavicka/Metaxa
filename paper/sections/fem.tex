@@ -1,9 +1,11 @@
 \section{Finite elements on the meshes}\label{sec:fem}
 % Code: Metaxa.FEM (PoissonSolver.cs incl. EdgeSpace, P2Element.cs, PoissonProblem.cs, SparseMatrix.cs, Ordering.cs,
 %       ConjugateGradient.cs, ErrorNorms.cs), Metaxa.Meshing/TetMesher.Projector.cs,
-%       Metaxa.Meshing/TetMesher.Adapt.cs (AdaptSettings.SurfaceFunctions), Metaxa.FEM.Tests/PoissonTests.cs.
+%       Metaxa.Meshing/TetMesher.Adapt.cs (AdaptSettings.SurfaceFunctions), Metaxa.FEM.Tests/PoissonTests.cs,
+%       Discretization.cs, HeatProblem.cs, HeatSolver.cs, Metaxa.FEM.Tests/HeatTests.cs (heat equation).
 
-To test the meshes where they are meant to be used, we solve the Poisson problem
+To test the meshes where they are meant to be used, we solve the Poisson problem and, at the end of the section,
+the heat equation. The Poisson problem is
 \begin{equation}\label{eq:poisson}
   -\nabla\cdot(k\nabla u)=f \ \text{in }\Dom,\qquad
   u=g_D \ \text{on }\Gamma_D,\qquad
@@ -74,3 +76,22 @@ centroid $c_F$ of the triangle, optionally at its edge midpoints, relative to th
 surface); a marked triangle has its longest edge split. Tetrahedra and triangles share one list of edges
 to split, ordered by their error relative to the tolerance. The new boundary vertices are projected as
 before, or, for comparison, left at the edge midpoints.
+
+\paragraph{Heat equation.}
+The same elements and conditions carry over to the time-dependent problem
+\begin{equation}\label{eq:heat}
+  c\,\partial_t u=\nabla\cdot(k\nabla u)+f \ \text{in }\Dom,\qquad u(\cdot,0)=u_0,
+\end{equation}
+with a constant $c>0$, the conditions of~\eqref{eq:poisson} on the surfaces, and formulas for $f$ and the boundary
+data that may contain the time $t$. The mesh is fixed. With the mass matrix $M$ (not lumped; exact for P1,
+integrated by the rule of the stiffness for P2), the stiffness matrix $K$ including the Robin terms, and the load
+$F(t)$, the two-step backward differentiation formula (BDF2) with a fixed step $\Delta t$ reads
+\begin{equation}\label{eq:bdf2}
+  \bigl(cM+\tfrac23\Delta t\,K\bigr)u^{m+1}=\tfrac13\,cM\bigl(4u^m-u^{m-1}\bigr)+\tfrac23\Delta t\,F(t_{m+1}).
+\end{equation}
+It is of second order and L-stable~\cite{Thomee2006}, so the step is chosen for accuracy and not by the smallest
+tetrahedron of an adapted mesh, and a jump between $u_0$ and the boundary values is damped. The first step, which
+has no $u^{m-1}$, is one step of the two-stage L-stable diagonally implicit Runge--Kutta method of order
+two~\cite{Alexander1977}. All later steps share one matrix and hence one incomplete Cholesky factorization, and the
+conjugate gradient iteration starts from the extrapolation $2u^m-u^{m-1}$. The mesh can be adapted to $u_0$
+beforehand by the indicator~\eqref{eq:adapt-indicator}.

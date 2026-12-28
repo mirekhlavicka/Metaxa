@@ -120,6 +120,16 @@ input.invalid, textarea.invalid { border-color:var(--err); box-shadow:0 0 0 1px 
 .row2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:8px; align-items:end; }
 .row3 { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.6fr); gap:8px; align-items:end; }
 .rowname { display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:8px; align-items:center; }
+.drive { display:flex; flex-direction:column; gap:8px; padding-top:8px; border-top:1px solid var(--line); }
+.drive-head { display:flex; align-items:baseline; gap:8px; min-width:0; }
+.drive-head .link { margin-left:auto; }
+.drive-account { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.drive-list { max-height:240px; overflow-y:auto; }
+.drive-list li { display:flex; }
+.drive-list li > button:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.drive-list button.drive-trash { width:auto; color:var(--muted); }
+.hint a { color:var(--accent2); }
+.rowname.save { grid-template-columns:minmax(0, 1fr) auto; }
 input[type=text] { width:100%; padding:6px 8px; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:6px; font:inherit; min-height:32px; }
 .drop { position:relative; display:flex; align-items:center; justify-content:center; min-height:56px; padding:8px 12px; border:1px dashed var(--muted); border-radius:8px; color:var(--muted); font-size:12px; text-align:center; }
 .drop:hover, .drop.over { border-color:var(--accent); color:var(--text); background:#1d2a38; }

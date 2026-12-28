@@ -35,6 +35,14 @@ public sealed record Example
     public HeatExample? Heat { get; init; }
     public bool RefineFirst { get; init; }
 
+    // Mostly in the user's saved files (SavedInputs); null = unchanged.
+    public bool ScaleMeshes { get; init; } = true;
+    public Elements? PoissonElements { get; init; }
+    public RefineFile? Refine { get; init; }
+    public AdaptFile? Adapt { get; init; }
+    public AdaptFile? PoissonAdapt { get; init; }
+    public AdaptFile? HeatAdapt { get; init; }
+
     /// <summary>Where the example menu shows it: general examples at the top level, the others in a submenu.</summary>
     public ExampleGroup Group => Heat is not null ? ExampleGroup.Heat
         : Poisson is not null ? ExampleGroup.Poisson
@@ -187,7 +195,7 @@ internal sealed class ExampleFile
     public double? Half { get; set; }
     public double[]? Min { get; set; }
     public double[]? Max { get; set; }
-    public int? Divisions { get; set; }
+    public JsonElement? Divisions { get; set; }     // n or [nx, ny, nz]
     public double? CellSize { get; set; }
     public bool Quality { get; set; }
     public bool Reveal { get; set; }
@@ -195,16 +203,42 @@ internal sealed class ExampleFile
     public bool Curvature { get; set; }
     public string? Mesh { get; set; }
     public bool Winding { get; set; }
+    public bool? ScaleMeshes { get; set; }
     public string? Function { get; set; }
     public double AdaptTolerance { get; set; }
+    public AdaptFile? Adapt { get; set; }
+    public RefineFile? Refine { get; set; }
     public PoissonFile? Poisson { get; set; }
     public HeatFile? Heat { get; set; }
     public bool RefineFirst { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
-    public Example ToExample()
+    public void SetDivisions(int[] n) => Divisions = n[0] == n[1] && n[0] == n[2]
+        ? JsonSerializer.SerializeToElement(n[0], ExampleJson.Default.Int32)
+        : JsonSerializer.SerializeToElement(n, ExampleJson.Default.Int32Array);
+
+    private static int[] ReadDivisions(JsonElement? value)
+    {
+        if (value is not { } v) return [16, 16, 16];
+        JsonElement[] items = v.ValueKind == JsonValueKind.Array ? [.. v.EnumerateArray()] : [v, v, v];
+        var n = new int[3];
+        if (items.Length != 3) throw new FormatException("\"divisions\" must be a number or [x, y, z]");
+        for (int a = 0; a < 3; a++)
+            if (items[a].ValueKind != JsonValueKind.Number || !items[a].TryGetInt32(out n[a]) || n[a] < 1)
+                throw new FormatException("\"divisions\" must be whole numbers, at least 1");
+        return n;
+    }
+
+    /// <param name="ownFile">
+    /// A file of the user's: its mesh may be one of the user's own, not in the list (now); a build reports it when it is missing.
+    /// </param>
+    public Example ToExample(bool ownFile = false)
     {
         Unknown.ThrowIfAny("");
+        Refine?.Unknown.ThrowIfAny("refine.");
+        Adapt?.Unknown.ThrowIfAny("adapt.");
+        Poisson?.Adapt?.Unknown.ThrowIfAny("poisson.adapt.");
+        Heat?.Adapt?.Unknown.ThrowIfAny("heat.adapt.");
         if (string.IsNullOrWhiteSpace(Name)) throw new FormatException("\"name\" is missing");
         string name = Name.Trim();
 
@@ -233,19 +267,13 @@ internal sealed class ExampleFile
             if (!(CellSize > 0)) throw new FormatException("\"cellSize\" must be positive");
             divisions = [.. Enumerable.Range(0, 3).Select(a => Math.Max(1, (int)Math.Round((max[a] - min[a]) / CellSize.Value)))];
         }
-        else
-        {
-            int d = Divisions ?? 16;
-            if (d < 1) throw new FormatException("\"divisions\" must be at least 1");
-            divisions = [d, d, d];
-        }
+        else divisions = ReadDivisions(Divisions);
 
         if (Halvings is < 0 or > 4) throw new FormatException("\"halvings\" must be 1 to 4 (0 = leave the choice alone)");
-        if (Mesh is not null && !MeshLibrary.All.Any(m => m.Name == Mesh))
+        if (!ownFile && Mesh is not null && !MeshLibrary.All.Any(m => m.Name == Mesh))
             throw new FormatException($"unknown \"mesh\" \"{Mesh}\" (known: {string.Join(", ", MeshLibrary.All.Select(m => m.Name))})");
         if (AdaptTolerance < 0) throw new FormatException("\"adaptTolerance\" must not be negative");
 
-        if (Poisson is not null && Heat is not null) throw new FormatException("give either \"poisson\" or \"heat\", not both");
         if (RefineFirst && Poisson is null && Heat is null) throw new FormatException("\"refineFirst\" needs \"poisson\" or \"heat\"");
 
         return new Example
@@ -266,6 +294,12 @@ internal sealed class ExampleFile
             Poisson = Poisson?.ToProblem(),
             Heat = Heat?.ToExample(),
             RefineFirst = RefineFirst,
+            ScaleMeshes = ScaleMeshes ?? true,
+            PoissonElements = ElementNames.Read(Poisson?.Elements, "poisson.elements"),
+            Refine = Refine,
+            Adapt = Adapt,
+            PoissonAdapt = Poisson?.Adapt,
+            HeatAdapt = Heat?.Adapt,
         };
     }
 }
@@ -274,7 +308,9 @@ internal sealed class PoissonFile
 {
     public double? Conductivity { get; set; }
     public string? Source { get; set; }
+    public string? Elements { get; set; }
     public ConditionFile[]? Conditions { get; set; }
+    public AdaptFile? Adapt { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     public PoissonProblem ToProblem()
@@ -302,6 +338,7 @@ internal sealed class HeatFile
     public int? StepsPerFrame { get; set; }
     public string? Elements { get; set; }
     public ConditionFile[]? Conditions { get; set; }
+    public AdaptFile? Adapt { get; set; }
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; set; }
 
     public HeatExample ToExample()
@@ -314,14 +351,6 @@ internal sealed class HeatFile
         if (!(end > 0) || !double.IsFinite(end)) throw new FormatException("\"heat.endTime\" must be positive");
         if (frames < 1) throw new FormatException("\"heat.frames\" must be at least 1");
         if (steps < 1) throw new FormatException("\"heat.stepsPerFrame\" must be at least 1");
-        Elements? elements = Elements?.Trim().ToLowerInvariant() switch
-        {
-            null or "" => null,
-            "p1" => Metaxa.FEM.Elements.P1,
-            "p2" => Metaxa.FEM.Elements.P2Curved,
-            "p2straight" => Metaxa.FEM.Elements.P2Straight,
-            _ => throw new FormatException($"\"heat.elements\" \"{Elements}\": use p1, p2 or p2straight"),
-        };
         return new(new HeatProblem
         {
             Capacity = c,
@@ -329,7 +358,7 @@ internal sealed class HeatFile
             Initial = string.IsNullOrWhiteSpace(Initial) ? "0" : Initial,
             Source = string.IsNullOrWhiteSpace(Source) ? "0" : Source,
             Conditions = [.. (Conditions ?? []).Select(x => x.ToCondition())],
-        }, end, frames, steps, elements);
+        }, end, frames, steps, ElementNames.Read(Elements, "heat.elements"));
     }
 }
 
@@ -382,6 +411,8 @@ internal static class UnknownProperties
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, ReadCommentHandling = JsonCommentHandling.Skip,
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(string[]))]
+[JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(int[]))]
 [JsonSerializable(typeof(ExampleFile))]
 [JsonSerializable(typeof(MeshFile[]))]
 internal sealed partial class ExampleJson : JsonSerializerContext;
