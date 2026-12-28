@@ -5,7 +5,7 @@ tetrahedral mesh of it, fully in the browser (Blazor WebAssembly + ThreeJS), hos
 Triangle meshes (STL, PLY) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
 On the mesh, the Poisson equation (steady heat) and the heat equation (in time, with an animation of the solution) can
 be solved with P1 or P2 finite elements (P2 also curved to the exact boundary), with Dirichlet, Neumann or Robin
-conditions per surface.
+conditions per surface. Your inputs can be saved to a file or to your own Google Drive; there is no server.
 
 **Live demo: https://mirekhlavicka.github.io/Metaxa/**
 
@@ -17,7 +17,8 @@ third parties, for testing only.
   conjugate gradients with incomplete Cholesky); depends only on `Metaxa.Meshing`.
 * `Metaxa.Web` - Blazor WebAssembly (AOT + SIMD in Release) with ThreeJS 0.186.0 served from this site
   (`wwwroot/lib/three`, MIT licence) via `importmap`, and a CodeMirror 6 formula editor bundled into
-  `wwwroot/lib/codemirror/formula-editor.js` (MIT). No npm, no CDN at run time.
+  `wwwroot/lib/codemirror/formula-editor.js` (MIT). No npm, no CDN at run time (only saving to Google Drive loads
+  Google's sign-in script, on the first use).
 * Single threaded on purpose (WebAssembly); the UI stays responsive and a build can be cancelled.
 
 ## Running
@@ -44,14 +45,29 @@ meshes and timings; publish again after a code change.
 * GitHub Pages: `.github/workflows/deploy.yml` publishes on every push to `master` / `main`
   (Settings → Pages → Source: GitHub Actions) to https://mirekhlavicka.github.io/Metaxa/.
   The `<base href>` is set to the repository name.
+* Google Drive: the OAuth client ID is in `Metaxa.Web/wwwroot/appsettings.json`. It is public by design (there is no
+  secret); Google accepts it only from the addresses registered for it: the live demo, `http://localhost:5151`,
+  `http://localhost:5180` and `https://localhost:44391` (IIS Express). To host the app elsewhere, create your own Google
+  Cloud project (Drive API enabled, scope `drive.file`, a client ID of type "Web application" with your address as a
+  JavaScript origin) and put its ID there, or remove the ID: the app then does not offer Google Drive. Adapt
+  `wwwroot/privacy.html` too.
 
 ## Using the app
 
-The tool rail on the left (a bottom bar on phones) opens the panels **Examples**, **Domain**, **Refine**, **Adapt**,
+The tool rail on the left (a bottom bar on phones) opens the panels **File**, **Examples**, **Domain**, **Refine**, **Adapt**,
 **Poisson**, **Heat** and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
 and an amber warning if the mesh has nearly flat tetrahedra (a safety net; see Known limits). The logo "M" is a soft reset:
 back to the Domain panel, colours by surface, no example in the address (inputs and mesh stay).
 
+* **File** - your inputs: the domain and its options, the function g, the Poisson and the heat problem, and the
+  refinement and adaptation settings (not the mesh, the solution or the view).
+  * *New* clears all inputs (also in the Domain panel); it asks first if there are unsaved changes.
+  * *Save to a file* downloads them as JSON under the name you enter; drop such a file onto the panel (or click there) to
+    open it and build its mesh. The format is that of the examples, so a saved file can be added to them.
+  * *Google Drive* saves the same file to the folder "Metaxa" in your own Drive, together with your own STL / PLY files
+    the inequalities use, and lists, opens and deletes (to the trash) what is saved there. The app asks only for access to
+    the files it made itself, and the sign-in is kept in memory only (about an hour). See the
+    [privacy policy](https://mirekhlavicka.github.io/Metaxa/privacy.html).
 * **Examples** - ready-made domains in collapsible groups: curvature refinement, small features (reveal), triangle
   meshes (sdf), adaptation to a function, the Poisson equation and the heat equation (these bring their data and boundary conditions), and the
   general ones (a hollow ball with three bores, the start example; torus, unions, pipe tee, bracket with a hole,
@@ -65,7 +81,7 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
   files that cannot be read are listed in the Examples panel.
 * **Domain**
   * **Inequalities** - one domain expression, see below. Empty = the whole box. The line above it names the current
-    example and links to the Examples panel. The formula editor colours functions, variables, numbers and keywords,
+    example or opened file, with "New" and a link to the Examples panel. The formula editor colours functions, variables, numbers and keywords,
     colours brackets by depth and marks the bracket matching the one at the cursor; unknown names stand out. The
     button in its corner opens it large over the app (Escape or the button again closes it). The Adapt function g,
     the sources f and the initial value u₀ use the same editor.
@@ -79,7 +95,7 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
     default) decides inside / outside of the meshes by the generalized winding number instead of the nearest triangle:
     right for such meshes (overlapping parts count as one solid, inner shells are ignored), up to about 2× slower.
     Your own STL or PLY file (binary or ASCII) can be dropped onto the Meshes section or chosen with a click: it is read in
-    the browser only (nothing is uploaded), gets a name from its file name (renamable) and stays in the list until the
+    the browser (and uploaded only if you save inputs that use it to your Google Drive), gets a name from its file name (renamable) and stays in the list until the
     page is reloaded.
   * **Box and divisions** - X/Y/Z min and max and the divisions per axis. "Cubic cells (from x)" sets the Y and Z
     divisions so that the cells are cubes.

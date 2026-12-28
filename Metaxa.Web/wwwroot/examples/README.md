@@ -53,7 +53,7 @@ needs no recompiling: edit the files here (or in `publish/wwwroot/examples` of a
 }
 ```
 
-Only `name` is required. A file may have both `poisson` and `heat` (it then belongs to the heat group). Files saved by the app ("Your inputs" in the Examples panel, `Services/SavedInputs.cs`)
+Only `name` is required. A file may have both `poisson` and `heat` (it then belongs to the heat group). Files saved by the app (the File tool, `Services/SavedInputs.cs`)
 have this format, so one can be added here as it is; opened there, a file stands for all inputs (what it does not mention
 goes back to the default), while an example leaves such options alone. Formulas are not checked here: a bad one shows up as an error when the example is built.
 

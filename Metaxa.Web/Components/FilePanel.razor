@@ -1,0 +1,90 @@
+@inject GoogleDrive Drive
+@* The File tool (its own tool since 2026-12-28, the user's wish: not under the examples): starts new inputs, saves the
+   inputs of all tools as JSON in the format of the examples, and opens such a file; on the user's computer or in their
+   Google Drive (DriveInputs). No browser storage and no server (the user's decision). *@
+<p class="hint">Your inputs: the domain and its options, the function g, the Poisson and the heat problem, and the refinement
+    and adaptation settings. The mesh, the solution and the view are not saved.</p>
+
+<Section Title="New">
+    <NewInputs Text="New: clear all inputs" Changed="Changed" OnNew="OnNew" />
+</Section>
+
+<Section Title="Save and open">
+    <label>
+        Name
+        <input type="text" id="save-name" value="@Name" @oninput="e => NameChanged.InvokeAsync((string?)e.Value)"
+               placeholder="Enter a name to save" spellcheck="false" />
+    </label>
+
+    <span class="field-label">Your computer</span>
+    <button type="button" id="save-file" @onclick="SaveAsync" disabled="@string.IsNullOrWhiteSpace(Name)"
+            title="Download the inputs of all tools as a JSON file">Save to a file</button>
+    <div class="drop @(_dragOver ? "over" : "")" @ondragenter="() => _dragOver = true" @ondragleave="() => _dragOver = false" @ondrop="() => _dragOver = false">
+        <InputFile @key="_fileKey" OnChange="OnFileChosen" accept=".json" title="Choose a saved JSON file, or drop one here" />
+        <span>Drop a saved file here, or click to open one</span>
+    </div>
+    @if (_message is not null)
+    {
+        <p class="hint @(_warn ? "warn" : "")" id="file-message" role="status">@_message</p>
+    }
+    @if (Drive.Available)
+    {
+        <DriveInputs Name="@Name" Write="Write" Constraints="Constraints" OnOpen="OnOpenDrive" CurrentId="@DriveId" CurrentIdChanged="DriveIdChanged" />
+    }
+    <p class="hint">Opening replaces all your inputs and builds the mesh.</p>
+</Section>
+
+@code {
+    /// <summary>The name to save under: empty until the user enters one or opens a file (never the name of an example).</summary>
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public EventCallback<string?> NameChanged { get; set; }
+
+    [Parameter, EditorRequired] public Func<bool> Changed { get; set; } = default!;
+    [Parameter] public EventCallback OnNew { get; set; }
+
+    /// <summary>Saves the inputs; returns what to tell the user, and whether it is a warning.</summary>
+    [Parameter, EditorRequired] public Func<Task<(string Message, bool Warn)>> Save { get; set; } = default!;
+
+    /// <summary>For Google Drive: the inputs as text, the inequalities, and the file there that these inputs belong to.</summary>
+    [Parameter, EditorRequired] public Func<string> Write { get; set; } = default!;
+    [Parameter, EditorRequired] public Func<string> Constraints { get; set; } = default!;
+    [Parameter] public string? DriveId { get; set; }
+    [Parameter] public EventCallback<string?> DriveIdChanged { get; set; }
+
+    /// <summary>A file was read: the shell takes its inputs and builds.</summary>
+    [Parameter] public EventCallback<Example> OnOpen { get; set; }
+
+    /// <summary>The same for a file of Google Drive, with its id there.</summary>
+    [Parameter] public EventCallback<(Example Inputs, string Id)> OnOpenDrive { get; set; }
+
+    private bool _dragOver, _warn;
+    private int _fileKey;           // a new input after each file: the browser sends no change for the same file chosen again
+    private string? _message;
+
+    private async Task SaveAsync() => (_message, _warn) = await Save();
+
+    private async Task OnFileChosen(InputFileChangeEventArgs e)
+    {
+        _dragOver = false;
+        var file = e.File;
+        Example inputs;
+        try
+        {
+            if (file.Size > SavedInputs.MaxFileBytes) throw new FormatException("too large for a file of saved inputs");
+            using var data = new MemoryStream();
+            await using (var stream = file.OpenReadStream(SavedInputs.MaxFileBytes)) await stream.CopyToAsync(data);
+            inputs = SavedInputs.Read(file.Name, data.ToArray());
+        }
+        catch (Exception ex) when (ex is FormatException or IOException)
+        {
+            (_message, _warn) = ($"{file.Name} could not be opened: {ex.Message}.", true);
+            return;
+        }
+        finally
+        {
+            _fileKey++;             // only now: the file belongs to the old element
+        }
+        (_message, _warn) = ($"Opened {file.Name}.", false);
+        await OnOpen.InvokeAsync(inputs);
+    }
+}

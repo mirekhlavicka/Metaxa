@@ -9,6 +9,10 @@
 <div class="app @(_panelOpen ? "panel-open" : "panel-closed")">
     <nav class="rail" aria-label="Tools">
         <button type="button" class="brand" @onclick="SoftResetAsync" title="Metaxa · 3D tetrahedral mesher: back to the Domain tool, colours by surface (keeps the inputs and the mesh)">M</button>
+        <button class="rail-btn @RailActive(Tool.File)" @onclick="() => SelectTool(Tool.File)" aria-pressed="@(_panelOpen && _tool == Tool.File)" title="New, save and open your inputs (a file or Google Drive)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></svg>
+            <span>File</span>
+        </button>
         <button class="rail-btn @RailActive(Tool.Examples)" @onclick="() => SelectTool(Tool.Examples)" aria-pressed="@(_panelOpen && _tool == Tool.Examples)" title="Ready-made examples: click one to load and build it">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><rect x="14" y="14" width="7" height="7" rx="1.5" /></svg>
             <span>Examples</span>
@@ -60,15 +64,19 @@
         </header>
 
         @* All panels stay rendered (only hidden), so open / closed sections and scroll positions are kept. *@
+        <div class="panel-body" hidden="@(_tool != Tool.File)">
+            <FilePanel @bind-Name="_saveName" Changed="InputsChanged" OnNew="NewInputsAsync" Save="SaveInputsAsync" Write="WriteInputs"
+                       Constraints="@(() => _domain.Constraints ?? "")" DriveId="@_driveId" DriveIdChanged="OnDriveFile" OnOpen="ex => OpenInputsAsync(ex, null)" OnOpenDrive="f => OpenInputsAsync(f.Inputs, f.Id)" />
+        </div>
+
         <div class="panel-body" hidden="@(_tool != Tool.Examples)">
-            <InputsPanel @bind-Name="_saveName" Save="SaveInputsAsync" Write="WriteInputs" Constraints="@(() => _domain.Constraints ?? "")" @bind-DriveId="_driveId" OnOpen="OpenInputsAsync" />
             <ExamplesPanel Selected="@_domain.ExampleName" OnPick="PickExampleAsync" />
         </div>
 
         <div class="panel-body" hidden="@(_tool != Tool.Domain)">
             <DomainPanel Inputs="_domain" Building="_building" Error="@_error"
                          OnBuild="BuildFromPanelAsync" OnCancel="Cancel"
-                         OnShowExamples="() => SelectTool(Tool.Examples)" OnShowInputs="ShowInputsPanelAsync" OnExampleNameChanged="SetExampleInUrlAsync" />
+                         OnShowExamples="() => SelectTool(Tool.Examples)" Changed="InputsChanged" OnNew="NewInputsAsync" OnExampleNameChanged="SetExampleInUrlAsync" />
         </div>
 
         <div class="panel-body" hidden="@(_tool != Tool.Refine)">
@@ -181,7 +189,8 @@
     private PoissonInputs _poisson = new();
     private HeatInputs _heat = new();
     private string? _driveId;                 // the Google Drive file the inputs were opened from or saved to
-    private string? _saveName;                // the name offered for saving: of the example or file taken last
+    private string? _saveName;                // the name to save under: entered, or of the opened file
+    private string? _unchangedInputs;         // the inputs (as text) when last picked, opened or saved: "New" asks if they differ
 
     // running work
     private ElementReference _host;
@@ -287,7 +296,7 @@
     // ------------------------------------------------------------------ panel and tools
 
     /// <summary>The tools on the rail; each has a panel.</summary>
-    private enum Tool { Examples, Domain, Refine, Adapt, Poisson, Heat, View }
+    private enum Tool { File, Examples, Domain, Refine, Adapt, Poisson, Heat, View }
 
     private Tool _tool = Tool.Domain;
     private bool _panelOpen = true;
@@ -295,6 +304,7 @@
 
     private string ToolTitle => _tool switch
     {
+        Tool.File => "File",
         Tool.Examples => "Examples",
         Tool.Domain => "Domain",
         Tool.Refine => "Curvature refinement",
@@ -400,24 +410,46 @@
         ex.Refine?.ApplyTo(_refine);
         ex.Adapt?.ApplyTo(_adapt);
         SetToolAfterBuild(ex);
-        _saveName = ex.Name;
+        _saveName = null;                // not the example's name: what is saved is the user's own
         _driveId = null;
+        _unchangedInputs = InputsText();
     }
 
     // ------------------------------------------------------------------ saving and opening the inputs
 
-    /// <summary>"Save / open" in the Domain panel: the Examples tool, scrolled to "Your inputs" at its top.</summary>
-    private async Task ShowInputsPanelAsync()
+    private string WriteInputs() => SavedInputs.Write(string.IsNullOrWhiteSpace(_saveName) ? "unnamed" : _saveName, _domain, _refine, _adapt, _shownFunction is not null, _poisson, _heat);
+
+    /// <summary>The inputs as text without the name, to notice changes; null while an input is wrong.</summary>
+    private string? InputsText()
     {
-        _tool = Tool.Examples;
-        _panelOpen = true;
-        await UpdatePickingAsync();
-        StateHasChanged();
-        await Task.Yield();
-        await Scene.ScrollToElementAsync(InputsPanel.ElementId);
+        try
+        {
+            return SavedInputs.Write("inputs", _domain, _refine, _adapt, _shownFunction is not null, _poisson, _heat);
+        }
+        catch (FormatException)
+        {
+            return null;
+        }
     }
 
-    private string WriteInputs() => SavedInputs.Write(_saveName!, _domain, _refine, _adapt, _shownFunction is not null, _poisson, _heat);
+    private bool InputsChanged() => InputsText() is not { } text || text != _unchangedInputs;
+
+    /// <summary>The inputs were opened from or saved to a Google Drive file (null: that file is gone).</summary>
+    private void OnDriveFile(string? id)
+    {
+        _driveId = id;
+        if (id is null) return;
+        _unchangedInputs = InputsText();
+    }
+
+    /// <summary>"New": everything as at the start but with no inequality (the whole box), in the Domain panel.</summary>
+    private async Task NewInputsAsync()
+    {
+        _tool = Tool.Domain;
+        _panelOpen = true;
+        await UpdatePickingAsync();
+        await ReplaceInputsAsync(new Example { Name = "" });
+    }
 
     /// <summary>Downloads the inputs of all tools as a JSON file in the format of the examples.</summary>
     private async Task<(string Message, bool Warn)> SaveInputsAsync()
@@ -433,6 +465,7 @@
         }
         string file = SavedInputs.FileName(name);
         if (await Scene.DownloadTextAsync(file, text) is string error) return ($"Not saved: {error}", true);
+        _unchangedInputs = InputsText();
         var own = MeshLibrary.NamesIn(_domain.Constraints ?? "").Where(m => Meshes.Find(m) is not { IsUser: false }).ToList();
         return own.Count == 0 ? ($"Saved as {file} (in the browser's downloads).", false)
             : ($"Saved as {file}. It does not contain your own mesh ({string.Join(", ", own)}): keep that file too, and add it under the same name before you open this one.", true);
@@ -442,24 +475,31 @@
     /// Takes the inputs of an opened file and builds. Unlike an example, which leaves the options it does not mention
     /// alone, a file stands for all inputs: what it does not mention goes back to the start.
     /// </summary>
-    private async Task OpenInputsAsync(Example ex)
+    /// <param name="driveId">The Google Drive file it was read from, or null.</param>
+    private async Task OpenInputsAsync(Example ex, string? driveId)
+    {
+        if (_narrow) _panelOpen = false;
+        await ReplaceInputsAsync(ex, driveId);
+        if (_domain.FieldError is not null) { _tool = Tool.Domain; _panelOpen = true; }      // shown there
+        ShowPanelOnError(Tool.Domain);
+    }
+
+    private async Task ReplaceInputsAsync(Example ex, string? driveId = null)
     {
         await StopJobAsync();
         _error = null;
         _domain = new();
         _domain.Apply(ex);
         _domain.ExampleName = "";                    // not an example of the menu, even with the formula of one
-        _domain.FileName = ex.Name;
+        _domain.FileName = ex.Name.Length > 0 ? ex.Name : null;
         if (Meshes.Find(_domain.MeshName) is null) _domain.MeshName = MeshLibrary.DefaultName;
         (_refine, _adapt, _poisson, _heat) = (new(), new(), new(), new());
         _adaptReport = null;
         _functionFromExample = true;                 // so levels shown before end if the file has no function
         ApplyExampleTools(ex);
+        (_saveName, _driveId) = (_domain.FileName, driveId);     // before the build: something else may be picked during it
         await SetExampleInUrlAsync("");
-        if (_narrow) _panelOpen = false;
         await BuildAsync();
-        if (_domain.FieldError is not null) { _tool = Tool.Domain; _panelOpen = true; }      // shown there
-        ShowPanelOnError(Tool.Domain);
     }
 
     /// <summary>

@@ -7,8 +7,8 @@
 <Section Title="Inequalities">
     <div class="example-line">
         <span class="field-label">@(FromFile ? "File" : "Example")</span>
-        <span class="example-name" title="@(FromFile ? Inputs.FileName : Inputs.ExampleName)">@(FromFile ? Inputs.FileName : Inputs.ExampleName is { Length: > 0 } name ? name : "(own formula)")</span>
-        <button type="button" class="link" @onclick="() => OnShowInputs.InvokeAsync()" title="Save the inputs of all tools to a file, or open one">Save / open</button>
+        <span class="example-name" title="@(FromFile ? Inputs.FileName : Inputs.ExampleName)">@(FromFile ? Inputs.FileName : Inputs.ExampleName is { Length: > 0 } name ? name : string.IsNullOrWhiteSpace(Inputs.Constraints) ? "(none: the whole box)" : "(own formula)")</span>
+        <NewInputs Class="link" Changed="Changed" OnNew="OnNew" />
         <button type="button" class="link" @onclick="() => OnShowExamples.InvokeAsync()">All examples</button>
     </div>
     <FormulaEditor Class="@Invalid(SettingsField.Constraints)" @bind-Value="Inputs.Constraints" @bind-Value:after="OnConstraintsEdited"
@@ -179,8 +179,9 @@
     /// <summary>"All examples": the shell opens the Examples tool.</summary>
     [Parameter] public EventCallback OnShowExamples { get; set; }
 
-    /// <summary>"Save / open": the shell shows "Your inputs" in the Examples tool.</summary>
-    [Parameter] public EventCallback OnShowInputs { get; set; }
+    /// <summary>"New" (see <see cref="NewInputs"/>).</summary>
+    [Parameter, EditorRequired] public Func<bool> Changed { get; set; } = default!;
+    [Parameter] public EventCallback OnNew { get; set; }
 
     private bool FromFile => Inputs.FileName is not null && Inputs.ExampleName.Length == 0;
 

@@ -1,0 +1,34 @@
+@* "New": all inputs back to the start (File and Domain panels). Asks first only when something would be lost. *@
+<button type="button" class="@Class" @onclick="ClickAsync" title="Start a new domain: clears the inputs of all tools">@Text</button>
+@if (_asking)
+{
+    <div class="new-ask hint warn" role="alert">
+        <span>Your changes are not saved. Clear all inputs?</span>
+        <button type="button" class="link" @onclick="ConfirmAsync">Clear</button>
+        <button type="button" class="link" @onclick="() => _asking = false">Keep</button>
+    </div>
+}
+
+@code {
+    [Parameter] public string Text { get; set; } = "New";
+    [Parameter] public string? Class { get; set; }
+
+    /// <summary>Do the inputs differ from what was last opened, picked or saved?</summary>
+    [Parameter, EditorRequired] public Func<bool> Changed { get; set; } = default!;
+    [Parameter] public EventCallback OnNew { get; set; }
+
+    private bool _asking;
+
+    private Task ClickAsync()
+    {
+        if (!Changed()) return ConfirmAsync();
+        _asking = true;
+        return Task.CompletedTask;
+    }
+
+    private Task ConfirmAsync()
+    {
+        _asking = false;
+        return OnNew.InvokeAsync();
+    }
+}

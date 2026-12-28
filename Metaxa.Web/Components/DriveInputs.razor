@@ -1,6 +1,6 @@
 @inject GoogleDrive Drive
 @inject MeshLibrary Meshes
-@* The Google Drive part of "Your inputs": the same JSON as "Save to a file" in the folder "Metaxa" of the user's Drive,
+@* The Google Drive part of the File panel: the same JSON as "Save to a file" in the folder "Metaxa" of the user's Drive,
    together with the user's own STL / PLY files the inequalities use (as <name in sdf>.stl). *@
 @if (Drive.Available)
 {
@@ -75,7 +75,7 @@
     /// <summary>The inequalities now (for the meshes they use).</summary>
     [Parameter, EditorRequired] public Func<string> Constraints { get; set; } = default!;
 
-    [Parameter] public EventCallback<Example> OnOpen { get; set; }
+    [Parameter] public EventCallback<(Example Inputs, string Id)> OnOpen { get; set; }
 
     /// <summary>The Drive file these inputs were opened from or saved to: saving again replaces it without asking.</summary>
     [Parameter] public string? CurrentId { get; set; }
@@ -217,9 +217,7 @@
             }
             (_message, inputs) = ($"Opened \"{file.Title}\".{note}", read);
         });
-        if (inputs is null) return;
-        await OnOpen.InvokeAsync(inputs);
-        await CurrentIdChanged.InvokeAsync(file.Id);       // after OnOpen, which forgets the file open before
+        if (inputs is not null) await OnOpen.InvokeAsync((inputs, file.Id));
     }
 
     private Task TrashAsync(DriveFile file) => RunAsync(async ct =>
