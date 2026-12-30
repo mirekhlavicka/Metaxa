@@ -60,7 +60,7 @@ public class MeshTests
         return data;
     }
 
-    private static MeshSettings Settings(Case c, bool quality) => new()
+    internal static MeshSettings Settings(Case c, bool quality) => new()
     {
         CheckEachStage = true,
         XMin = c.XMin, XMax = c.XMax,

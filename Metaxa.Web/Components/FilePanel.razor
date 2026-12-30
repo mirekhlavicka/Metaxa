@@ -3,7 +3,7 @@
    inputs of all tools as JSON in the format of the examples, and opens such a file; on the user's computer or in their
    Google Drive (DriveInputs). No browser storage and no server (the user's decision). *@
 <p class="hint">Your inputs: the domain and its options, the function g, the Poisson and the heat problem, and the refinement
-    and adaptation settings. The mesh, the solution and the view are not saved.</p>
+    and adaptation settings. The mesh, the solution and the view are not saved with them; the mesh can be exported below.</p>
 
 <Section Title="New">
     <NewInputs Text="New: clear all inputs" Changed="Changed" OnNew="OnNew" />
@@ -34,6 +34,8 @@
     <p class="hint">Opening replaces all your inputs and builds the mesh.</p>
 </Section>
 
+<ExportMesh HasMesh="HasMesh" Building="Building" Values="@ExportValues" Quadratic="ExportQuadratic" Export="Export" />
+
 @code {
     /// <summary>The name to save under: empty until the user enters one or opens a file (never the name of an example).</summary>
     [Parameter] public string? Name { get; set; }
@@ -56,6 +58,13 @@
 
     /// <summary>The same for a file of Google Drive, with its id there.</summary>
     [Parameter] public EventCallback<(Example Inputs, string Id)> OnOpenDrive { get; set; }
+
+    /// <summary>For the export of the mesh, see <see cref="ExportMesh"/>.</summary>
+    [Parameter] public bool HasMesh { get; set; }
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public string ExportValues { get; set; } = "";
+    [Parameter] public bool ExportQuadratic { get; set; }
+    [Parameter, EditorRequired] public Func<MeshFormat, Task<(string Message, bool Warn)>> Export { get; set; } = default!;
 
     private bool _dragOver, _warn;
     private int _fileKey;           // a new input after each file: the browser sends no change for the same file chosen again

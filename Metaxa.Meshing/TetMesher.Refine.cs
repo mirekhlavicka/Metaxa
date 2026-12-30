@@ -65,10 +65,10 @@ public static partial class TetMesher
         }
 
         /// <summary>
-        /// The mesh after a refinement or an adaptation (<paramref name="r"/> null): unused vertices renumbered, boundary
+        /// The mesh after a refinement, an adaptation (<paramref name="r"/> null) or a <paramref name="repair"/>: unused vertices renumbered, boundary
         /// faces, statistics (the counts of the given mesh plus this run's).
         /// </summary>
-        private async Task<TetMesh> ToMeshAsync(TetMesh mesh, QualityStage stage, RefineSettings? r)
+        private async Task<TetMesh> ToMeshAsync(TetMesh mesh, QualityStage stage, RefineSettings? r, bool repair = false)
         {
 
             var (x, y, z, flags, tets) = (stage.X, stage.Y, stage.Z, stage.Flags, stage.Tets);
@@ -119,7 +119,7 @@ public static partial class TetMesher
                 RefineMilliseconds = old.RefineMilliseconds + (r is null ? 0 : ms),
                 AdaptSplits = old.AdaptSplits + (r is null ? _refineSplits : 0),
                 AdaptRounds = old.AdaptRounds + (r is null ? _refineRounds : 0),
-                AdaptMilliseconds = old.AdaptMilliseconds + (r is null ? ms : 0),
+                AdaptMilliseconds = old.AdaptMilliseconds + (r is null && !repair ? ms : 0),
             };
             return new TetMesh
             {

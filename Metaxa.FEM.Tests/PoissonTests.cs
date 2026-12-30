@@ -489,4 +489,24 @@ public class PoissonTests(ITestOutputHelper output)
         if (elements != Elements.P1) Assert.Equal(8 / 9.0, Product(mass, Nodes((x, _, _) => x * x), Nodes((_, _, z) => z * z)), 1e-11);
         Assert.Equal(16, Product(stiffness, Nodes((x, y, _) => x + y), Nodes((x, y, z) => x + y - z)), 1e-10);   // ∇·∇ = 2, volume 8
     }
+
+    /// <summary>A repaired mesh has doubled vertices (two at one point, on the two walls of a slit): the solver must not mind.</summary>
+    [Theory]
+    [InlineData(Elements.P1)]
+    [InlineData(Elements.P2Curved)]
+    public async Task A_linear_function_is_reproduced_on_a_repaired_mesh(Elements elements)
+    {
+        var broken = await TetMesher.BuildAsync(new MeshSettings
+        {
+            CheckEachStage = true, RevealSmallFeatures = true, RevealCurvature = true, DivisionsX = 12, DivisionsY = 12, DivisionsZ = 12,
+            Constraints = "1.0*min(sqrt(x*x+y*y+z*z)-0.5, (0.5+0.268*z-sqrt(x*x+y*y))/1.035) + 0.0*x < 0 and x*x+y*y+z*z < 0.81 and z < 0.4 and z > -0.2",
+        });
+        var repair = await TetMesher.RepairAsync(broken);
+        Assert.Equal(RepairOutcome.Repaired, repair.Outcome);
+        Assert.True(repair.Doubled > 0);
+        var m = repair.Mesh;
+        var s = await PoissonSolver.SolveAsync(m, new PoissonProblem { Source = "0", Conditions = All(m, BoundaryKind.Dirichlet, Linear) },
+            new SolverSettings { Elements = elements });
+        Assert.True(MaxError(m, s.U, LinearU) < 1e-8);
+    }
 }

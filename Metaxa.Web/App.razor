@@ -8,7 +8,7 @@
    A new tool (FEM) gets a Tool value, a rail button and a panel component. *@
 <div class="app @(_panelOpen ? "panel-open" : "panel-closed")">
     <nav class="rail" aria-label="Tools">
-        <button type="button" class="brand" @onclick="SoftResetAsync" title="Metaxa · 3D tetrahedral mesher: back to the Domain tool, colours by surface (keeps the inputs and the mesh)">M</button>
+        <button type="button" class="brand" @onclick="SoftResetAsync" title="Metaxa · 3D tetrahedral mesher: back to the Domain tool, colours by surface (keeps the inputs and the mesh)"><img src="logo.png" alt="Metaxa" width="44" height="44" /></button>
         <button class="rail-btn @RailActive(Tool.File)" @onclick="() => SelectTool(Tool.File)" aria-pressed="@(_panelOpen && _tool == Tool.File)" title="New, save and open your inputs (a file or Google Drive)">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" /></svg>
             <span>File</span>
@@ -66,7 +66,8 @@
         @* All panels stay rendered (only hidden), so open / closed sections and scroll positions are kept. *@
         <div class="panel-body" hidden="@(_tool != Tool.File)">
             <FilePanel @bind-Name="_saveName" Changed="InputsChanged" OnNew="NewInputsAsync" Save="SaveInputsAsync" Write="WriteInputs"
-                       Constraints="@(() => _domain.Constraints ?? "")" DriveId="@_driveId" DriveIdChanged="OnDriveFile" OnOpen="ex => OpenInputsAsync(ex, null)" OnOpenDrive="f => OpenInputsAsync(f.Inputs, f.Id)" />
+                       Constraints="@(() => _domain.Constraints ?? "")" DriveId="@_driveId" DriveIdChanged="OnDriveFile" OnOpen="ex => OpenInputsAsync(ex, null)" OnOpenDrive="f => OpenInputsAsync(f.Inputs, f.Id)"
+                       HasMesh="_mesh is not null" Building="_building" ExportValues="@ExportValues" ExportQuadratic="@(Shown is { Quadratic: not null })" Export="ExportMeshAsync" />
         </div>
 
         <div class="panel-body" hidden="@(_tool != Tool.Examples)">
@@ -112,6 +113,7 @@
         <div class="panel-body" hidden="@(_tool != Tool.View)">
             <ViewPanel Mesh="_mesh" Options="_viewOptions" FaceCounts="_faceCounts" DrawnTriangles="_drawnTriangles"
                        Function="@_shownFunction" LevelLow="LevelRange.Low" LevelHigh="LevelRange.High" HasSolution="Shown is not null" SolutionIsP2="@(Shown is { Quadratic: not null })" HasTime="@(Shown is { Heat: not null })"
+                       Repair="_repair" CanUndoRepair="_unrepaired is not null" Building="_building" OnRepair="RepairMeshAsync" OnUndoRepair="UndoRepairAsync"
                        OnRedraw="Redraw" OnWireframeChanged="SetWireframeAsync" OnContoursChanged="SetContoursAsync" OnContinuousChanged="() => Scene.SetContinuousAsync(_viewOptions.Continuous)" OnProbeChanged="SetProbeAsync" OnTakeView="TakeViewAsync" OnGlossChanged="() => Scene.SetGlossAsync(_viewOptions.Gloss)" OnResetView="ResetViewAsync" />
         </div>
     </aside>
@@ -212,6 +214,10 @@
     private DeviationReport? _deviation;      // the last check of the current mesh
     private bool _refineFirst;                // the mesh was built from an example that wants a refinement before solving
     private string? _refineInfo;              // what the last refinement did
+
+    // repair of bridges and pinches (View panel, Mesh check)
+    private TetMesh? _unrepaired;             // the mesh before the repair ("back")
+    private RepairResult? _repair;            // what the last repair did
 
     // adaptation to a function, and its levels in the view
     private TetMesh? _unadapted;              // the mesh before the first adaptation ("back")
@@ -471,6 +477,73 @@
             : ($"Saved as {file}. It does not contain your own mesh ({string.Join(", ", own)}): keep that file too, and add it under the same name before you open this one.", true);
     }
 
+    /// <summary>What the VTU file of the current mesh has besides the tetrahedra.</summary>
+    private string ExportValues
+    {
+        get
+        {
+            var values = new List<string> { "the quality of each tetrahedron" };
+            if (_shownFunction is not null) values.Add($"g = {_shownFunction}");
+            if (Shown is { } s) values.Add(s.Title + (s.Quadratic is null ? "" : ", with quadratic (P2) tetrahedra"));
+            return values.Count == 1 ? values[0] + "; after solving also the solution u" : string.Join("; ", values);
+        }
+    }
+
+    /// <summary>
+    /// Downloads the current mesh: the boundary (STL, PLY), the tetrahedra (VTU) with their quality, the function g
+    /// whose levels were shown last, and the solution shown last (for the heat equation its current frame), or the mesh
+    /// with named surfaces (MSH).
+    /// </summary>
+    private async Task<(string Message, bool Warn)> ExportMeshAsync(MeshFormat format)
+    {
+        if (_mesh is not { } mesh) return ("There is no mesh.", true);
+        byte[] data;
+        string content;
+        try
+        {
+            data = format switch
+            {
+                MeshFormat.Stl => MeshExport.Stl(mesh),
+                MeshFormat.Ply => MeshExport.Ply(mesh, MeshView.SurfaceRgb),
+                MeshFormat.Msh => MeshExport.Msh(mesh, ShownEdgeNodes),
+                _ => ExportVtu(mesh),
+            };
+            content = format is MeshFormat.Vtu or MeshFormat.Msh ? $"{mesh.TetrahedronCount:N0} tetrahedra" : $"{mesh.BoundaryFaceCount:N0} triangles";
+        }
+        catch (Exception ex) when (ex is ArgumentException or OutOfMemoryException)
+        {
+            return ($"Not exported: {ex.Message}", true);
+        }
+        string name = !string.IsNullOrWhiteSpace(_saveName) ? _saveName.Trim()
+            : !string.IsNullOrWhiteSpace(_domain.ExampleName) ? _domain.ExampleName : "mesh";
+        string file = SavedInputs.FileName(name, "." + format.ToString().ToLowerInvariant());
+        if (await Scene.DownloadBytesAsync(file, data) is string error) return ($"Not exported: {error}", true);
+        return ($"Exported as {file} (in the browser's downloads): {content}, {(data.Length / 1e6).ToString("0.0", CultureInfo.InvariantCulture)} MB.", false);
+    }
+
+    /// <summary>The edge nodes of a P2 solution shown, else null: the exported tetrahedra are quadratic then.</summary>
+    private EdgeNodes? ShownEdgeNodes => Shown?.Quadratic is { } q ? new(q.X, q.Y, q.Z, q.TetEdges) : null;
+
+    private byte[] ExportVtu(TetMesh mesh)
+    {
+        var quality = new double[mesh.TetrahedronCount];
+        for (int t = 0; t < quality.Length; t++) quality[t] = mesh.Quality(t);
+        var q = Shown?.Quadratic;
+        var nodeFields = new List<MeshField>();
+        if (Shown is { } shown) nodeFields.Add(new("u", q is null ? shown.U : [.. shown.U, .. q.U]));
+        if (FunctionValuesReady())
+        {
+            double[] g = _functionValues!;
+            if (q is not null)
+            {
+                var f = Metaxa.Meshing.Expressions.ExpressionCompiler.Compile(_shownFunction!, mesh.Settings.Meshes);
+                g = [.. g, .. q.X.Select((x, i) => f(x, q.Y[i], q.Z[i]))];
+            }
+            nodeFields.Add(new("g", g));
+        }
+        return MeshExport.Vtu(mesh, ShownEdgeNodes, nodeFields, [new("quality", quality)]);
+    }
+
     /// <summary>
     /// Takes the inputs of an opened file and builds. Unlike an example, which leaves the options it does not mention
     /// alone, a file stands for all inputs: what it does not mention goes back to the start.
@@ -632,6 +705,8 @@
             _adaptInfo = null;
             _poissonAdapt.Clear();
             _heatAdapt.Clear();
+            _unrepaired = null;
+            _repair = null;
             await ShowMeshAsync(mesh);
         });
         await OpenToolOfExampleAsync();
@@ -763,6 +838,8 @@
         {
             var refined = await TetMesher.RefineAsync(before, _refine.ToSettings(), progress, ct);
             _unrefined ??= before;
+            _unrepaired = null;
+            _repair = null;
             _deviation = null;
             _poissonAdapt.ForgetMesh();
             _heatAdapt.ForgetMesh();
@@ -788,6 +865,42 @@
             _unrefined = null;
             _deviation = null;
             _refineInfo = null;
+            await ShowMeshAsync(mesh);
+        });
+    }
+
+    // ------------------------------------------------------------------ repair
+
+    private async Task RepairMeshAsync()
+    {
+        if (_mesh is null || _building || !Scene.Ready) return;
+        var before = _mesh;
+        await RunAsync(async (progress, ct) =>
+        {
+            var result = await TetMesher.RepairAsync(before, progress, ct);
+            _repair = result;
+            if (result.Outcome != RepairOutcome.Repaired) return;       // the mesh stays
+            _unrepaired ??= before;
+            _unrefined = null;          // "back" in one tool only
+            _unadapted = null;
+            _deviation = null;
+            _refineInfo = null;
+            _adaptReport = null;
+            _adaptInfo = null;
+            _poissonAdapt.ForgetMesh();
+            _heatAdapt.ForgetMesh();
+            await ShowMeshAsync(result.Mesh);
+        });
+    }
+
+    private async Task UndoRepairAsync()
+    {
+        if (_unrepaired is null || _building || !Scene.Ready) return;
+        var mesh = _unrepaired;
+        await RunAsync(async (_, _) =>
+        {
+            _unrepaired = null;
+            _repair = null;
             await ShowMeshAsync(mesh);
         });
     }
@@ -824,6 +937,8 @@
         {
             var adapted = await TetMesher.AdaptAsync(before, settings, progress, ct);
             _unadapted ??= before;
+            _unrepaired = null;
+            _repair = null;
             _unrefined = null;
             _poissonAdapt.ForgetMesh();
             _heatAdapt.ForgetMesh();
@@ -987,6 +1102,8 @@
             foreach (var other in (FemAdaptState[])[_poissonAdapt, _heatAdapt])
                 if (other != state) other.ForgetMesh();      // "back" in one tool only
             state.Before ??= before;
+            _unrepaired = null;
+            _repair = null;
             _unadapted = null;
             _unrefined = null;
             _deviation = null;

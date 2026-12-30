@@ -767,7 +767,16 @@ export function dispose() {
 
 /** Offers a text as a file download (the saved inputs). */
 export function downloadText(fileName, text) {
-    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    download(fileName, new Blob([text], { type: "application/json" }));
+}
+
+/** The same for binary data (a Uint8Array). */
+export function downloadBytes(fileName, bytes) {
+    download(fileName, new Blob([bytes], { type: "application/octet-stream" }));
+}
+
+function download(fileName, blob) {
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
     a.download = fileName;

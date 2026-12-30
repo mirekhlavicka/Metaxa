@@ -830,10 +830,17 @@ public sealed class MeshView
         return (r * r, g * g, b * b);     // sRGB-ish → linear
     }
 
+    /// <summary>The same in sRGB, 0..255; a boundary triangle without a surface has the colour of the cut, as in the view.</summary>
+    public static (byte R, byte G, byte B) SurfaceRgb(int surface)
+    {
+        var (r, g, b) = surface >= 0 ? SurfaceColor(surface) : CutColor;
+        return ((byte)ToSrgb(r), (byte)ToSrgb(g), (byte)ToSrgb(b));
+    }
+
     public static string SurfaceCss(int surface)
     {
-        var (r, g, b) = SurfaceColor(surface);
-        return $"rgb({ToSrgb(r)}, {ToSrgb(g)}, {ToSrgb(b)})";
+        var (r, g, b) = SurfaceRgb(surface);
+        return $"rgb({r}, {g}, {b})";
     }
 
     private static int ToSrgb(float linear) => (int)Math.Round(255 * Math.Sqrt(Math.Clamp(linear, 0, 1)));

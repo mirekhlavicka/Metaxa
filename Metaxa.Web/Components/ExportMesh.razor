@@ -1,0 +1,59 @@
+@* The mesh as a file for other programs (2026-12-30): the boundary as STL or PLY, the tetrahedra with their values as
+   VTU, or with named surfaces as MSH. *@
+<Section Title="Export the mesh">
+    @if (!HasMesh)
+    {
+        <p class="hint">There is no mesh yet: build one first.</p>
+    }
+    <span class="field-label">Boundary (triangles)</span>
+    <button type="button" id="export-stl" @onclick="() => RunAsync(MeshFormat.Stl)" disabled="@Disabled"
+            title="Binary STL: for 3D printing and CAD">STL</button>
+    <button type="button" id="export-ply" @onclick="() => RunAsync(MeshFormat.Ply)" disabled="@Disabled"
+            title="Binary PLY in double precision, with the colour and the number of the surface of each triangle: for MeshLab">PLY</button>
+    <span class="field-label">Whole mesh (tetrahedra)</span>
+    <button type="button" id="export-vtu" @onclick="() => RunAsync(MeshFormat.Vtu)" disabled="@Disabled"
+            title="VTK unstructured grid: for ParaView, VTK, PyVista">VTU (ParaView)</button>
+    <button type="button" id="export-msh" @onclick="() => RunAsync(MeshFormat.Msh)" disabled="@Disabled"
+            title="Gmsh 2.2, text: for Gmsh and other finite element programs">MSH (Gmsh)</button>
+    <p class="hint">VTU contains @Values.</p>
+    <p class="hint">MSH contains the tetrahedra and the boundary triangles with a named group for each surface, for boundary conditions
+        in other programs, and no values.@(Quadratic ? " Its elements are quadratic (P2), as in the solution." : "")</p>
+    @if (_message is not null)
+    {
+        <p class="hint @(_warn ? "warn" : "")" id="export-message" role="status">@_message</p>
+    }
+</Section>
+
+@code {
+    [Parameter] public bool HasMesh { get; set; }
+    [Parameter] public bool Building { get; set; }
+
+    /// <summary>What a VTU file has besides the tetrahedra, e.g. "the quality and u".</summary>
+    [Parameter] public string Values { get; set; } = "";
+
+    /// <summary>The solution shown is P2, so the tetrahedra are exported as quadratic ones.</summary>
+    [Parameter] public bool Quadratic { get; set; }
+
+    /// <summary>Exports the current mesh; returns what to tell the user, and whether it is a warning.</summary>
+    [Parameter, EditorRequired] public Func<MeshFormat, Task<(string Message, bool Warn)>> Export { get; set; } = default!;
+
+    private bool Disabled => !HasMesh || Building || _running;
+
+    private bool _running, _warn;
+    private string? _message;
+
+    private async Task RunAsync(MeshFormat format)
+    {
+        (_running, _message) = (true, "Writing the file…");
+        StateHasChanged();
+        await Task.Delay(35);           // the browser paints the message: writing blocks it
+        try
+        {
+            (_message, _warn) = await Export(format);
+        }
+        finally
+        {
+            _running = false;
+        }
+    }
+}

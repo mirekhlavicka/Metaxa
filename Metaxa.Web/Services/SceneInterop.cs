@@ -105,12 +105,17 @@ public sealed class SceneInterop(IJSRuntime js) : IAsyncDisposable
     }
 
     /// <summary>Hands a text to the browser as a file download; returns the error, or null.</summary>
-    public async Task<string?> DownloadTextAsync(string fileName, string text)
+    public Task<string?> DownloadTextAsync(string fileName, string text) => DownloadAsync("downloadText", fileName, text);
+
+    /// <summary>The same for binary data.</summary>
+    public Task<string?> DownloadBytesAsync(string fileName, byte[] data) => DownloadAsync("downloadBytes", fileName, data);
+
+    private async Task<string?> DownloadAsync(string function, string fileName, object content)
     {
         if (_module is null) return "the page is not ready";
         try
         {
-            await _module.InvokeVoidAsync("downloadText", fileName, text);
+            await _module.InvokeVoidAsync(function, fileName, content);
             return null;
         }
         catch (JSException ex)

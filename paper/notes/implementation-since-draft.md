@@ -1148,3 +1148,56 @@ var s = await HeatSolver.SolveAsync(m, new HeatProblem { Initial = w, Source = $
     new HeatSettings { EndTime = 0.5, Frames = 10, Elements = elements, Tolerance = 1e-11 });
 // error at each vertex: s.Last[i] − 1.5 (0.81 − r²) eˣ
 ```
+
+## Repair of bridges and pinches (2026-12-30, not in the paper yet)
+
+- Problem: where two walls of one leaf meet at a small angle (a slit narrowing to zero), errors do not vanish with the cell
+  size; their number grows as the slit's length over h. Penguin with egg (52 576 triangles, a valid solid, opening angle 10–30°),
+  12 divisions, reveal with curvature, smallest cell h/4, h/8, h/16: 12, 44, 125 pinched edges; 14, 73, 199 tetrahedra
+  with the centroid outside by more than 0.25 of the longest edge (with the full criterion below: 565, 1 495, h/16 not measured).
+- The same slit (15°, ball in a cup, analytic) with the walls in two leaves: none in 7 settings; in one leaf up to 139 outside and
+  84 pinched edges. An argument for keeping the functions in the tree.
+- Bridge criterion: the centroid is outside by more than 0.25 of the longest edge, or by more than 0.01 of it while two vertices lie on
+  opposite walls (dot of the outward unit normals < −0.5). The first part alone is blind in gaps narrower than half an edge (most
+  bridges: 73 of 1 495 found).
+- Repair (`TetMesher.Repair.cs`, a separate step after the build): remove bridges; one copy of a vertex per group of tetrahedra joined
+  through faces at it; split pinched edges in the middle and double the new vertex; join empty regions touching at a vertex; pull tips
+  reaching across the gap back to their wall; place the exposed vertices (Newton, else the line where the two tangent planes meet, else
+  along the mean outward normal, else part of the way or merged into a neighbour; no tetrahedron below min(0.3, its worst before));
+  local smoothing and flips; at most 12 rounds; the result is taken only if it is better.
+- After it (native): penguin h/8 1 495 / 44 / 13 (outside / pinched edges / vertices) → 0 / 0 / 0, genus 1 as the input surface, worst
+  quality 0.399 → 0.458, 4.6 s for 188 008 tetrahedra; mesh volume outside the domain 9.7e-4 → 5.8e-4, domain volume missing 2.87e-3 →
+  3.01e-3 (sampled, 120 points per boundary tetrahedron).
+  Slit formula, 16 divisions: outside 1.58e-3 → 6.5e-4, missing 6.31e-3 → 6.58e-3. The net volume error grows (bridges hide the chord loss).
+  Not guaranteed: a few vertices at the slit bottom stay off the surface (0–4 in the tests); topology below the cell size.
+- For the paper (the user's wish, 2026-12-30, after looking at the penguin and the Michelin man's hand): present the repair after meshing
+  as the approach for slits inside one leaf. Points to make:
+  - Refinement does not remove these errors (their number grows, see above), and splitting an SDF into leaves at its creases is
+    not general (creases with ends). The repair needs only the finished mesh and the functions (sign, distance estimate, gradient).
+  - It works on the few tetrahedra at the slit; a mesh without errors is returned unchanged (all 25 test domains, both modes).
+  - Second example, touching fingers: Michelin man, 16 divisions, h/4, curvature, winding number: 110 / 0 / 2 → 1 / 0 / 0, genus 1,
+    worst quality 0.470 → 0.461, 1.7 s. One bridge is left, so do not claim that all are always removed.
+  - Limits to state with it: the input must be a valid solid or use the winding number (arnoldcap without it: refused); the worst
+    quality may drop (arnoldcap 0.375 → 0.336).
+  - Figure: the slit between head and egg before and after, seen along the slit, cut by tetrahedra. The counts alone are not enough:
+    the first criterion reported a clean mesh while the teeth were plainly visible.
+  - Still to do: compare with published repair methods (no literature search done for this section yet).
+
+## Mesh export (2026-12-30, not in the paper yet)
+
+- `MeshExport.cs`, own writers without a library; in the app: File, Export the mesh. Always the current mesh (refined, adapted, repaired).
+- Boundary: STL (binary, single precision) and PLY (binary, double precision, colour and number of the surface per triangle, labels as comments). STL has
+  no shared vertices, so vertices doubled by the repair are joined again by a reader that merges equal points.
+- Tetrahedra: VTU (VTK XML, base64) with the quality per tetrahedron, g and the solution u at the nodes (heat equation: the frame shown);
+  MSH (Gmsh 2.2, text) with one physical group per surface, named by its inequality, and the group "domain"; no values.
+- The point for the paper: the tree's leaves give the boundary its names. Each boundary triangle knows the function it lies on, so
+  boundary conditions can be set by surface in another FEM program, without detecting surfaces by angles afterwards.
+- Curved P2 elements are exported as 10-node tetrahedra (and 6-node triangles in MSH), with the edge nodes on the exact surfaces; only
+  when a P2 solution is shown (the edge nodes come from the solver).
+- Checked with independent readers: VTK (STL, PLY, VTU), Gmsh (MSH) and meshio (STL, VTU, MSH; its PLY reader fails on the extra
+  value per triangle). Not opened in ParaView itself.
+- Volume of "Hollow ball with three bores" (10 511 tetrahedra), integrated by Gmsh from the exported files: straight 1.75814, curved
+  1.75209; reference 1.75224 (500³ midpoint grid, its own error not estimated). Error 0.34 % → 0.01 %; the second one is about as small
+  as the reference may be wrong, so compute a better reference before printing it.
+- Size: penguin with egg, 187 995 tetrahedra: MSH 11.7 MB, VTU 8.7 MB, PLY 1.1 MB (39 454 triangles).
+- Not done: the heat equation as a time series (postponed).

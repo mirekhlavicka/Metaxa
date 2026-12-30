@@ -9,5 +9,6 @@
   { "name": "shrek", "file": "shrek.stl", "description": "Shrek head" },
   { "name": "pear", "file": "pear.stl", "description": "Pear (7 MB)" },
   { "name": "michelinman", "file": "michelinman.stl", "description": "Michelin man (12 MB; overlapping parts: inside by winding number)" },
-  { "name": "star", "file": "star.stl", "description": "Star" }
+  { "name": "star", "file": "star.stl", "description": "Star" },
+  { "name": "penguinegg", "file": "penguinegg.ply", "description": "Penguin with egg" }
 ]

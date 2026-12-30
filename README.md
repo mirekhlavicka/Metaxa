@@ -5,7 +5,7 @@ tetrahedral mesh of it, fully in the browser (Blazor WebAssembly + ThreeJS), hos
 Triangle meshes (STL, PLY) can be part of the domain too: `sdf(bunny) < 0 and z > -0.5`.
 On the mesh, the Poisson equation (steady heat) and the heat equation (in time, with an animation of the solution) can
 be solved with P1 or P2 finite elements (P2 also curved to the exact boundary), with Dirichlet, Neumann or Robin
-conditions per surface. Your inputs can be saved to a file or to your own Google Drive; there is no server.
+conditions per surface. The mesh can be exported to STL, PLY, VTU (ParaView) and MSH (Gmsh). Your inputs can be saved to a file or to your own Google Drive; there is no server.
 
 **Live demo: https://mirekhlavicka.github.io/Metaxa/**
 
@@ -35,7 +35,8 @@ dotnet test Metaxa.FEM.Tests -c Release                               # tests of
 
 The formula editor's bundle is committed; only after changing its source `tools/formula-editor/editor.mjs` (the
 formula language, colours, the API the Blazor component calls) rebuild it with Node.js:
-`cd tools/formula-editor && npm install && npm run build`.
+`cd tools/formula-editor && npm install && npm run build`. The icons are drawn from the start example by
+`python tools/icons/make_icons.py` (needs `numpy`).
 
 The dev server (F5, Ctrl+F5, `dotnet run`) always runs interpreted, even in Release, and meshing is many times
 slower; AOT happens only on publish. `run-aot.cmd` publishes with AOT (about 2 minutes) and serves the result on
@@ -56,11 +57,11 @@ meshes and timings; publish again after a code change.
 
 The tool rail on the left (a bottom bar on phones) opens the panels **File**, **Examples**, **Domain**, **Refine**, **Adapt**,
 **Poisson**, **Heat** and **View**; **Build** builds the mesh (or cancels a running build). Progress and errors are shown over the view,
-and an amber warning if the mesh has nearly flat tetrahedra (a safety net; see Known limits). The logo "M" is a soft reset:
+and an amber warning if the mesh has nearly flat tetrahedra (a safety net; see Known limits). The logo (the ball at the top; not on phones) is a soft reset:
 back to the Domain panel, colours by surface, no example in the address (inputs and mesh stay).
 
 * **File** - your inputs: the domain and its options, the function g, the Poisson and the heat problem, and the
-  refinement and adaptation settings (not the mesh, the solution or the view).
+  refinement and adaptation settings (not the mesh, the solution or the view); and the export of the mesh.
   * *New* clears all inputs (also in the Domain panel); it asks first if there are unsaved changes.
   * *Save to a file* downloads them as JSON under the name you enter; drop such a file onto the panel (or click there) to
     open it and build its mesh. The format is that of the examples, so a saved file can be added to them.
@@ -68,8 +69,19 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
     the inequalities use, and lists, opens and deletes (to the trash) what is saved there. The app asks only for access to
     the files it made itself, and the sign-in is kept in memory only (about an hour). See the
     [privacy policy](https://mirekhlavicka.github.io/Metaxa/privacy.html).
+  * *Export the mesh* downloads the current mesh (refined, adapted or repaired) for other programs:
+
+    | Format | Contents | For |
+    |---|---|---|
+    | STL | the boundary triangles (binary) | 3D printing, CAD |
+    | PLY | the boundary in double precision, each triangle with the colour and the number of its surface | MeshLab |
+    | VTU | the tetrahedra with their quality, the function g and the solution u if shown (heat: the shown time) | ParaView, VTK, PyVista |
+    | MSH | the tetrahedra and the boundary triangles with a named group per surface (Gmsh 2.2, text) | Gmsh, other FEM programs |
+
+    When a P2 solution is shown, VTU and MSH contain quadratic, curved tetrahedra. STL has no shared vertices: programs
+    join equal points, so places opened by the repair (see View) may touch again.
 * **Examples** - ready-made domains in collapsible groups: curvature refinement, small features (reveal), triangle
-  meshes (sdf), adaptation to a function, the Poisson equation and the heat equation (these bring their data and boundary conditions), and the
+  meshes (sdf; the penguin with an egg is there to try the mesh repair), adaptation to a function, the Poisson equation and the heat equation (these bring their data and boundary conditions), and the
   general ones (a hollow ball with three bores, the start example; torus, unions, pipe tee, bracket with a hole,
   gyroid, a cube with bores cut by `not`, superballs, hearts (degree-6 surfaces), a Schwarz P-like surface, a pipe
   winding along a helix, rings and grooves around a torus...). A click loads the example and builds it at once, so
@@ -86,7 +98,7 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
     button in its corner opens it large over the app (Escape or the button again closes it). The Adapt function g,
     the sources f and the initial value u₀ use the same editor.
   * **Meshes** - the triangle meshes available as `sdf(name)`: bunny, bear, polarbear, teddy, cat, penguin, shrek,
-    pear, michelinman (the last has overlapping parts: its example turns on "inside by winding number"). "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
+    pear, michelinman, penguinegg (michelinman has overlapping parts: its example turns on "inside by winding number"). "Scale to the cube [-1, 1]³" (on by default) moves and scales every mesh used in the formula so its
     longest side spans [-1, 1] (each by its own bounding box), so it combines with formulas written for the unit
     cube. "Info" shows a mesh's size and box, "Box from mesh" sets the box around it. "Check" tells whether the
     mesh is a valid solid: closed, its pieces and genus, and whether the inside / outside sign jumps somewhere
@@ -146,8 +158,9 @@ back to the Domain panel, colours by surface, no example in the address (inputs 
   Small x / y / z arrows in the bottom-right corner of the view show its orientation. Statistics: vertices,
   tetrahedra, boundary faces, vertices on curves and corners, min / mean quality, dihedral angles, boundary triangle
   angles, counts of the individual operations, time. "Mesh check" (a separate step) reports the boundary's pieces,
-  genus and pinches and the tetrahedra lying clearly outside the domain (spikes and bridges). Mouse: rotate, zoom,
-  pan.
+  genus and pinches and the tetrahedra lying outside the domain (spikes, and bridges between two walls close to each
+  other). If it finds some, "Repair the mesh" removes them; "Back to the mesh before the repair" undoes it. Mouse:
+  rotate, zoom, pan.
 
 ## Domain expressions
 
@@ -230,6 +243,16 @@ var heat = await HeatSolver.SolveAsync(mesh, new HeatProblem
 // PoissonSolver.SolveAsync       the same for the steady problem (PoissonProblem)
 ```
 
+Check, repair and export:
+
+```csharp
+var check = await MeshDiagnostics.CheckAsync(mesh);                  // IsClean, Boundary (pieces, genus, pinches), OutsideTetrahedra
+var repair = await TetMesher.RepairAsync(mesh);                      // Outcome (NothingToDo, Repaired, Refused), Mesh, Before, After
+File.WriteAllBytes("mesh.stl", MeshExport.Stl(repair.Mesh));         // also Ply, Msh
+double[] u = TetMesher.EvaluateFunction(repair.Mesh, "x*y + z");
+File.WriteAllBytes("mesh.vtu", MeshExport.Vtu(repair.Mesh, nodeFields: [new MeshField("u", u)]));
+```
+
 Triangle meshes for `sdf(name)`:
 
 ```csharp
@@ -280,6 +303,11 @@ Options and extras:
 * **Adaptation to a function** (Adapt tool) - the same bisection and improvement as the curvature refinement, driven by
   the interpolation error of a given function; new boundary vertices are projected onto the exact surfaces, curves and
   corners, so refining for the function never loses the geometry.
+* **Repair** (View tool, Mesh check) - where two walls of one surface meet in a slit narrowing to zero, tetrahedra bridge
+  it at any cell size. A bridge is a tetrahedron whose centre is outside the domain and far out for its size, or with
+  vertices on two walls facing each other. The bridges are removed, vertices where parts only touch are doubled, pinched
+  edges are opened, the uncovered vertices are placed on the surface, and the mesh around is improved. The result is
+  used only if it is better; a mesh without such places stays as it is.
 * **Triangle meshes as leaves** - `sdf(...)` uses a C# port of
   [TriangleMeshDistance](https://github.com/InteractiveComputerGraphics/TriangleMeshDistance) (sphere hierarchy,
   angle-weighted pseudonormals for the sign). Formulas with `sdf` get exact gradients by forward differentiation
@@ -314,6 +342,7 @@ tetrahedra, boundary vertices on their surfaces to about 1e-16.
   unreliable near the holes (the Info shows it). Overlapping or self-intersecting parts make the sign jump inside the
   model: the mesh then gets spikes and bridges there (Check finds it; turn on "inside by winding number" or repair the
   file with a boolean union of its parts). Parts of a model that touch or overlap (fingers) leave a slit narrowing to zero, which no cell size resolves:
+  "Repair the mesh" cleans most of it (the bottom of the slit stays ragged at the cell size), or change the formula:
   `sdf(m) < 0.01` fuses slits narrower than 0.02, `sdf(m) < -0.005` separates barely touching parts. Creases of a triangle mesh are not sharp features of the tetrahedral
   mesh (only curves between different inequalities are); they are resolved at the cell size.
 

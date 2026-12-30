@@ -225,9 +225,9 @@ else
     </Section>
 
     <Section Title="Mesh check" Open="false">
-        <p class="hint">Is the boundary a clean surface (pieces, genus, pinches), and does a tetrahedron lie clearly outside
-            the domain (spikes, bridges)? A separate step: it evaluates the inequalities at every tetrahedron.</p>
-        <button @onclick="CheckAsync" disabled="@(_checking is not null)">Check the mesh</button>
+        <p class="hint">Is the boundary a clean surface (pieces, genus, pinches), and does a tetrahedron lie outside
+            the domain (spikes, bridges between two walls)? A separate step: it evaluates the inequalities at every tetrahedron.</p>
+        <button @onclick="CheckAsync" disabled="@(_checking is not null || Building)">Check the mesh</button>
         @if (_checking is not null)
         {
             <p class="hint" role="status">@_checking</p>
@@ -235,6 +235,15 @@ else
         else if (_diagnosis is not null && ReferenceEquals(_diagnosed, Mesh))
         {
             <p class="hint @(_diagnosis.IsClean ? "" : "warn")">@DiagnosisText(_diagnosis, Mesh)</p>
+            @if (!_diagnosis.IsClean && !(Repair?.Mesh == Mesh))
+            {
+                <button @onclick="OnRepair" disabled="@Building" title="Removes the tetrahedra lying outside, separates parts that only touch and improves the mesh there">Repair the mesh</button>
+            }
+        }
+        @if (_checking is null && Repair is not null && Repair.Mesh == Mesh)
+        {
+            <p class="hint @(Repair.Outcome == RepairOutcome.Refused ? "warn" : "")" role="status">@RepairText(Repair)
+                @if (CanUndoRepair) { <button class="link" @onclick="OnUndoRepair">Back to the mesh before the repair</button> }</p>
         }
     </Section>
 }
@@ -331,6 +340,38 @@ else
         Options.IsoFraction = LevelHigh > LevelLow ? Math.Clamp((v - LevelLow) / (LevelHigh - LevelLow), 0, 1) : 0.5);
     [Parameter] public EventCallback OnResetView { get; set; }
 
+    /// <summary>What the last repair did (its check of the mesh is shown too), or null.</summary>
+    [Parameter] public RepairResult? Repair { get; set; }
+    [Parameter] public bool CanUndoRepair { get; set; }
+
+    /// <summary>The shell is working (build, repair, ...).</summary>
+    [Parameter] public bool Building { get; set; }
+    [Parameter] public EventCallback OnRepair { get; set; }
+    [Parameter] public EventCallback OnUndoRepair { get; set; }
+
+    private RepairResult? _seenRepair;
+
+    /// <summary>A new repair brings the check of its mesh along.</summary>
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(Repair, _seenRepair)) return;
+        _seenRepair = Repair;
+        if (Repair is not null) (_diagnosis, _diagnosed) = (Repair.After, Repair.Mesh);
+    }
+
+    private static string RepairText(RepairResult r)
+    {
+        static string N(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
+        string time = (r.Milliseconds / 1000).ToString("F2", CultureInfo.InvariantCulture);
+        return r.Outcome switch
+        {
+            RepairOutcome.Repaired => $"Repaired in {time} s: {N(r.Removed, "tetrahedron", "tetrahedra")} removed, {N(r.Doubled, "vertex", "vertices")} doubled where parts only touch"
+                + (r.EdgesOpened > 0 ? $", {N(r.EdgesOpened, "pinched edge", "pinched edges")} opened." : "."),
+            RepairOutcome.Refused => "The repair did not make the mesh better, so it was not changed. A triangle mesh that is no valid solid needs \"inside by winding number\" (Domain panel, Meshes).",
+            _ => "Nothing to repair.",
+        };
+    }
+
     private MeshDiagnosis? _diagnosis;
     private TetMesh? _diagnosed;     // the mesh the diagnosis belongs to (a new build or refinement hides it)
     private string? _checking;
@@ -367,7 +408,7 @@ else
         string shape = $"Boundary: {b.Components} {(b.Components == 1 ? "piece" : "pieces")}"
             + (b.IsClosedManifold ? $", genus {b.Genus}" : "");
         if (d.IsClean)
-            return $"{shape}, a closed surface without pinches. No tetrahedron lies outside the domain.";
+            return $"{shape}, a closed surface without pinches. No spikes or bridges.";
         var problems = new List<string>();
         static string N(int n, string one, string many) => $"{n:N0} {(n == 1 ? one : many)}";
         if (b.OpenEdges > 0) problems.Add(N(b.OpenEdges, "open edge", "open edges"));
@@ -378,13 +419,13 @@ else
         if (d.OutsideTetrahedra > 0)
         {
             var (x, y, z) = d.Examples[0];
-            problems.Add($"{d.OutsideTetrahedra:N0} {(d.OutsideTetrahedra == 1 ? "tetrahedron lies" : "tetrahedra lie")} clearly outside the domain ({R(100 * d.OutsideVolume / d.Volume)} % of the volume; "
+            problems.Add($"{d.OutsideTetrahedra:N0} {(d.OutsideTetrahedra == 1 ? "tetrahedron lies" : "tetrahedra lie")} outside the domain ({R(100 * d.OutsideVolume / d.Volume)} % of the volume; "
                 + $"spikes or bridges), the worst near ({R(x)}, {R(y)}, {R(z)})");
         }
         bool plainMeshes = mesh.Settings.Meshes?.Values.Any(m => !m.UsesWindingNumber) == true;
         string hint = plainMeshes
-            ? " With triangle meshes, Check in the Domain panel's Meshes section tells whether a mesh is a valid solid: overlapping parts cause this (\"inside by winding number\" helps)."
-            : " Parts closer than a cell touch: more divisions, or reveal small features, usually help.";
+            ? " With triangle meshes, Check in the Domain panel's Meshes section tells whether a mesh is a valid solid: overlapping parts cause this (\"inside by winding number\" helps). So do slits narrowing to zero (repair the mesh)."
+            : " Parts closer than a cell touch: more divisions, or reveal small features, usually help, except in slits narrowing to zero.";
         return $"{shape}: {string.Join("; ", problems)}.{hint}";
     }
 

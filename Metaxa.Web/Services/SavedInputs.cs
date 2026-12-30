@@ -86,10 +86,10 @@ public static class SavedInputs
     }
 
     /// <summary>A file name like those of the examples: "Pipe tee (heat)" → pipe-tee-heat.json.</summary>
-    public static string FileName(string name)
+    public static string FileName(string name, string extension = ".json")
     {
         string s = string.Join('-', Regex.Split(name.ToLowerInvariant(), @"[^\p{L}\p{N}]+").Where(p => p.Length > 0));
-        return (s.Length == 0 ? "metaxa" : s.Length > 80 ? s[..80] : s) + ".json";
+        return (s.Length == 0 ? "metaxa" : s.Length > 80 ? s[..80] : s) + extension;
     }
 
     private static T? Changed<T>(T value, T start) where T : class => value.Equals(start) ? null : value;

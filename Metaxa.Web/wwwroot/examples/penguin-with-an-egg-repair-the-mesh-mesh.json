@@ -1,0 +1,12 @@
+{
+  // The head comes out of the egg in a slit narrowing to zero: the mesh gets bridges there at any cell size.
+  // View panel, Mesh check: Check the mesh, then Repair the mesh (12 divisions, h/8: 1495 tetrahedra outside -> 0, genus 1).
+  "name": "Penguin with an egg, repair the mesh (mesh)",
+  "constraints": "sdf(penguinegg) < 0",
+  "half": 1.05,
+  "divisions": 12,
+  "reveal": true,
+  "halvings": 3,
+  "curvature": true,
+  "mesh": "penguinegg"
+}
